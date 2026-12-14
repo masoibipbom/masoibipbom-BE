@@ -1,0 +1,279 @@
+# Prompt tạo video cutscene
+
+Hướng dẫn và prompt để tạo bằng AI 12 video cutscene của game, sao cho mọi video cùng một thế giới, một tông màu và một kiểu quay. Quy cách kỹ thuật và luật ẩn thông tin lấy từ [game-rules.md](game-rules.md#âm-thanh-và-cutscene). Danh sách `cutscene.id` lấy từ [realtime-protocol.md](features/realtime-protocol.md#sự-kiện-server-gửi-xuống).
+
+Anh trai chốt ngày 2026-12-14:
+
+- Phong cách: **điện ảnh chân thực** (live-action dark fantasy).
+- Tông màu: **đêm xanh lam + ngày vàng hổ phách**; Sói có điểm nhấn đỏ thẫm; Cặp đôi có điểm nhấn hồng.
+- Âm thanh: **nhạc + tiếng động, không có lời thoại hay giọng dẫn**.
+- Thêm video thứ 12 là `no_winner` cho trường hợp không ai thắng.
+
+Prompt viết bằng tiếng Anh vì các công cụ AI tạo video hiểu tiếng Anh chính xác nhất. Phần giải thích bằng tiếng Việt.
+
+## 1. Quy cách bắt buộc
+
+| Mục | Giá trị |
+| --- | --- |
+| Định dạng | MP4, video H.264, âm thanh AAC |
+| Khung hình | Dọc 9:16, xuất cuối 720×1280 |
+| Tốc độ khung | 30 fps |
+| Độ dài | 5–10 giây (độ dài gợi ý cho từng video ở mục 5) |
+| Dung lượng | Dưới 4 MB/file, bật faststart |
+| Chữ trên hình | Không có chữ, phụ đề, logo hay watermark. FE tự hiển thị chữ nếu cần |
+| Lời thoại | Không có. Chỉ nhạc nền và tiếng động |
+
+## 2. Luật ẩn thông tin trong video
+
+Mọi máy trong phòng đều phát cùng một video, nên video không được làm lộ điều luật chơi đang giấu:
+
+- **Không lộ cách chết.** `dawn_deaths` dùng chung cho chết vì bị cắn, bị đầu độc hay chết theo người yêu. Không có vết cào, dấu chân sói, lọ thuốc hay vết thương.
+- **Không lộ vai.** Người bị treo cổ, người chết hay người được ghép đôi đều là hình mờ, quay từ sau lưng hoặc trùm mũ. Không có đặc điểm Sói hay vật dụng của vai nào.
+- **Không giống người thật.** Không quay cận mặt rõ, để không ai trong nhóm bạn thấy "nhân vật này là mình". Cách này cũng giúp AI ít bị lệch mặt giữa các video.
+- **Không lộ số người chết.** `dawn_deaths` và `lynch` không đếm được số người, vì cùng một video dùng cho 1 hay nhiều người.
+
+## 3. Bộ nhận diện chung (style bible)
+
+### Thế giới
+
+Một ngôi làng trung cổ hẻo lánh trên núi. Mọi video đều diễn ra ở **cùng một nơi** với các yếu tố cố định:
+
+- Nhà gỗ sẫm màu, mái tranh phủ rêu, cửa chớp gỗ, đèn lồng treo.
+- Quảng trường giữa làng lát đá, có **giếng đá** ở giữa.
+- Rừng thông rậm bao quanh, núi xa phủ sương.
+- Trăng tròn lớn vào ban đêm.
+- Giá treo cổ bằng gỗ ở một góc quảng trường (chỉ xuất hiện trong `lynch` và `no_lynch`).
+
+### Bảng màu
+
+| Vai trò | Màu | Mã |
+| --- | --- | --- |
+| Nền đêm | Xanh lam nửa đêm | `#0B1426` |
+| Đêm, mảng giữa | Xanh lam sâu | `#1C3A5E` |
+| Ánh trăng | Bạc lạnh | `#C9D6E3` |
+| Ánh sáng ngày, đuốc, đèn lồng | Hổ phách | `#E8A33D` |
+| Nắng sớm | Vàng ấm | `#F4C97A` |
+| Bình minh u ám | Đào nhạt | `#F2B48C` |
+| Sói (chỉ là điểm nhấn: mắt, ánh trăng nhuốm đỏ) | Đỏ thẫm | `#8B1E2D` |
+| Cặp đôi (chỉ là điểm nhấn: sợi chỉ, ánh nến) | Hồng hoa hồng | `#E57A9A` |
+| Gỗ, đất | Nâu gỗ cũ | `#5A4632` |
+| Sương | Xám sương | `#8C96A3` |
+
+Quy tắc: cảnh đêm chủ yếu là xanh lam, chỉ có nguồn sáng (đèn, đuốc) là hổ phách. Cảnh ngày chủ yếu là hổ phách, bóng đổ ngả xanh. Đỏ và hồng chỉ dùng làm điểm nhấn nhỏ, không phủ cả khung hình (trừ `win_werewolves` và `win_lovers`).
+
+### Nhân vật
+
+- **Dân làng:** áo choàng len thô màu nâu và xám, trùm mũ, quay từ sau lưng, từ xa hoặc thành hình bóng. Không cận mặt.
+- **Sói:** một con ma sói lớn, lông xám đen bết, **mắt đỏ thẫm phát sáng**, luôn nửa người chìm trong bóng tối. Không bao giờ thấy rõ toàn thân dưới ánh sáng.
+- **Thợ săn:** hình bóng người đội mũ rộng vành, cầm súng săn kíp cổ.
+
+### Máy quay và hậu kỳ
+
+Ống kính anamorphic 35mm, độ sâu trường ảnh nông, hạt phim 35mm nhẹ, sương khói thể tích. Máy quay chuyển động **chậm và có chủ đích** (đẩy vào chậm, lia chậm, cần cẩu nâng chậm). Không rung tay, không cắt cảnh nhanh.
+
+Gợi ý chuyển cảnh: 0,3 giây đầu hiện lên từ màu `#0B1426` và 0,5 giây cuối mờ về `#0B1426`. Như vậy FE chuyển vào và ra khỏi video mượt. Đây là gợi ý, anh trai có thể bỏ.
+
+### Khối style dán vào mọi prompt
+
+Dán **nguyên văn** khối dưới đây vào đầu mọi prompt, không sửa chữ nào. Chỉ phần mô tả cảnh (mục 5) thay đổi giữa các video.
+
+```text
+STYLE: Cinematic live-action dark fantasy, photorealistic, shot on ARRI Alexa with a 35mm anamorphic lens, shallow depth of field, subtle 35mm film grain, soft volumetric fog. Color grade: deep midnight blue (#0B1426, #1C3A5E) shadows and cool silver moonlight (#C9D6E3) at night; warm amber (#E8A33D) and soft gold (#F4C97A) light from lanterns, torches and daylight. Low-key lighting, deep shadows, restrained saturation. Slow, deliberate camera movement. Vertical 9:16 composition.
+WORLD: A remote medieval mountain village of dark timber houses with moss-covered thatched roofs, wooden shutters and hanging lanterns, a cobblestone central square with an old stone well, surrounded by dense pine forest and misty mountains.
+PEOPLE: Villagers wear coarse brown and grey wool hooded cloaks, seen from behind, from a distance or as silhouettes; faces never visible.
+AUDIO: Orchestral score and natural sound effects only. No dialogue, no voice, no narration, no singing.
+```
+
+### Negative prompt chung
+
+Công cụ nào có ô negative prompt thì dán khối này. Công cụ không có ô riêng thì thêm vào cuối prompt sau chữ `Avoid:`.
+
+```text
+text, letters, subtitles, captions, watermark, logo, modern objects, cars, electric lights, power lines, cartoon, anime, illustration, 3D render look, video game graphics, gore, blood splatter, visible wounds, corpses with visible faces, close-up faces, identifiable faces, distorted hands, extra limbs, horizontal framing, oversaturated colors, neon colors, fast cuts, shaky camera, dialogue, voice-over
+```
+
+## 4. Quy trình để video không bị lệch
+
+1. **Tạo ảnh tham chiếu trước.** Dùng AI tạo ảnh với khối style ở trên để làm 3 ảnh dọc 9:16: (a) làng ban đêm nhìn từ đồi, (b) quảng trường có giếng ban ngày, (c) con ma sói nửa chìm trong bóng tối. Chọn ảnh ưng nhất và giữ lại.
+2. **Dựng video từ ảnh (image-to-video)** khi công cụ hỗ trợ: dùng ảnh (a) cho video đêm, ảnh (b) cho video ngày, ảnh (c) cho video có Sói. Làm vậy thì làng và Sói giữ đúng một hình dạng.
+3. **Cố định thiết lập.** Cùng một công cụ, cùng một model, cùng tỉ lệ 9:16, cùng độ phân giải. Công cụ có `seed` thì dùng một seed cho cả bộ.
+4. **Dán khối style nguyên văn** và negative prompt chung cho mọi video.
+5. **Tạo nhiều bản rồi chọn.** Mỗi video tạo 3–4 bản, chọn bản hợp tông nhất với các video đã chọn trước. Xếp các video cạnh nhau để so.
+6. **Chỉnh màu đồng bộ lần cuối.** Áp **một LUT/preset màu** giống nhau cho cả 12 video (ví dụ trong CapCut hoặc DaVinci Resolve) để xóa chênh lệch nhỏ còn lại.
+7. **Âm thanh.** Công cụ không tự sinh tiếng thì ghép nhạc và tiếng động theo dòng `Audio` của từng video. Giữ âm lượng các video ngang nhau, khoảng −14 LUFS.
+
+## 5. Prompt từng video
+
+Mỗi prompt đầy đủ gồm: khối style ở mục 3, rồi phần `SCENE` dưới đây, rồi negative prompt chung.
+
+### 5.1 `night_falls`: màn đêm buông xuống
+
+- **Khi phát:** đầu mỗi đêm.
+- **Độ dài gợi ý:** 8 giây.
+- **Cảm giác:** yên tĩnh chuyển sang bất an.
+
+```text
+SCENE: Dusk over the village seen from a hillside. The last amber sunlight slips behind the mountains and the sky shifts from gold to deep midnight blue. Wooden shutters close one by one and lanterns go out across the village. A huge full moon rises above the pine forest and fog creeps into the empty square. Slow crane-down and push-in toward the square. Ends in silver moonlight and darkness.
+Audio: wind through pines, shutters closing, crickets, a low cello drone; a single distant wolf howl in the final second.
+```
+
+### 5.2 `dawn_no_death`: trời sáng, không ai chết
+
+- **Khi phát:** sáng ra mà đêm qua không ai chết.
+- **Độ dài gợi ý:** 7 giây.
+- **Cảm giác:** nhẹ nhõm.
+
+```text
+SCENE: First light over the mountains. Warm golden sunlight spills over the rooftops and burns away the fog in the square. Shutters swing open and hooded villagers, seen from behind, step out into the square and gather calmly around the stone well. Slow push-in toward the sunlit square.
+Audio: a rooster crowing, birdsong, a gentle hopeful string melody.
+```
+
+### 5.3 `dawn_deaths`: trời sáng, có người chết
+
+- **Khi phát:** sáng ra mà đêm qua có người chết. Dùng chung cho mọi cách chết.
+- **Độ dài gợi ý:** 8 giây.
+- **Cảm giác:** nặng nề, tang tóc.
+- **Lưu ý:** không vết thương, không dấu chân sói, không lọ thuốc, không đếm được số người chết.
+
+```text
+SCENE: A cold, grey-amber dawn with heavy fog. Hooded villagers, seen from behind, stand still in a loose circle in the square, heads bowed. In the foreground a dropped lantern lies on the cobblestones, its flame dying. A flock of crows lifts from a rooftop into the pale sky. Nothing in the frame shows how anyone died. Slow lateral dolly past the mourners.
+Audio: a single deep church bell toll, crows cawing, low somber strings.
+```
+
+### 5.4 `lynch`: dân làng treo cổ một người
+
+- **Khi phát:** kết quả bỏ phiếu treo cổ được một người.
+- **Độ dài gợi ý:** 8 giây.
+- **Cảm giác:** căng thẳng rồi lặng đi.
+- **Lưu ý:** người bị treo trùm mũ, quay sau lưng, không có đặc điểm Sói. Không chiếu thi thể; chỉ thấy bóng đổ.
+
+```text
+SCENE: Sunset in the square, the sky burning amber. A crowd of hooded villagers holding torches surrounds the wooden gallows, silhouetted against the sky. A hooded figure, seen only from behind, stands on the platform. The camera tilts down from the sky to the crowd's long shadows on the cobblestones; at the moment of the drop the frame shows only the swinging shadow of the rope on the ground. Torches flicker in the wind.
+Audio: a slow war drum, murmuring crowd, a heavy wooden trapdoor thud, then sudden silence with only the wind.
+```
+
+### 5.5 `no_lynch`: không treo ai
+
+- **Khi phát:** bỏ phiếu hòa hoặc không ai bị treo.
+- **Độ dài gợi ý:** 6 giây.
+- **Cảm giác:** bế tắc, bất an.
+
+```text
+SCENE: Dusk in the square. The torch-bearing crowd slowly breaks apart and walks away in different directions, torches lowering. An empty noose sways gently on the gallows in the wind. Slow push-in on the empty noose as the light fades to blue.
+Audio: crowd murmurs fading away, creaking rope, wind, one unresolved low note.
+```
+
+### 5.6 `hunter_shot`: Thợ săn bắn
+
+- **Khi phát:** Thợ săn chết và bắn một người.
+- **Độ dài gợi ý:** 6 giây.
+- **Cảm giác:** kịch tính, dứt khoát.
+- **Lưu ý:** không chiếu người bị bắn.
+
+```text
+SCENE: Night, fog in the square. A wounded hunter in a wide-brimmed hat, seen only as a silhouette from behind, drops to one knee and raises an old flintlock hunting musket toward the darkness. The muzzle flash bursts in warm amber, lighting the fog for an instant, and the smoke drifts across the moon. The camera follows the direction of the shot into the misty darkness, where nothing is visible.
+Audio: tense heartbeat, the musket hammer clicking, a loud echoing gunshot across the mountains, then ringing silence.
+```
+
+### 5.7 `cupid_pair`: Cupid ghép đôi
+
+- **Khi phát:** sau khi Cupid ghép đôi ở đêm 1.
+- **Độ dài gợi ý:** 7 giây.
+- **Cảm giác:** huyền ảo, lãng mạn giữa đêm tối.
+- **Lưu ý:** không có người, không lộ ngôi nhà nào là của ai.
+
+```text
+SCENE: The moonlit village at night, fog drifting between the houses. A glowing golden arrow streaks silently across the sky above the rooftops, then splits into two soft rose-pink (#E57A9A) threads of light. The threads drift down and slip through two different shuttered windows far apart in the village, which glow faintly pink for a moment and then darken. No people visible. Slow pan following the threads.
+Audio: soft harp glissando, a delicate chime, a slow double heartbeat.
+```
+
+### 5.8 `lover_died`: một người yêu chết theo
+
+- **Khi phát:** một người trong cặp đôi chết làm người kia chết theo.
+- **Độ dài gợi ý:** 7 giây.
+- **Cảm giác:** đau buồn, lặng lẽ.
+- **Lưu ý:** không có người, không lộ ai là cặp đôi.
+
+```text
+SCENE: Close-up of two candles side by side on a weathered wooden windowsill at night, both flames glowing soft rose-pink against the blue moonlight outside. A thin rose-pink thread of light connects the two flames. One flame flickers and goes out; the thread snaps and fades; moments later the second flame trembles and dies too, leaving two thin trails of smoke in the moonlight.
+Audio: a music box melody that slows down and stops, a fading heartbeat, silence.
+```
+
+### 5.9 `win_werewolves`: Sói thắng
+
+- **Khi phát:** ván kết thúc, phe Sói thắng.
+- **Độ dài gợi ý:** 10 giây.
+- **Cảm giác:** u ám, đáng sợ, chiến thắng của bóng tối.
+
+```text
+SCENE: Night over the empty village. The full moon turns a deep blood red (#8B1E2D) behind thin clouds. Doors hang open and swing in the wind, lanterns lie extinguished in the empty square. On the hillside above the village, the large dark-grey werewolf with glowing crimson eyes, half-hidden in shadow, lifts its head and howls; more pairs of crimson eyes appear in the pine forest behind it. Slow pull-back and crane-up revealing the silent village under the red moon.
+Audio: a chorus of wolf howls, deep brass, a slow ominous drumbeat, wind.
+```
+
+### 5.10 `win_village`: Dân làng thắng
+
+- **Khi phát:** ván kết thúc, phe Dân thắng.
+- **Độ dài gợi ý:** 10 giây.
+- **Cảm giác:** chiến thắng, ấm áp, giải thoát.
+
+```text
+SCENE: Sunrise floods the village with warm golden light (#F4C97A) and the last fog lifts from the square. Hooded villagers, seen from behind and in silhouette against the sun, raise their torches and hands in celebration around the stone well. Shutters open everywhere, a flock of white doves rises into the clear morning sky. Slow crane-up revealing the whole sunlit village and mountains.
+Audio: joyful church bells, cheering crowd from a distance, triumphant folk strings and drums.
+```
+
+### 5.11 `win_lovers`: Cặp đôi thắng
+
+- **Khi phát:** ván kết thúc, cặp đôi (phe thứ ba) thắng.
+- **Độ dài gợi ý:** 10 giây.
+- **Cảm giác:** lãng mạn, cay đắng (làng đã vắng).
+- **Lưu ý:** hai hình bóng không có mặt và không phân biệt được giới tính hay vai.
+
+```text
+SCENE: Dawn over the deserted village, soft peach and rose light (#F2B48C, #E57A9A) mixing with the fading blue night. Two hooded silhouettes, seen from behind, walk hand in hand away from the empty square along a forest path toward the rising sun. A faint rose-pink thread of light glows between their joined hands. Slow tracking shot behind them, then a slow pull-back as they disappear into the golden haze.
+Audio: warm romantic strings with a gentle melancholic undertone, birdsong, soft footsteps.
+```
+
+### 5.12 `no_winner`: không ai thắng
+
+- **Khi phát:** ván kết thúc mà không ai thắng (mọi người chết cùng lúc, hoặc quản trò bấm `end_game`).
+- **Độ dài gợi ý:** 8 giây.
+- **Cảm giác:** trống rỗng, hoang vắng.
+
+```text
+SCENE: A colourless grey dawn. The village is completely empty and silent, thick fog fills the square around the stone well. A single lantern hanging by a door flickers and goes out. No people, no wolves, nothing moves except the drifting fog. Very slow push-in toward the well as the image fades into midnight blue (#0B1426).
+Audio: wind, a distant creaking door, one long low drone fading into silence.
+```
+
+## 6. Xuất file đúng quy cách
+
+Sau khi chỉnh màu và ghép âm, xuất bằng `ffmpeg` để đúng định dạng, đúng kích thước và dưới 4 MB:
+
+```bash
+ffmpeg -i input.mp4 \
+  -vf "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=30" \
+  -c:v libx264 -profile:v high -pix_fmt yuv420p -crf 23 -maxrate 2800k -bufsize 5600k \
+  -c:a aac -b:a 128k -ac 2 \
+  -movflags +faststart \
+  night_falls.mp4
+```
+
+- `maxrate 2800k` cộng âm thanh 128 kbps giữ video 10 giây ở khoảng 3,7 MB, dưới mức 4 MB. File vẫn vượt 4 MB thì giảm `-maxrate` xuống `2400k`.
+- Đọc độ dài và kiểm tra quy cách:
+
+```bash
+ffprobe -v error -show_entries format=duration,size:stream=codec_name,width,height,r_frame_rate -of compact night_falls.mp4
+```
+
+## 7. Checklist cho từng video
+
+- [ ] Dọc 720×1280, 30 fps, H.264 + AAC, có faststart, dưới 4 MB, dài 5–10 giây.
+- [ ] Đã dán khối style nguyên văn và negative prompt chung.
+- [ ] Đúng làng, đúng bảng màu; đặt cạnh các video khác không bị lệch tông.
+- [ ] Không có chữ, logo, watermark, lời thoại.
+- [ ] Không cận mặt; không lộ cách chết, vai hay số người chết (mục 2).
+- [ ] Âm lượng ngang các video khác.
+
+## 8. Còn chờ quyết định
+
+- **Tên file:** gợi ý đặt trùng `cutscene.id`, ví dụ `night_falls.mp4`. Video nằm ở repo FE. GIẢ ĐỊNH, cần anh trai xác nhận.
+- **Thời lượng thật:** xuất xong thì gửi độ dài từng file (đọc bằng `ffprobe` ở mục 6). Server sẽ dùng số này để chờ hết cutscene rồi mới chuyển pha ([realtime-protocol.md](features/realtime-protocol.md#sự-kiện-server-gửi-xuống)). Trong lúc chờ, server tạm tính 10 giây.

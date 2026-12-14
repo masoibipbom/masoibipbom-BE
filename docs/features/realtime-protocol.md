@@ -230,7 +230,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | `error` | `{req_id?, code, message}` | Lệnh bị từ chối, kết nối vẫn giữ |
 | `pong` | — | Trả lời `ping` |
 
-**Danh sách `cutscene.id`:** `night_falls`, `dawn_no_death`, `dawn_deaths`, `lynch`, `no_lynch`, `hunter_shot`, `cupid_pair`, `lover_died`, `win_werewolves`, `win_village`, `win_lovers`.
+**Danh sách `cutscene.id`:** `night_falls`, `dawn_no_death`, `dawn_deaths`, `lynch`, `no_lynch`, `hunter_shot`, `cupid_pair`, `lover_died`, `win_werewolves`, `win_village`, `win_lovers`, `no_winner`. `no_winner` phát khi ván kết thúc không ai thắng, kể cả do `end_game` (anh trai chốt ngày 2026-12-14). Mô tả từng video và prompt để tạo bằng AI: [cutscene-prompt.md](../cutscene-prompt.md).
 
 Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Thời lượng từng video là hằng số phía server, tạm đặt **10 giây** cho đến khi anh trai giao video thật.
 
