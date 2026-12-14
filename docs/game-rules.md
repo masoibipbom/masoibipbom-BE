@@ -88,6 +88,8 @@ Người chết lúc trời sáng được công bố **theo thứ tự ghế**,
 
 Thời gian mặc định (chủ phòng chỉnh được): mỗi bước đêm 25 giây, thảo luận 3 phút, bỏ phiếu 30 giây.
 
+Đồng hồ của mỗi pha chỉ bắt đầu chạy khi cutscene chiếu xong; lệnh gửi trong lúc chiếu vẫn được nhận. Pha sáng kéo dài bằng video công bố + 5 giây (anh trai chốt ngày 2026-12-14).
+
 ## Lộ vai và thông tin
 
 - Có tùy chọn phòng **lộ vai người chết**, mặc định **không lộ**. Khi bật, chỉ lộ **vai** của người chết, ngay lúc công bố. Không lộ người đó có phải người yêu hay không.
@@ -115,6 +117,7 @@ Thời gian mặc định (chủ phòng chỉnh được): mỗi bước đêm 2
 
 - Một người chơi rớt mạng giữa ván thì **ván tạm dừng** chờ người đó vào lại. Chủ phòng có nút **chơi tiếp**, kể cả khi máy đang làm quản trò. Người rớt mạng tới lượt mà chưa hành động thì coi như bỏ qua.
 - Nếu chính chủ phòng rớt mạng, máy lên làm quản trò. Khi ván đang tạm dừng, **quá bán số người đang kết nối** bấm "chơi tiếp" thì ván chạy tiếp.
+- Chỉ người **còn sống** rớt mạng mới làm ván tạm dừng. Riêng Thợ săn đã chết nhưng đang tới lượt bắn thì vẫn làm ván tạm dừng. Sau khi chơi tiếp, có người còn sống **mới** rớt mạng thì ván tạm dừng lại; danh sách tạm dừng liệt kê mọi người đang rớt mạng (anh trai chốt ngày 2026-12-14, triển khai ở M3.2).
 - Trạng thái ván nằm trong RAM. Server khởi động lại thì **mất ván đang chơi**; anh trai đã chấp nhận điều này.
 
 ## Âm thanh và cutscene
@@ -122,6 +125,7 @@ Thời gian mặc định (chủ phòng chỉnh được): mỗi bước đêm 2
 - **Máy nào cũng phát đầy đủ** lời dẫn, nhạc và tiếng video. Mỗi người tự chỉnh âm lượng.
 - Cutscene là video MP4 (H.264 + AAC), dọc 720×1280, 30fps, dài 5–10 giây, bật faststart, dưới 4 MB/file. Anh trai tự tạo video. Video không được lộ thông tin bí mật, ví dụ không có video riêng cho "chết vì độc".
 - Có 12 cutscene, gồm cả `no_winner` cho ván không ai thắng. Phong cách điện ảnh chân thực, tông đêm xanh lam + ngày vàng hổ phách, chỉ có nhạc và tiếng động, không lời (anh trai chốt ngày 2026-12-14). Bộ nhận diện và prompt từng video: [cutscene-prompt.md](cutscene-prompt.md).
+- `lover_died` chỉ phát ban ngày, sau khi treo cổ hoặc sau phát bắn của Thợ săn. Buổi sáng không phát, để không lộ cặp đôi (anh trai chốt ngày 2026-12-14).
 
 ## Trạng thái triển khai
 
@@ -131,7 +135,7 @@ Lộ trình anh trai chốt ngày 2026-12-14:
 | --- | --- | --- |
 | M1 | Bộ máy luật thuần trong [src/domain/game/](../src/domain/game/), chỉ có unit test | Xong |
 | M2 | Phòng trong RAM, HTTP, WebSocket lobby; gỡ API rooms cũ | Xong: M2.1 (HTTP, phòng trong RAM, gỡ API cũ) và M2.2 (WebSocket lobby, xem [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m22)) |
-| M3 | Vòng lặp ván qua WebSocket: pha, đồng hồ, cutscene, tạm dừng | Chưa làm |
+| M3 | Vòng lặp ván qua WebSocket: pha, đồng hồ, cutscene, tạm dừng | Đang làm: M3.1 xong (bắt đầu ván, đồng hồ, mọi pha và lệnh trong ván, cutscene, góc nhìn riêng, `return_to_lobby`; xem [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m31)). M3.2 chưa làm (tạm dừng khi rớt mạng, quyền quản trò, `vote_resume`) |
 | M4 | Lưu lịch sử ván vào Postgres | Chưa làm |
 
 Đã có trong mã (M1.1):
@@ -144,7 +148,7 @@ Lộ trình anh trai chốt ngày 2026-12-14:
 - Bảng số Sói và bộ vai gợi ý: `wolves_for`, `suggested_roles`. Dưới 5 người dùng mức của 5 người.
 - Kiểm tra bộ vai lúc bắt đầu (đủ 5 người, không vượt `max_players`, còn ít nhất 1 Dân): `RoomSettings::role_setup`. Kết quả `RoleSetup::deck()` là danh sách vai chưa xáo, đủ cho mọi người chơi.
 - Vai và phe Tốt/Xấu: [role.rs](../src/domain/game/role.rs).
-- Lỗi của bộ máy luật: `GameError` trong [mod.rs](../src/domain/game/mod.rs). Lớp realtime (M2) sẽ đổi sang `code` lỗi như sau:
+- Lỗi của bộ máy luật: `GameError` trong [mod.rs](../src/domain/game/mod.rs). Lớp realtime ([room.rs](../src/realtime/room.rs)) đổi sang `code` lỗi như sau:
 
 | `GameError` | `code` |
 | --- | --- |
@@ -177,4 +181,4 @@ Lộ trình anh trai chốt ngày 2026-12-14:
   - Hết bước: Cupid chưa ghép thì máy ghép ngẫu nhiên; Sói chưa thống nhất thì không ai bị cắn.
   - Tổng kết đêm: người bị cắn chết nếu không được Bảo vệ đỡ và không được Phù thủy cứu; người bị đầu độc luôn chết; sau đó xử lý người yêu chết theo. `DeathCause` chỉ dùng nội bộ, không được gửi cho client.
 
-M1 đã xong. Phần còn lại thuộc M2/M3: phòng, kết nối, đồng hồ, tạm dừng khi rớt mạng, quyền quản trò, góc nhìn riêng của từng người trong `state`.
+M1 đã xong. Phòng, kết nối (M2), đồng hồ và góc nhìn riêng trong `state` (M3.1) nằm ở [src/realtime/](../src/realtime/). Còn lại M3.2: tạm dừng khi rớt mạng, quyền quản trò.

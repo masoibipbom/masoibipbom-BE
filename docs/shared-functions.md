@@ -34,12 +34,18 @@ Mục tra cứu các thành phần dùng chung. Mã `.rs` không có comment hay
 - **`GameError`**: lỗi của bộ máy luật; bảng ánh xạ sang `code` nằm trong [game-rules.md](game-rules.md#trạng-thái-triển-khai).
 - **`lobby::PlayerToken`**: token bí mật của người chơi. `Debug` in `PlayerToken(***)`; chỉ gọi `expose()` khi trả response hoặc so khớp lúc xác thực.
 - **`game::player::PlayerId`**: định danh người chơi (UUID v7), dùng chung giữa lobby và ván.
-- **`lobby::Lobby`**: trạng thái phòng chờ. Thứ tự `members()` chính là `seat`. Các thao tác `update_settings`, `kick`, `transfer_host`, `leave` trả `LobbyActionError` (`NotHost`, `InvalidPhase`, `InvalidTarget`, `InvalidSettings(GameError)`) và không đổi gì khi lỗi. `leave` trả `LeaveOutcome::RoomEmpty` khi người cuối cùng rời; chủ phòng rời thì người vào sớm nhất còn lại thành chủ phòng. `transfer_host` ở domain không biết ai đang kết nối: luật "chỉ nhượng cho người đang kết nối" do task phòng kiểm tra.
+- **`lobby::Lobby`**: trạng thái phòng. Thứ tự `members()` chính là `seat`. Các thao tác `update_settings`, `kick`, `transfer_host`, `leave`, `start_game`, `return_to_lobby` trả `LobbyActionError` (`NotHost`, `InvalidPhase`, `InvalidTarget`, `Rules(GameError)`) và không đổi gì khi lỗi.
+  - `update_settings`, `kick`, `leave` chỉ dùng được ở lobby. `leave` trả `LeaveOutcome::RoomEmpty` khi người cuối cùng rời; chủ phòng rời thì người vào sớm nhất còn lại thành chủ phòng.
+  - `transfer_host` ở domain không biết ai đang kết nối: luật "chỉ nhượng cho người đang kết nối" do task phòng kiểm tra. Đang trong ván mà chủ phòng là quản trò đứng ngoài thì trả `InvalidPhase`.
+  - `start_game(actor, rng) -> Game`: chủ phòng, ở lobby; tạo `Game` từ các thành viên trừ quản trò đứng ngoài, theo thứ tự ghế, rồi chuyển sang `InGame`. Lỗi bộ vai/thiếu người trả `Rules(_)`.
+  - `finish_game()`: `InGame` → `GameOver`; task phòng gọi khi ván vào pha `GameOver`. `return_to_lobby(actor)`: chủ phòng, chỉ từ `GameOver` về `Lobby`.
+- **`game::night::Night`**: ngoài `number()`, `step()` còn có các getter chỉ đọc `submitted()`, `wolf_choices()`, `cupid_pair()`, `guard_target()`, `bitten()`, `witch_save()`, `witch_poison()`. Chỉ dùng cho bảng quản trò; không đưa vào `state` của người chơi.
 - **`RoomSettings::preview(players)`**: bộ vai xem trước cho lobby (`wolves`, `specials`, `villagers`, `valid`). Dưới 5 người thì tính như 5 người. `valid = false` khi bộ vai không đủ chỗ cho ít nhất 1 Dân; khi đó `villagers` là 0.
 
 ## Phòng trong RAM — [src/realtime/](../src/realtime/)
 
-- **`RealtimeTimeouts`**: `room_idle` (mặc định 15 phút), `auth` (10 giây), `heartbeat` (60 giây). App thật dùng `RealtimeTimeouts::default()`; test truyền thời gian ngắn hơn.
+- **`RealtimeTimeouts`**: `room_idle` (mặc định 15 phút), `auth` (10 giây), `heartbeat` (60 giây), `game_second` (1 giây: độ dài thật của "một giây" trong đồng hồ ván, áp dụng cho mọi pha và cutscene). App thật dùng `RealtimeTimeouts::default()`; test truyền thời gian ngắn hơn. `deadline_at`/`cutscene_until` gửi cho client cũng tính theo `game_second`.
+- **`game::GameSession`** (nội bộ `realtime`): bọc `Game` cùng đồng hồ. `start`, `on_timer`, `after_command`, `apply_events` trả danh sách `Cutscene` cần phát; `next_wake()` là mốc task phòng cần thức dậy. Lỗi khi chuyển pha chỉ được ghi log và đồng hồ dừng. Hành vi chi tiết: [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m31).
 - **`RoomRegistry::new(timeouts)`**: tạo registry rỗng.
 - **`create(nickname)`**: sinh mã phòng không trùng, mở task phòng, trả `(RoomCode, Credentials)`. Hàm đồng bộ nhưng phải gọi bên trong tokio runtime vì có `tokio::spawn`.
 - **`join(&code, nickname)`**, **`info(&code)`**: gửi lệnh tới task phòng và chờ trả lời. Phòng không tồn tại hoặc vừa đóng thì trả `RegistryError::NotFound`.
@@ -72,3 +78,14 @@ Mục tra cứu các thành phần dùng chung. Mã `.rs` không có comment hay
 - **`spawn_server(app) -> SocketAddr`**: chạy app trên `127.0.0.1` với cổng ngẫu nhiên. Test WebSocket cần server thật vì `oneshot` không upgrade được kết nối.
 - **`send(&app, request) -> TestResponse`**: gửi request qua `oneshot`, trả về status, headers và body JSON.
 - **`get(uri)`**, **`json(method, uri, &body)`**, **`error_code(&res)`**: helper dựng request và đọc `error.code`.
+
+## Client WebSocket cho test — [tests/common/ws_client.rs](../tests/common/ws_client.rs)
+
+Dùng chung cho `tests/ws.rs` và `tests/game.rs`.
+
+- **`TestServer::start()`** / **`with_timeouts(timeouts)`**: chạy server thật với `RoomRegistry` riêng. `create(nickname)`, `join(&code, nickname)` gọi thẳng registry; `open(code, origin)` mở WebSocket, trả `Result` để test kiểm tra upgrade bị từ chối; `connect(&code, &credentials)` mở với `ORIGIN` hợp lệ, gửi `auth`, kiểm tra `welcome` rồi trả socket cùng `data` của `state` đầu tiên.
+- **`send`**, **`send_text`**: gửi JSON hoặc chuỗi thô.
+- **`next_json`**, **`next_of(socket, type)`**: chờ message tiếp theo, hoặc bỏ qua tới message có `type` cần tìm. Mỗi message chờ tối đa `WAIT` (5 giây), quá hạn thì test hỏng. Pha có thời lượng dài hơn `WAIT` theo `game_second` thì test phải rút ngắn cài đặt trước.
+- **`wait_state(socket, accept)`**: bỏ qua các `state` tới khi `accept(&data)` đúng.
+- **`expect_close(socket) -> (code, reason)`**: chờ close frame. **`http_status(result)`**: lấy status HTTP từ kết quả `open` bị từ chối.
+- **`nick`**, **`id`**, **`auth`**: dựng `Nickname`, chuỗi `player_id` và message `auth` từ `Credentials`.

@@ -1,20 +1,24 @@
 use std::{collections::HashMap, future::pending, time::Duration};
 
-use chrono::{SecondsFormat, Utc};
+use chrono::Utc;
 use tokio::{
     sync::{mpsc, oneshot},
     time::{Instant, sleep_until},
 };
 
 use crate::domain::{
-    game::player::PlayerId,
-    lobby::{Credentials, LeaveOutcome, Lobby, LobbyActionError, LobbyError, Nickname, RoomInfo},
+    game::{GameError, player::PlayerId},
+    lobby::{
+        Credentials, LeaveOutcome, Lobby, LobbyActionError, LobbyError, Nickname, RoomInfo,
+        RoomStatus,
+    },
 };
 
 use super::{
-    RoomRegistry,
+    RealtimeTimeouts, RoomRegistry,
+    game::{Cutscene, GameSession},
     protocol::{CloseReason, ErrorCode, PROTOCOL_VERSION, RoomAction, ServerMessage},
-    view,
+    view::{self, ViewContext},
 };
 
 const COMMAND_BUFFER: usize = 64;
@@ -64,15 +68,21 @@ impl RoomHandle {
     }
 }
 
-pub(super) fn spawn(lobby: Lobby, registry: RoomRegistry, idle_timeout: Duration) -> RoomHandle {
+pub(super) fn spawn(
+    lobby: Lobby,
+    registry: RoomRegistry,
+    timeouts: RealtimeTimeouts,
+) -> RoomHandle {
     let (sender, receiver) = mpsc::channel(COMMAND_BUFFER);
     let room = Room {
         lobby,
+        game: None,
         connections: HashMap::new(),
         next_connection: 0,
         version: 0,
-        idle_timeout,
-        idle_deadline: Some(Instant::now() + idle_timeout),
+        idle_timeout: timeouts.room_idle,
+        game_second: timeouts.game_second,
+        idle_deadline: Some(Instant::now() + timeouts.room_idle),
     };
     tokio::spawn(room.run(receiver, registry));
     RoomHandle { sender }
@@ -85,10 +95,12 @@ struct Connection {
 
 struct Room {
     lobby: Lobby,
+    game: Option<GameSession>,
     connections: HashMap<PlayerId, Connection>,
     next_connection: u64,
     version: u64,
     idle_timeout: Duration,
+    game_second: Duration,
     idle_deadline: Option<Instant>,
 }
 
@@ -97,19 +109,29 @@ enum Flow {
     Close,
 }
 
+enum Effect {
+    None,
+    Kicked(PlayerId),
+    Left(LeaveOutcome),
+    Game(Vec<Cutscene>),
+}
+
+#[derive(Debug, thiserror::Error)]
+enum ActionError {
+    #[error(transparent)]
+    Lobby(#[from] LobbyActionError),
+    #[error(transparent)]
+    Game(#[from] GameError),
+}
+
 impl Room {
     async fn run(mut self, mut commands: mpsc::Receiver<RoomCommand>, registry: RoomRegistry) {
         let code = self.lobby.code().clone();
         tracing::info!(room = %code, "đã mở phòng");
 
         loop {
-            let idle_deadline = self.idle_deadline;
-            let idle = async move {
-                match idle_deadline {
-                    Some(deadline) => sleep_until(deadline).await,
-                    None => pending().await,
-                }
-            };
+            let idle = wait_until(self.idle_deadline);
+            let game_timer = wait_until(self.game.as_ref().and_then(GameSession::next_wake));
             tokio::select! {
                 command = commands.recv() => match command {
                     Some(command) => {
@@ -120,6 +142,7 @@ impl Room {
                     }
                     None => break,
                 },
+                () = game_timer => self.on_game_timer(),
                 () = idle => {
                     tracing::info!(room = %code, "đóng phòng vì không còn ai kết nối");
                     break;
@@ -219,28 +242,7 @@ impl Room {
     }
 
     fn act(&mut self, actor: PlayerId, req_id: Option<String>, action: RoomAction) -> Flow {
-        let result = match action {
-            RoomAction::UpdateSettings(patch) => self
-                .lobby
-                .update_settings(actor, patch)
-                .map(|()| Effect::None),
-            RoomAction::Kick(target) => self
-                .lobby
-                .kick(actor, target)
-                .map(|()| Effect::Kicked(target)),
-            RoomAction::TransferHost(target) => {
-                if actor == self.lobby.host() && !self.connections.contains_key(&target) {
-                    Err(LobbyActionError::InvalidTarget)
-                } else {
-                    self.lobby
-                        .transfer_host(actor, target)
-                        .map(|()| Effect::None)
-                }
-            }
-            RoomAction::Leave => self.lobby.leave(actor).map(Effect::Left),
-        };
-
-        let effect = match result {
+        let effect = match self.apply(actor, action) {
             Ok(effect) => effect,
             Err(error) => {
                 self.send_to(actor, &action_error(req_id, &error));
@@ -262,9 +264,92 @@ impl Room {
                     return Flow::Close;
                 }
             }
+            Effect::Game(cutscenes) => self.after_game_change(&cutscenes),
         }
         self.broadcast_state();
         Flow::Continue
+    }
+
+    fn apply(&mut self, actor: PlayerId, action: RoomAction) -> Result<Effect, ActionError> {
+        let mut rng = rand::rng();
+        match action {
+            RoomAction::UpdateSettings(patch) => {
+                self.lobby.update_settings(actor, patch)?;
+                Ok(Effect::None)
+            }
+            RoomAction::Kick(target) => {
+                self.lobby.kick(actor, target)?;
+                Ok(Effect::Kicked(target))
+            }
+            RoomAction::TransferHost(target) => {
+                if actor == self.lobby.host() && !self.connections.contains_key(&target) {
+                    return Err(LobbyActionError::InvalidTarget.into());
+                }
+                self.lobby.transfer_host(actor, target)?;
+                Ok(Effect::None)
+            }
+            RoomAction::Leave => Ok(Effect::Left(self.lobby.leave(actor)?)),
+            RoomAction::StartGame => {
+                let game = self.lobby.start_game(actor, &mut rng)?;
+                tracing::info!(room = %self.lobby.code(), "bắt đầu ván");
+                self.game = Some(GameSession::start(game, self.game_second));
+                Ok(Effect::Game(Vec::new()))
+            }
+            RoomAction::ReturnToLobby => {
+                self.lobby.return_to_lobby(actor)?;
+                self.game = None;
+                Ok(Effect::None)
+            }
+            RoomAction::Ready => {
+                let session = self.session()?;
+                session.game_mut().mark_ready(actor)?;
+                Ok(Effect::Game(session.after_command(&mut rng)))
+            }
+            RoomAction::Night(night_action) => {
+                let session = self.session()?;
+                session
+                    .game_mut()
+                    .submit_night_action(actor, night_action)?;
+                Ok(Effect::Game(session.after_command(&mut rng)))
+            }
+            RoomAction::HunterShoot(target) => {
+                let session = self.session()?;
+                let events = session.game_mut().hunter_shoot(actor, target)?;
+                Ok(Effect::Game(session.apply_events(&events)))
+            }
+            RoomAction::Vote(target) => {
+                let session = self.session()?;
+                session.game_mut().cast_vote(actor, target)?;
+                Ok(Effect::Game(session.after_command(&mut rng)))
+            }
+        }
+    }
+
+    fn session(&mut self) -> Result<&mut GameSession, ActionError> {
+        self.game
+            .as_mut()
+            .ok_or(ActionError::Game(GameError::InvalidPhase))
+    }
+
+    fn on_game_timer(&mut self) {
+        let Some(session) = self.game.as_mut() else {
+            return;
+        };
+        let cutscenes = session.on_timer(Instant::now(), &mut rand::rng());
+        self.after_game_change(&cutscenes);
+        self.broadcast_state();
+    }
+
+    fn after_game_change(&mut self, cutscenes: &[Cutscene]) {
+        for cutscene in cutscenes {
+            self.broadcast(&ServerMessage::Cutscene { id: cutscene.id() });
+        }
+        if self.game.as_ref().is_some_and(GameSession::is_over)
+            && self.lobby.status() == RoomStatus::InGame
+        {
+            tracing::info!(room = %self.lobby.code(), "ván kết thúc");
+            self.lobby.finish_game();
+        }
     }
 
     fn is_current(&self, session: SessionKey) -> bool {
@@ -296,21 +381,28 @@ impl Room {
         }
     }
 
+    fn broadcast(&self, message: &ServerMessage) {
+        let text = message.to_text();
+        for connection in self.connections.values() {
+            let _ = connection.outbound.try_send(Outbound::Text(text.clone()));
+        }
+    }
+
     fn broadcast_state(&mut self) {
         loop {
             self.version += 1;
-            let server_time = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+            let context = ViewContext {
+                lobby: &self.lobby,
+                game: self.game.as_ref(),
+                version: self.version,
+                server_time: Utc::now(),
+            };
             let stalled: Vec<PlayerId> = self
                 .connections
                 .iter()
                 .filter_map(|(&player, connection)| {
-                    let state = view::lobby_state(
-                        &self.lobby,
-                        player,
-                        |id| self.connections.contains_key(&id),
-                        self.version,
-                        server_time.clone(),
-                    );
+                    let state =
+                        view::room_state(&context, player, |id| self.connections.contains_key(&id));
                     let text = ServerMessage::State(Box::new(state)).to_text();
                     connection
                         .outbound
@@ -332,18 +424,39 @@ impl Room {
     }
 }
 
-enum Effect {
-    None,
-    Kicked(PlayerId),
-    Left(LeaveOutcome),
+async fn wait_until(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => sleep_until(deadline).await,
+        None => pending().await,
+    }
 }
 
-fn action_error(req_id: Option<String>, error: &LobbyActionError) -> ServerMessage {
+fn action_error(req_id: Option<String>, error: &ActionError) -> ServerMessage {
     let code = match error {
-        LobbyActionError::NotHost => ErrorCode::NotHost,
-        LobbyActionError::InvalidPhase => ErrorCode::InvalidPhase,
-        LobbyActionError::InvalidTarget => ErrorCode::InvalidTarget,
-        LobbyActionError::InvalidSettings(_) => ErrorCode::InvalidSettings,
+        ActionError::Lobby(LobbyActionError::NotHost) => ErrorCode::NotHost,
+        ActionError::Lobby(LobbyActionError::InvalidPhase) => ErrorCode::InvalidPhase,
+        ActionError::Lobby(LobbyActionError::InvalidTarget) => ErrorCode::InvalidTarget,
+        ActionError::Lobby(LobbyActionError::Rules(rule)) | ActionError::Game(rule) => {
+            game_error_code(rule)
+        }
     };
     ServerMessage::error(req_id, code, error.to_string())
+}
+
+fn game_error_code(error: &GameError) -> ErrorCode {
+    match error {
+        GameError::SettingOutOfRange { .. }
+        | GameError::MaxPlayersBelowPlayerCount { .. }
+        | GameError::NoVillagerLeft { .. } => ErrorCode::InvalidSettings,
+        GameError::NotEnoughPlayers { .. } => ErrorCode::NotEnoughPlayers,
+        GameError::InvalidPhase => ErrorCode::InvalidPhase,
+        GameError::NotYourTurn => ErrorCode::NotYourTurn,
+        GameError::AlreadySubmitted => ErrorCode::AlreadySubmitted,
+        GameError::TargetNotAlive
+        | GameError::TargetIsSelf
+        | GameError::GuardRepeatTarget
+        | GameError::PotionUsed
+        | GameError::NothingToSave
+        | GameError::LoversMustDiffer => ErrorCode::InvalidTarget,
+    }
 }

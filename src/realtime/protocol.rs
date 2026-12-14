@@ -3,6 +3,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::domain::game::{
+    night::NightAction,
     player::PlayerId,
     role::RoleTogglesPatch,
     settings::{ModeratorMode, RolesPatch, SettingsPatch},
@@ -30,6 +31,12 @@ pub enum RoomAction {
     UpdateSettings(SettingsPatch),
     Kick(PlayerId),
     TransferHost(PlayerId),
+    StartGame,
+    ReturnToLobby,
+    Ready,
+    Night(NightAction),
+    HunterShoot(PlayerId),
+    Vote(Option<PlayerId>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,8 +58,11 @@ pub enum ErrorCode {
     NotAuthenticated,
     NotHost,
     InvalidPhase,
+    NotYourTurn,
     InvalidTarget,
+    AlreadySubmitted,
     InvalidSettings,
+    NotEnoughPlayers,
     RateLimited,
 }
 
@@ -104,6 +114,9 @@ pub enum ServerMessage {
         player_id: Uuid,
     },
     State(Box<StateView>),
+    Cutscene {
+        id: &'static str,
+    },
     Ack {
         #[serde(skip_serializing_if = "Option::is_none")]
         req_id: Option<String>,
@@ -158,6 +171,34 @@ struct AuthData {
 #[serde(deny_unknown_fields)]
 struct TargetPlayerData {
     player_id: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TargetData {
+    target: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OptionalTargetData {
+    target: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PairData {
+    a: Uuid,
+    b: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WitchData {
+    #[serde(default)]
+    save: bool,
+    #[serde(default)]
+    poison: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -256,6 +297,56 @@ pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
                 target.player_id,
             )))
         }
+        "start_game" => {
+            no_data(data).map_err(&reject)?;
+            ClientCommand::Room(RoomAction::StartGame)
+        }
+        "return_to_lobby" => {
+            no_data(data).map_err(&reject)?;
+            ClientCommand::Room(RoomAction::ReturnToLobby)
+        }
+        "ready" => {
+            no_data(data).map_err(&reject)?;
+            ClientCommand::Room(RoomAction::Ready)
+        }
+        "cupid_pair" => {
+            let pair: PairData = required(data).map_err(&reject)?;
+            night(NightAction::CupidPair {
+                a: PlayerId::from_uuid(pair.a),
+                b: PlayerId::from_uuid(pair.b),
+            })
+        }
+        "guard_protect" => {
+            let target = target(data).map_err(&reject)?;
+            night(NightAction::GuardProtect { target })
+        }
+        "wolf_choose" => {
+            let target = target(data).map_err(&reject)?;
+            night(NightAction::WolfChoose { target })
+        }
+        "witch_act" => {
+            let witch: WitchData = required(data).map_err(&reject)?;
+            night(NightAction::WitchAct {
+                save: witch.save,
+                poison: witch.poison.map(PlayerId::from_uuid),
+            })
+        }
+        "seer_check" => {
+            let target = target(data).map_err(&reject)?;
+            night(NightAction::SeerCheck { target })
+        }
+        "decoy" => {
+            let target = target(data).map_err(&reject)?;
+            night(NightAction::Decoy { target })
+        }
+        "hunter_shoot" => {
+            let target = target(data).map_err(&reject)?;
+            ClientCommand::Room(RoomAction::HunterShoot(target))
+        }
+        "vote" => {
+            let vote: OptionalTargetData = required(data).map_err(&reject)?;
+            ClientCommand::Room(RoomAction::Vote(vote.target.map(PlayerId::from_uuid)))
+        }
         other => return Err(reject(format!("không hỗ trợ lệnh `{other}`"))),
     };
 
@@ -265,6 +356,15 @@ pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
 fn required<T: DeserializeOwned>(data: Option<Value>) -> Result<T, String> {
     let data = data.ok_or_else(|| String::from("lệnh này cần `data`"))?;
     serde_json::from_value(data).map_err(|error| format!("`data` không hợp lệ: {error}"))
+}
+
+fn target(data: Option<Value>) -> Result<PlayerId, String> {
+    let data: TargetData = required(data)?;
+    Ok(PlayerId::from_uuid(data.target))
+}
+
+fn night(action: NightAction) -> ClientCommand {
+    ClientCommand::Room(RoomAction::Night(action))
 }
 
 fn no_data(data: Option<Value>) -> Result<(), String> {
@@ -372,13 +472,83 @@ mod tests {
             String::from("không phải json"),
             json!({"data": {}}).to_string(),
             json!({"type": "ping", "extra": 1}).to_string(),
-            json!({"type": "start_game"}).to_string(),
+            json!({"type": "mod_skip"}).to_string(),
+            json!({"type": "vote", "data": {"target": 5}}).to_string(),
+            json!({"type": "witch_act", "data": {"save": "có"}}).to_string(),
             json!({"type": "kick", "data": {"player_id": "không-phải-uuid"}}).to_string(),
             json!({"type": "kick"}).to_string(),
             json!({"type": "ping", "req_id": "x".repeat(MAX_REQ_ID_CHARS + 1)}).to_string(),
         ];
         for text in cases {
             assert!(parse(&text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn parses_game_commands() {
+        let a = Uuid::now_v7();
+        let b = Uuid::now_v7();
+        let (pa, pb) = (PlayerId::from_uuid(a), PlayerId::from_uuid(b));
+        let cases = [
+            (json!({"type": "start_game"}), RoomAction::StartGame),
+            (
+                json!({"type": "return_to_lobby"}),
+                RoomAction::ReturnToLobby,
+            ),
+            (json!({"type": "ready"}), RoomAction::Ready),
+            (
+                json!({"type": "cupid_pair", "data": {"a": a, "b": b}}),
+                RoomAction::Night(NightAction::CupidPair { a: pa, b: pb }),
+            ),
+            (
+                json!({"type": "guard_protect", "data": {"target": a}}),
+                RoomAction::Night(NightAction::GuardProtect { target: pa }),
+            ),
+            (
+                json!({"type": "wolf_choose", "data": {"target": a}}),
+                RoomAction::Night(NightAction::WolfChoose { target: pa }),
+            ),
+            (
+                json!({"type": "witch_act", "data": {"save": true, "poison": b}}),
+                RoomAction::Night(NightAction::WitchAct {
+                    save: true,
+                    poison: Some(pb),
+                }),
+            ),
+            (
+                json!({"type": "witch_act", "data": {}}),
+                RoomAction::Night(NightAction::WitchAct {
+                    save: false,
+                    poison: None,
+                }),
+            ),
+            (
+                json!({"type": "seer_check", "data": {"target": a}}),
+                RoomAction::Night(NightAction::SeerCheck { target: pa }),
+            ),
+            (
+                json!({"type": "decoy", "data": {"target": a}}),
+                RoomAction::Night(NightAction::Decoy { target: pa }),
+            ),
+            (
+                json!({"type": "hunter_shoot", "data": {"target": a}}),
+                RoomAction::HunterShoot(pa),
+            ),
+            (
+                json!({"type": "vote", "data": {"target": a}}),
+                RoomAction::Vote(Some(pa)),
+            ),
+            (
+                json!({"type": "vote", "data": {"target": null}}),
+                RoomAction::Vote(None),
+            ),
+        ];
+        for (message, expected) in cases {
+            assert_eq!(
+                parse_value(message.clone()).map(|request| request.command),
+                Ok(ClientCommand::Room(expected)),
+                "{message}"
+            );
         }
     }
 

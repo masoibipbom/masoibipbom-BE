@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod ws_client;
+
 use std::{net::SocketAddr, time::Duration};
 
 use axum::{

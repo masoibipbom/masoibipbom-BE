@@ -8,6 +8,7 @@ use super::{
         GameError,
         player::PlayerId,
         settings::{RoomSettings, SettingsPatch},
+        state::Game,
     },
 };
 
@@ -146,12 +147,12 @@ pub enum LobbyError {
 pub enum LobbyActionError {
     #[error("chỉ chủ phòng được làm thao tác này")]
     NotHost,
-    #[error("thao tác này chỉ dùng được ở lobby")]
+    #[error("thao tác này không dùng được ở trạng thái hiện tại của phòng")]
     InvalidPhase,
     #[error("người được chọn không hợp lệ")]
     InvalidTarget,
     #[error(transparent)]
-    InvalidSettings(GameError),
+    Rules(GameError),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -267,7 +268,40 @@ impl Lobby {
         self.require_host_in_lobby(actor)?;
         self.settings
             .apply(patch, self.member_count())
-            .map_err(LobbyActionError::InvalidSettings)
+            .map_err(LobbyActionError::Rules)
+    }
+
+    pub fn start_game<R>(&mut self, actor: PlayerId, rng: &mut R) -> Result<Game, LobbyActionError>
+    where
+        R: Rng + ?Sized,
+    {
+        self.require_host_in_lobby(actor)?;
+        let players: Vec<PlayerId> = self
+            .members
+            .iter()
+            .map(|member| member.id)
+            .filter(|&id| !self.is_spectator(id))
+            .collect();
+        let game = Game::start(&players, self.settings, rng).map_err(LobbyActionError::Rules)?;
+        self.status = RoomStatus::InGame;
+        Ok(game)
+    }
+
+    pub fn finish_game(&mut self) {
+        if self.status == RoomStatus::InGame {
+            self.status = RoomStatus::GameOver;
+        }
+    }
+
+    pub fn return_to_lobby(&mut self, actor: PlayerId) -> Result<(), LobbyActionError> {
+        if actor != self.host {
+            return Err(LobbyActionError::NotHost);
+        }
+        if self.status != RoomStatus::GameOver {
+            return Err(LobbyActionError::InvalidPhase);
+        }
+        self.status = RoomStatus::Lobby;
+        Ok(())
     }
 
     pub fn kick(&mut self, actor: PlayerId, target: PlayerId) -> Result<(), LobbyActionError> {
@@ -289,6 +323,9 @@ impl Lobby {
     ) -> Result<(), LobbyActionError> {
         if actor != self.host {
             return Err(LobbyActionError::NotHost);
+        }
+        if self.status == RoomStatus::InGame && !self.settings.moderator_mode().host_is_player() {
+            return Err(LobbyActionError::InvalidPhase);
         }
         if target == actor || !self.is_member(target) {
             return Err(LobbyActionError::InvalidTarget);
@@ -509,9 +546,7 @@ mod tests {
         };
         assert!(matches!(
             lobby.update_settings(host.player_id, invalid),
-            Err(LobbyActionError::InvalidSettings(
-                GameError::SettingOutOfRange { .. }
-            ))
+            Err(LobbyActionError::Rules(GameError::SettingOutOfRange { .. }))
         ));
 
         lobby.status = RoomStatus::InGame;
@@ -600,6 +635,87 @@ mod tests {
         assert!(lobby.is_spectator(host.player_id));
         assert!(!lobby.is_spectator(guests[0].player_id));
         assert_eq!(lobby.player_count(), 1);
+    }
+
+    #[test]
+    fn start_game_needs_host_and_five_players() {
+        let (mut lobby, host, guests) = lobby_with_guests(&["Bình", "Chi", "Dũng"]);
+        let mut rng = StdRng::seed_from_u64(11);
+        assert_eq!(
+            lobby.start_game(guests[0].player_id, &mut rng).err(),
+            Some(LobbyActionError::NotHost)
+        );
+        assert_eq!(
+            lobby.start_game(host.player_id, &mut rng).err(),
+            Some(LobbyActionError::Rules(GameError::NotEnoughPlayers {
+                min: 5,
+                players: 4
+            }))
+        );
+        assert_eq!(lobby.status(), RoomStatus::Lobby);
+    }
+
+    #[test]
+    fn start_game_seats_players_in_join_order_without_spectator() {
+        let (mut lobby, host, guests) = lobby_with_guests(&["Bình", "Chi", "Dũng", "Em", "Gia"]);
+        let spectate = SettingsPatch {
+            moderator_mode: Some(ModeratorMode::HostSpectates),
+            ..SettingsPatch::default()
+        };
+        lobby
+            .update_settings(host.player_id, spectate)
+            .expect("hợp lệ");
+
+        let mut rng = StdRng::seed_from_u64(12);
+        let game = lobby
+            .start_game(host.player_id, &mut rng)
+            .expect("đủ 5 người");
+        let seated: Vec<PlayerId> = game.seats().iter().map(|seat| seat.id).collect();
+        let expected: Vec<PlayerId> = guests.iter().map(|guest| guest.player_id).collect();
+        assert_eq!(seated, expected);
+        assert_eq!(lobby.status(), RoomStatus::InGame);
+        assert_eq!(
+            lobby.start_game(host.player_id, &mut rng).err(),
+            Some(LobbyActionError::InvalidPhase)
+        );
+    }
+
+    #[test]
+    fn spectating_host_cannot_transfer_during_game() {
+        let (mut lobby, host, guests) = lobby_with_guests(&["Bình"]);
+        let spectate = SettingsPatch {
+            moderator_mode: Some(ModeratorMode::HostSpectates),
+            ..SettingsPatch::default()
+        };
+        lobby
+            .update_settings(host.player_id, spectate)
+            .expect("hợp lệ");
+        lobby.status = RoomStatus::InGame;
+        assert_eq!(
+            lobby.transfer_host(host.player_id, guests[0].player_id),
+            Err(LobbyActionError::InvalidPhase)
+        );
+        lobby.finish_game();
+        assert_eq!(lobby.status(), RoomStatus::GameOver);
+        lobby
+            .transfer_host(host.player_id, guests[0].player_id)
+            .expect("hết ván thì được nhượng");
+    }
+
+    #[test]
+    fn return_to_lobby_only_after_game_over() {
+        let (mut lobby, host, guests) = lobby_with_guests(&["Bình"]);
+        assert_eq!(
+            lobby.return_to_lobby(host.player_id),
+            Err(LobbyActionError::InvalidPhase)
+        );
+        lobby.status = RoomStatus::GameOver;
+        assert_eq!(
+            lobby.return_to_lobby(guests[0].player_id),
+            Err(LobbyActionError::NotHost)
+        );
+        lobby.return_to_lobby(host.player_id).expect("hợp lệ");
+        assert_eq!(lobby.status(), RoomStatus::Lobby);
     }
 
     #[test]

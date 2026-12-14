@@ -1,4 +1,5 @@
 pub mod connection;
+mod game;
 pub mod protocol;
 mod room;
 mod view;
@@ -23,6 +24,7 @@ pub struct RealtimeTimeouts {
     pub room_idle: Duration,
     pub auth: Duration,
     pub heartbeat: Duration,
+    pub game_second: Duration,
 }
 
 impl Default for RealtimeTimeouts {
@@ -31,6 +33,7 @@ impl Default for RealtimeTimeouts {
             room_idle: Duration::from_secs(15 * 60),
             auth: Duration::from_secs(10),
             heartbeat: Duration::from_secs(60),
+            game_second: Duration::from_secs(1),
         }
     }
 }
@@ -112,7 +115,7 @@ impl RoomRegistry {
             .ok_or(RegistryError::NoCodeAvailable)?;
 
         let (lobby, credentials) = Lobby::create(code.clone(), host, &mut rng);
-        let handle = room::spawn(lobby, self.clone(), self.inner.timeouts.room_idle);
+        let handle = room::spawn(lobby, self.clone(), self.inner.timeouts);
         rooms.insert(code.clone(), handle);
         Ok((code, credentials))
     }

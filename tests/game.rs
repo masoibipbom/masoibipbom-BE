@@ -1,0 +1,320 @@
+mod common;
+
+use std::time::Duration;
+
+use common::ws_client::*;
+use masoibipbom::{domain::lobby::Credentials, realtime::RealtimeTimeouts};
+use serde_json::{Value, json};
+
+struct Player {
+    credentials: Credentials,
+    socket: Socket,
+    role: String,
+}
+
+impl Player {
+    fn id(&self) -> String {
+        id(&self.credentials)
+    }
+}
+
+async fn fast_server() -> TestServer {
+    TestServer::with_timeouts(RealtimeTimeouts {
+        game_second: Duration::from_millis(30),
+        ..RealtimeTimeouts::default()
+    })
+    .await
+}
+
+fn phase_is(kind: &'static str) -> impl Fn(&Value) -> bool {
+    move |state| state["phase"]["kind"] == kind
+}
+
+fn step_is(step: &'static str) -> impl Fn(&Value) -> bool {
+    move |state| state["phase"]["kind"] == "night" && state["phase"]["step"] == step
+}
+
+fn find<'a>(players: &'a [Player], role: &str) -> &'a Player {
+    players
+        .iter()
+        .find(|player| player.role == role)
+        .expect("có vai này trong ván")
+}
+
+async fn play_night_step(
+    players: &mut [Player],
+    step: &'static str,
+    choose: impl Fn(&str, &str) -> Option<Value>,
+) {
+    for player in players.iter_mut() {
+        let state = wait_state(&mut player.socket, step_is(step)).await;
+        let action = state["prompt"]["action"]
+            .as_str()
+            .expect("người còn sống có prompt")
+            .to_owned();
+        let message = choose(&player.role, &action).unwrap_or_else(|| {
+            assert_eq!(action, "decoy", "{} ở bước {step}", player.role);
+            json!({"type": "decoy", "data": {"target": state["prompt"]["targets"][0]}})
+        });
+        send(&mut player.socket, message).await;
+    }
+}
+
+#[tokio::test]
+async fn five_players_play_a_full_game() {
+    let server = fast_server().await;
+    let (code, host) = server.create("P0");
+    let mut credentials = vec![host];
+    for n in 1..5 {
+        credentials.push(server.join(&code, &format!("P{n}")).await);
+    }
+    let mut players = Vec::new();
+    for credentials in credentials {
+        let (socket, _) = server.connect(&code, &credentials).await;
+        players.push(Player {
+            credentials,
+            socket,
+            role: String::new(),
+        });
+    }
+
+    send(
+        &mut players[1].socket,
+        json!({"type": "start_game", "req_id": "s"}),
+    )
+    .await;
+    assert_eq!(
+        next_of(&mut players[1].socket, "error").await["data"]["code"],
+        "not_host"
+    );
+    send(
+        &mut players[0].socket,
+        json!({"type": "update_settings", "req_id": "fast", "data": {"discussion_secs": 30}}),
+    )
+    .await;
+    next_of(&mut players[0].socket, "ack").await;
+    send(&mut players[0].socket, json!({"type": "start_game"})).await;
+    next_of(&mut players[0].socket, "ack").await;
+
+    for (index, player) in players.iter_mut().enumerate() {
+        let state = wait_state(&mut player.socket, phase_is("role_reveal")).await;
+        assert_eq!(state["room"]["status"], "in_game");
+        assert_eq!(state["prompt"]["action"], "ready");
+        player.role = state["you"]["role"].as_str().expect("có vai").to_owned();
+        for (other, seen) in state["players"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .enumerate()
+        {
+            if other == index {
+                assert_eq!(seen["role"], player.role.as_str());
+            } else {
+                assert_eq!(seen["role"], Value::Null, "lộ vai người khác");
+            }
+        }
+    }
+    let mut roles: Vec<&str> = players.iter().map(|player| player.role.as_str()).collect();
+    roles.sort_unstable();
+    assert_eq!(roles, ["guard", "seer", "villager", "villager", "werewolf"]);
+
+    send(
+        &mut players[0].socket,
+        json!({"type": "vote", "data": {"target": null}}),
+    )
+    .await;
+    assert_eq!(
+        next_of(&mut players[0].socket, "error").await["data"]["code"],
+        "invalid_phase"
+    );
+
+    for player in &mut players {
+        send(&mut player.socket, json!({"type": "ready"})).await;
+    }
+    for player in &mut players {
+        assert_eq!(
+            next_of(&mut player.socket, "cutscene").await["data"]["id"],
+            "night_falls"
+        );
+        let state = wait_state(&mut player.socket, step_is("guard")).await;
+        assert!(state["phase"]["cutscene_until"].is_string());
+        assert_eq!(state["phase"]["night"], 1);
+    }
+
+    let seer_id = find(&players, "seer").id();
+    let wolf_id = find(&players, "werewolf").id();
+    let victim = players
+        .iter()
+        .find(|player| player.role == "villager")
+        .expect("có Dân")
+        .id();
+
+    play_night_step(&mut players, "guard", |role, action| {
+        (role == "guard").then(|| {
+            assert_eq!(action, "guard_protect");
+            json!({"type": "guard_protect", "data": {"target": seer_id}})
+        })
+    })
+    .await;
+    play_night_step(&mut players, "wolves", |role, action| {
+        (role == "werewolf").then(|| {
+            assert_eq!(action, "wolf_choose");
+            json!({"type": "wolf_choose", "data": {"target": victim}})
+        })
+    })
+    .await;
+    play_night_step(&mut players, "seer", |role, action| {
+        (role == "seer").then(|| {
+            assert_eq!(action, "seer_check");
+            json!({"type": "seer_check", "data": {"target": wolf_id}})
+        })
+    })
+    .await;
+
+    for player in &mut players {
+        assert_eq!(
+            next_of(&mut player.socket, "cutscene").await["data"]["id"],
+            "dawn_deaths"
+        );
+        let state = wait_state(&mut player.socket, phase_is("dawn")).await;
+        assert_eq!(state["phase"]["last_deaths"], json!([victim]));
+        if player.role == "seer" {
+            assert_eq!(
+                state["you"]["knowledge"]["seer_results"],
+                json!([{"target": wolf_id, "alignment": "evil"}])
+            );
+        } else {
+            assert_eq!(state["you"]["knowledge"]["seer_results"], json!([]));
+        }
+        let dead = state["players"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .find(|seen| seen["id"] == victim.as_str())
+            .expect("có người chết");
+        assert_eq!(dead["alive"], false);
+        assert_eq!(
+            dead["role"],
+            if player.id() == victim {
+                json!("villager")
+            } else {
+                Value::Null
+            }
+        );
+    }
+
+    let reconnecting = players
+        .iter()
+        .position(|player| player.role == "villager" && player.id() != victim)
+        .expect("còn một Dân sống");
+    let (socket, state) = server
+        .connect(&code, &players[reconnecting].credentials)
+        .await;
+    players[reconnecting].socket = socket;
+    assert_eq!(state["you"]["role"], "villager");
+
+    for player in &mut players {
+        let state = wait_state(&mut player.socket, phase_is("vote")).await;
+        let alive = player.id() != victim;
+        assert_eq!(state["prompt"].is_object(), alive, "{}", player.role);
+    }
+    for player in &mut players {
+        if player.id() == victim {
+            continue;
+        }
+        let target = if player.role == "werewolf" {
+            &seer_id
+        } else {
+            &wolf_id
+        };
+        send(
+            &mut player.socket,
+            json!({"type": "vote", "data": {"target": target}}),
+        )
+        .await;
+    }
+    let host_votes = wait_state(&mut players[0].socket, |state| {
+        state["phase"]["votes"]
+            .as_object()
+            .is_some_and(|votes| votes.len() == 4)
+    })
+    .await;
+    assert_eq!(host_votes["phase"]["votes"][&wolf_id], json!(seer_id));
+
+    for player in &mut players {
+        assert_eq!(
+            next_of(&mut player.socket, "cutscene").await["data"]["id"],
+            "lynch"
+        );
+        assert_eq!(
+            next_of(&mut player.socket, "cutscene").await["data"]["id"],
+            "win_village"
+        );
+        let state = wait_state(&mut player.socket, phase_is("game_over")).await;
+        assert_eq!(state["room"]["status"], "game_over");
+        assert_eq!(state["phase"]["result"]["winner"], "village");
+        assert_eq!(
+            state["phase"]["result"]["winners"]
+                .as_array()
+                .expect("mảng")
+                .len(),
+            4
+        );
+        assert!(
+            state["players"]
+                .as_array()
+                .expect("mảng")
+                .iter()
+                .all(|seen| seen["role"].is_string()),
+            "hết ván thì thấy hết vai"
+        );
+        assert_eq!(state["phase"]["deadline_at"], Value::Null);
+    }
+
+    send(&mut players[0].socket, json!({"type": "return_to_lobby"})).await;
+    let state = wait_state(&mut players[0].socket, phase_is("lobby")).await;
+    assert_eq!(state["room"]["status"], "lobby");
+    assert_eq!(state["you"]["role"], Value::Null);
+}
+
+#[tokio::test]
+async fn start_game_reports_missing_players() {
+    let server = fast_server().await;
+    let (code, host) = server.create("An");
+    server.join(&code, "Bình").await;
+    let (mut socket, _) = server.connect(&code, &host).await;
+
+    send(&mut socket, json!({"type": "start_game", "req_id": "s"})).await;
+    let error = next_of(&mut socket, "error").await;
+    assert_eq!(error["data"]["code"], "not_enough_players");
+    assert_eq!(error["data"]["req_id"], "s");
+
+    send(&mut socket, json!({"type": "ready"})).await;
+    assert_eq!(
+        next_of(&mut socket, "error").await["data"]["code"],
+        "invalid_phase"
+    );
+}
+
+#[tokio::test]
+async fn unanswered_steps_advance_when_time_runs_out() {
+    let server = fast_server().await;
+    let (code, host) = server.create("P0");
+    for n in 1..5 {
+        server.join(&code, &format!("P{n}")).await;
+    }
+    let (mut socket, _) = server.connect(&code, &host).await;
+    send(&mut socket, json!({"type": "start_game"})).await;
+
+    assert_eq!(
+        next_of(&mut socket, "cutscene").await["data"]["id"],
+        "night_falls"
+    );
+    let state = wait_state(&mut socket, phase_is("night")).await;
+    assert_eq!(state["phase"]["step"], "guard");
+    assert_eq!(
+        next_of(&mut socket, "cutscene").await["data"]["id"],
+        "dawn_no_death"
+    );
+    wait_state(&mut socket, phase_is("discussion")).await;
+}

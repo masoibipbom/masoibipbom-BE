@@ -137,6 +137,34 @@ impl Night {
     pub fn step(&self) -> NightStep {
         self.step
     }
+
+    pub fn submitted(&self) -> &BTreeSet<PlayerId> {
+        &self.submitted
+    }
+
+    pub fn wolf_choices(&self) -> &BTreeMap<PlayerId, PlayerId> {
+        &self.wolf_choices
+    }
+
+    pub fn cupid_pair(&self) -> Option<[PlayerId; 2]> {
+        self.cupid_pair
+    }
+
+    pub fn guard_target(&self) -> Option<PlayerId> {
+        self.guard_target
+    }
+
+    pub fn bitten(&self) -> Option<PlayerId> {
+        self.bitten
+    }
+
+    pub fn witch_save(&self) -> bool {
+        self.witch_save
+    }
+
+    pub fn witch_poison(&self) -> Option<PlayerId> {
+        self.witch_poison
+    }
 }
 
 impl Game {

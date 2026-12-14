@@ -1,6 +1,6 @@
 # Giao thức realtime (WebSocket)
 
-> **Trạng thái: đang triển khai.** Đã có phần HTTP (M2.1), kết nối WebSocket và các lệnh lobby `update_settings`, `kick`, `transfer_host`, `leave` (M2.2); xem [Hành vi đã triển khai](#hành-vi-đã-triển-khai-m22). Chưa có vòng lặp ván (`start_game`, `return_to_lobby`, lệnh trong ván, quyền quản trò, cutscene, tạm dừng): thuộc M3. Các quyết định nghiệp vụ đã được anh trai chốt ngày 2026-12-14. Luật chơi nằm ở [game-rules.md](../game-rules.md). Những chỗ ghi "Claude chọn" là chi tiết kỹ thuật. Khi triển khai, cập nhật tài liệu này cho khớp với mã.
+> **Trạng thái: đang triển khai.** Đã có phần HTTP (M2.1), kết nối WebSocket và các lệnh lobby (M2.2, xem [M2.2](#hành-vi-đã-triển-khai-m22)). Đã có vòng lặp ván: `start_game`, đồng hồ, mọi pha, lệnh trong ván, cutscene, góc nhìn riêng, `return_to_lobby` (M3.1, xem [M3.1](#hành-vi-đã-triển-khai-m31)). Chưa có tạm dừng khi rớt mạng, quyền quản trò (`mod_*`, `end_game`) và `vote_resume`: thuộc M3.2. Các quyết định nghiệp vụ đã được anh trai chốt ngày 2026-12-14. Luật chơi nằm ở [game-rules.md](../game-rules.md). Những chỗ ghi "Claude chọn" là chi tiết kỹ thuật. Khi triển khai, cập nhật tài liệu này cho khớp với mã.
 
 ## Mục đích và phạm vi
 
@@ -139,6 +139,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
     "night": 2,
     "step": "seer",                   // cupid | guard | wolves | witch | seer, chỉ có khi kind = night
     "deadline_at": "2026-12-14T13:00:25.000Z",
+    "cutscene_until": null,           // lúc cutscene đang chiếu xong; null nếu không có
     "last_deaths": [],                // ai chết ở lần công bố gần nhất
     "votes": {},                      // chỉ có khi kind = vote: {voter_id: target_id | null}, công khai
     "result": null                    // chỉ có khi game_over: {"winner":"village|werewolves|lovers"|null,"winners":[…]}; winner null là không ai thắng
@@ -147,7 +148,8 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
     "action": "seer_check",
     "targets": ["…", "…"],
     "submitted": false
-  }
+  },
+  "moderator": null                   // chỉ quản trò đứng ngoài, xem mục M3.1
 }
 ```
 
@@ -180,7 +182,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | --- | --- | --- |
 | `update_settings` | object cài đặt (một phần hoặc đủ) | Chủ phòng |
 | `kick` | `{player_id}` | Chủ phòng. Chỉ dùng được ở lobby |
-| `transfer_host` | `{player_id}` | Chủ phòng, dùng được mọi lúc. Chỉ nhượng được cho người khác **đang kết nối**; người đang rớt mạng trả `invalid_target` (anh trai chốt ngày 2026-12-14) |
+| `transfer_host` | `{player_id}` | Chủ phòng, dùng được mọi lúc, trừ chế độ `host_spectates` khi đang trong ván (trả `invalid_phase`). Chỉ nhượng được cho người khác **đang kết nối**; người đang rớt mạng trả `invalid_target` (anh trai chốt ngày 2026-12-14) |
 | `start_game` | — | Chủ phòng. Cần ít nhất 5 người chơi, không tính quản trò đứng ngoài, và bộ vai phải hợp lệ |
 | `return_to_lobby` | — | Chủ phòng, sau khi ván kết thúc, để chơi ván mới |
 
@@ -195,11 +197,11 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | `witch_act` | `{save: bool, poison: id \| null}` | Bước `witch`. Gửi một lần. Prompt kèm `bitten_id` (có thể null). Không được đầu độc chính mình |
 | `seer_check` | `{target}` | Bước `seer`. Gửi một lần. Không được soi chính mình. Kết quả xuất hiện ngay trong `you.knowledge.seer_results` |
 | `decoy` | `{target}` | Mọi bước đêm, với người nhận prompt giả. Gửi một lần |
-
-`prompt.targets` ở mọi bước đêm đều là tất cả người còn sống, kể cả chính mình, để danh sách trên màn hình không làm lộ vai. Chọn sai luật thì server trả `invalid_target`.
 | `hunter_shoot` | `{target}` | Pha `hunter_shot`. Bắt buộc. Hết 20 giây thì server chọn ngẫu nhiên |
 | `vote` | `{target: id \| null}` | Pha `vote`. `null` là bỏ phiếu trắng. Không được vote chính mình. Được đổi phiếu tới khi hết giờ |
 | `vote_resume` | — | Khi ván tạm dừng **và chủ phòng đang rớt mạng**. Quá bán số người đang kết nối gửi lệnh này thì ván chạy tiếp |
+
+`prompt.targets` ở mọi bước đêm đều là tất cả người còn sống, kể cả chính mình, để danh sách trên màn hình không làm lộ vai. Chọn sai luật thì server trả `invalid_target`.
 
 Ở bước `wolves`, các Sói thấy lựa chọn hiện tại của nhau qua `prompt.wolf_choices` (`{wolf_id: target_id}`). Người không phải Sói không nhận trường này.
 
@@ -232,7 +234,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 
 **Danh sách `cutscene.id`:** `night_falls`, `dawn_no_death`, `dawn_deaths`, `lynch`, `no_lynch`, `hunter_shot`, `cupid_pair`, `lover_died`, `win_werewolves`, `win_village`, `win_lovers`, `no_winner`. `no_winner` phát khi ván kết thúc không ai thắng, kể cả do `end_game` (anh trai chốt ngày 2026-12-14). Mô tả từng video và prompt để tạo bằng AI: [cutscene-prompt.md](../cutscene-prompt.md).
 
-Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Thời lượng từng video là hằng số phía server, tạm đặt **10 giây** cho đến khi anh trai giao video thật.
+Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Đồng hồ của pha chỉ bắt đầu chạy khi video chiếu xong; lệnh gửi trong lúc chiếu vẫn được nhận (anh trai chốt ngày 2026-12-14). Thời lượng từng video là hằng số phía server, tạm đặt **10 giây** cho đến khi anh trai giao video thật. Ánh xạ sự kiện sang cutscene: xem [M3.1](#hành-vi-đã-triển-khai-m31).
 
 ## Cài đặt phòng
 
@@ -317,7 +319,7 @@ Phần này mô tả đúng mã hiện tại: [src/realtime/](../../src/realtime
 
 **`state` ở lobby.** `phase.kind = "lobby"`; `night`, `step`, `deadline_at`, `votes`, `result` là `null`; `last_deaths` là `[]`. `prompt`, `room.paused`, `you.role`, `you.lover_id`, `you.knowledge` và `players[].role` là `null`; `alive` luôn `true`. `players[].is_spectator` là `true` với chủ phòng khi `moderator_mode = host_spectates`. Mọi thay đổi (người vào phòng qua HTTP, kết nối, mất kết nối, lệnh lobby) đều tăng `version` một đơn vị cho cả phòng. Token không bao giờ xuất hiện trong `state`.
 
-**Lệnh chưa hỗ trợ.** Các lệnh của M3 (`start_game`, `return_to_lobby`, `ready`, lệnh đêm, `vote`, quyền quản trò…) hiện trả `bad_message` "không hỗ trợ lệnh". Sang M3 sẽ đổi thành xử lý thật.
+**Lệnh chưa hỗ trợ.** Các lệnh của M3.2 (`mod_skip`, `mod_extend`, `mod_pause`, `mod_resume`, `end_game`, `vote_resume`) hiện trả `bad_message` "không hỗ trợ lệnh".
 
 **Kick và rời phòng.**
 
@@ -335,6 +337,82 @@ Phần này mô tả đúng mã hiện tại: [src/realtime/](../../src/realtime
 
 **Đồng hồ xóa phòng.** Chỉ chạy khi phòng không còn kết nối nào, tính lại từ đầu mỗi lần người cuối cùng ngắt. Phòng vừa tạo qua HTTP mà chưa ai kết nối cũng bị xóa sau 15 phút.
 
+## Hành vi đã triển khai (M3.1)
+
+Mã: [src/realtime/game.rs](../../src/realtime/game.rs) (đồng hồ ván, ánh xạ cutscene), [src/realtime/room.rs](../../src/realtime/room.rs) (xử lý lệnh), [src/realtime/view.rs](../../src/realtime/view.rs) (góc nhìn từng người). Luật nằm ở bộ máy luật M1 ([game-rules.md](../game-rules.md)). Chỗ ghi "Claude chọn" là chi tiết Claude tự quyết theo lời anh trai "em cứ tự làm theo cách em tự đề xuất" (2026-12-14); anh trai có thể đổi.
+
+**Bắt đầu và kết thúc ván.**
+
+- `start_game`: không phải chủ phòng trả `not_host`; không ở lobby trả `invalid_phase`; dưới 5 người chơi trả `not_enough_players`; bộ vai không hợp lệ trả `invalid_settings`. Người chơi là mọi thành viên trừ quản trò đứng ngoài, giữ thứ tự ghế. Thành công thì `room.status = in_game`, pha `role_reveal`, chưa có cutscene.
+- Đang trong ván hoặc đã `game_over`: `update_settings`, `kick`, `leave` trả `invalid_phase`.
+- Ván kết thúc thì `room.status = game_over`, `phase.result` có kết quả, `deadline_at = null` và mọi người thấy hết vai.
+- `return_to_lobby`: chỉ chủ phòng (`not_host`), chỉ khi `game_over` (`invalid_phase`). Ván bị xóa, phòng về `lobby`, giữ nguyên thành viên và cài đặt.
+- Lệnh trong ván gửi khi không có ván thì trả `invalid_phase`. Quản trò đứng ngoài gửi lệnh của người chơi thì bị bộ máy luật từ chối (ví dụ `ready` trả `not_your_turn`).
+
+**Thứ tự message.**
+
+- Lệnh hợp lệ: `ack` cho người gửi, rồi các `cutscene` (nếu lệnh làm chuyển pha), rồi `state` mới cho mọi người.
+- Đồng hồ hết giờ: các `cutscene`, rồi `state`.
+- Một lần chuyển pha có thể sinh nhiều cutscene, ví dụ `lynch` + `lover_died` + `win_village`. Server gửi liền nhau theo đúng thứ tự cần phát; FE tự xếp hàng phát lần lượt (Claude chọn).
+
+**Đồng hồ và cutscene.**
+
+- Mỗi cutscene tính 10 giây (`CUTSCENE_SECS`). Khi một lần chuyển pha sinh cutscene, server đặt `phase.cutscene_until` = lúc chuyển + tổng thời lượng các cutscene, và `deadline_at` = `cutscene_until` + thời lượng pha. Không có cutscene thì `cutscene_until = null` và đồng hồ chạy ngay.
+- Lệnh gửi trong lúc chiếu vẫn được nhận. Nếu pha xong sớm (mọi người đã sẵn sàng, bước đêm đủ người gửi) trong lúc chiếu, server đợi `cutscene_until` qua rồi mới chuyển.
+- Thời lượng pha: `role_reveal` 30 giây; mỗi bước đêm `night_step_secs`; `dawn` **5 giây sau video** (`DAWN_HOLD_SECS`, anh trai chốt); `hunter_shot` 20 giây; `discussion` `discussion_secs`; `vote` `vote_secs`.
+- Chuyển giữa các bước trong cùng một đêm không có cutscene.
+
+| Khi | `cutscene` |
+| --- | --- |
+| Trời tối: sau `role_reveal`, sau khi bỏ phiếu xong | `night_falls` |
+| Hết bước `cupid` và đã có cặp đôi | `cupid_pair` |
+| Công bố buổi sáng | `dawn_deaths` hoặc `dawn_no_death` |
+| Có người bị treo | `lynch`, thêm `lover_died` nếu có người chết theo |
+| Không ai bị treo | `no_lynch` |
+| Thợ săn bắn, kể cả máy bắn thay khi hết giờ | `hunter_shot`, thêm `lover_died` nếu có người chết theo |
+| Ván kết thúc | `win_village`, `win_werewolves`, `win_lovers` hoặc `no_winner` |
+
+`lover_died` chỉ phát ban ngày (anh trai chốt ngày 2026-12-14). Người yêu chết theo trong đêm đã nằm trong `dawn_deaths`, vì phát riêng sẽ làm lộ cặp đôi.
+
+**`state` trong ván.**
+
+- `phase.night` và `phase.step` chỉ có giá trị khi `kind = night`. `phase.votes` chỉ có khi `kind = vote`. `phase.result` chỉ có khi `kind = game_over`.
+- `you.knowledge` là object với mọi người chơi, `null` với quản trò đứng ngoài và ở lobby:
+  - `seer_results`: chỉ Tiên tri thấy; người khác nhận `[]`.
+  - `wolf_team`: các Sói **khác**, không gồm chính mình (Claude chọn); người không phải Sói nhận `[]`.
+  - `witch`: chỉ Phù thủy; người khác nhận `null`.
+  - `guard_last_target`: chỉ Bảo vệ; người khác nhận `null`.
+- `prompt` theo pha:
+  - `role_reveal`: mọi người chơi nhận `{"action":"ready","targets":[],"submitted":…}` (Claude chọn đưa `ready` vào `prompt`).
+  - `night`: theo [Thao tác giả](#cấu-trúc-statedata). `bitten_id` chỉ xuất hiện ở `witch_act` (có thể `null`), `wolf_choices` chỉ xuất hiện ở `wolf_choose`; ở prompt khác hai trường này bị bỏ hẳn khỏi JSON. Người chết không có prompt.
+  - `hunter_shot`: chỉ Thợ săn nhận `{"action":"hunter_shoot","targets":[người còn sống],"submitted":false}`.
+  - `vote`: người còn sống nhận `{"action":"vote","targets":[…],"submitted":…}`. `targets` là người còn sống **trừ chính mình**, vì luật cấm tự vote (Claude chọn).
+  - `dawn`, `discussion`, `game_over`: `null`.
+- `moderator`: chỉ có giá trị khi đang có ván và người xem là chủ phòng ở chế độ `host_spectates` (anh trai chốt nội dung, Claude chọn hình dạng). Các chế độ khác luôn `null`.
+
+```jsonc
+"moderator": {
+  "lovers": ["…", "…"],              // null nếu chưa ghép
+  "witch": { "save_used": false, "poison_used": false },
+  "guard_last_target": null,
+  "seer_results": [ { "target": "…", "alignment": "good" } ],
+  "hunter": null,                     // Thợ săn đang tới lượt bắn
+  "night": {                          // null khi không phải ban đêm
+    "submitted": ["…"],               // ai đã gửi ở bước hiện tại
+    "wolf_choices": { "wolf_id": "target_id" },
+    "cupid_pair": null,
+    "guard_target": null,
+    "bitten": null,                   // mục tiêu Sói đã chốt
+    "witch_save": false,
+    "witch_poison": null
+  }
+}
+```
+
+Quản trò đứng ngoài thấy `players[].role` của mọi người; `you.role`, `you.knowledge` và `prompt` của họ là `null`.
+
+**Chưa có (M3.2).** Chưa tạm dừng khi rớt mạng: `room.paused` luôn `null` và đồng hồ vẫn chạy khi có người mất kết nối. Người vào lại giữa ván nhận `welcome` + `state` đầy đủ nhưng không nhận lại cutscene đã phát. Quyền quản trò và `vote_resume` vẫn trả `bad_message`.
+
 ## Bảo mật và giới hạn
 
 - Token là bí mật. Không ghi token vào log, không đưa lên URL.
@@ -348,8 +426,10 @@ Phần này mô tả đúng mã hiện tại: [src/realtime/](../../src/realtime
 
 - Unit test bộ máy luật (M1), thao tác lobby ([src/domain/lobby.rs](../../src/domain/lobby.rs)), parse lệnh và mã đóng ([src/realtime/protocol.rs](../../src/realtime/protocol.rs)), hình dạng `state` ở lobby ([src/realtime/view.rs](../../src/realtime/view.rs)) và bộ giới hạn tần suất.
 - Integration test [tests/ws.rs](../../tests/ws.rs) chạy server thật trên cổng ngẫu nhiên, client là `tokio-tungstenite`. Các ca: Origin thiếu/sai, phòng không tồn tại, `welcome` + `state`, token hoặc phiên bản sai, quá hạn `auth`, lệnh trước `auth`, `session_replaced`, message hỏng/quá lớn/binary, `rate_limited`, `update_settings`, `kick`, `transfer_host`, `leave`, heartbeat và đồng hồ xóa phòng. Chạy bằng `cargo test --test ws`, không cần DB.
+- Unit test M3.1: thao tác `start_game`/`return_to_lobby`/chặn `transfer_host` ([src/domain/lobby.rs](../../src/domain/lobby.rs)), parse lệnh trong ván, ánh xạ cutscene ([src/realtime/game.rs](../../src/realtime/game.rs)), ẩn vai và bảng quản trò ([src/realtime/view.rs](../../src/realtime/view.rs)).
+- Integration test [tests/game.rs](../../tests/game.rs): 5 client giả chơi trọn một ván tới `win_village` (mỗi người chỉ thấy vai mình, Tiên tri thấy kết quả soi, vào lại giữa ván, hết ván lộ mọi vai, `return_to_lobby`), thiếu người khi `start_game`, và các bước không ai trả lời tự chuyển khi hết giờ. Đồng hồ chạy nhanh qua `RealtimeTimeouts::game_second` (30 ms cho mỗi giây). Chạy bằng `cargo test --test game`, không cần DB.
 
-Còn chờ M3: nhiều client giả chơi trọn một ván, ẩn thông tin trong ván, vào lại giữa ván, tạm dừng và chơi tiếp.
+Còn chờ M3.2: tạm dừng và chơi tiếp, quyền quản trò.
 
 ## Còn chờ quyết định
 

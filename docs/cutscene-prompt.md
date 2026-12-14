@@ -42,7 +42,7 @@ Một ngôi làng trung cổ hẻo lánh trên núi. Mọi video đều diễn r
 - Quảng trường giữa làng lát đá, có **giếng đá** ở giữa.
 - Rừng thông rậm bao quanh, núi xa phủ sương.
 - Trăng tròn lớn vào ban đêm.
-- Giá treo cổ bằng gỗ ở một góc quảng trường (chỉ xuất hiện trong `lynch` và `no_lynch`).
+- Cổng làng bằng gỗ, mở ra một con đường mòn dẫn vào rừng sương (chỉ xuất hiện trong `lynch` và `no_lynch`). Video không dùng giá treo cổ hay cảnh hành quyết vì công cụ AI từ chối tạo (xem [mục 8](#8-khi-model-từ-chối-prompt)).
 
 ### Bảng màu
 
@@ -82,6 +82,7 @@ STYLE: Cinematic live-action dark fantasy, photorealistic, shot on ARRI Alexa wi
 WORLD: A remote medieval mountain village of dark timber houses with moss-covered thatched roofs, wooden shutters and hanging lanterns, a cobblestone central square with an old stone well, surrounded by dense pine forest and misty mountains.
 PEOPLE: Villagers wear coarse brown and grey wool hooded cloaks, seen from behind, from a distance or as silhouettes; faces never visible.
 AUDIO: Orchestral score and natural sound effects only. No dialogue, no voice, no narration, no singing.
+VIDEO LENGTH: 15 seconds.
 ```
 
 ### Negative prompt chung
@@ -89,7 +90,7 @@ AUDIO: Orchestral score and natural sound effects only. No dialogue, no voice, n
 Công cụ nào có ô negative prompt thì dán khối này. Công cụ không có ô riêng thì thêm vào cuối prompt sau chữ `Avoid:`.
 
 ```text
-text, letters, subtitles, captions, watermark, logo, modern objects, cars, electric lights, power lines, cartoon, anime, illustration, 3D render look, video game graphics, gore, blood splatter, visible wounds, corpses with visible faces, close-up faces, identifiable faces, distorted hands, extra limbs, horizontal framing, oversaturated colors, neon colors, fast cuts, shaky camera, dialogue, voice-over
+text, letters, subtitles, captions, watermark, logo, modern objects, cars, electric lights, power lines, cartoon, anime, illustration, 3D render look, video game graphics, close-up faces, identifiable faces, distorted hands, extra limbs, horizontal framing, oversaturated colors, neon colors, fast cuts, shaky camera, dialogue, voice-over
 ```
 
 ## 4. Quy trình để video không bị lệch
@@ -145,11 +146,12 @@ Audio: a single deep church bell toll, crows cawing, low somber strings.
 - **Khi phát:** kết quả bỏ phiếu treo cổ được một người.
 - **Độ dài gợi ý:** 8 giây.
 - **Cảm giác:** căng thẳng rồi lặng đi.
-- **Lưu ý:** người bị treo trùm mũ, quay sau lưng, không có đặc điểm Sói. Không chiếu thi thể; chỉ thấy bóng đổ.
+- **Cách thể hiện:** người bị loại bước ra khỏi cổng làng, đi vào màn sương và không trở lại. Không có cảnh hành quyết, vì bản cũ (giá treo cổ, thòng lọng) bị công cụ AI từ chối.
+- **Lưu ý:** người bị loại trùm mũ, quay sau lưng, không có đặc điểm Sói.
 
 ```text
-SCENE: Sunset in the square, the sky burning amber. A crowd of hooded villagers holding torches surrounds the wooden gallows, silhouetted against the sky. A hooded figure, seen only from behind, stands on the platform. The camera tilts down from the sky to the crowd's long shadows on the cobblestones; at the moment of the drop the frame shows only the swinging shadow of the rope on the ground. Torches flicker in the wind.
-Audio: a slow war drum, murmuring crowd, a heavy wooden trapdoor thud, then sudden silence with only the wind.
+SCENE: Sunset in the village square, the sky burning amber. A crowd of hooded villagers holding torches parts in silence, forming a path toward the wooden village gate. A single hooded figure, seen only from behind, walks slowly and alone through the parted crowd, out through the open gate and onto a forest path, disappearing into the thick blue fog. Two villagers swing the heavy wooden gate shut. The lantern hanging on the gate flickers and goes out. Slow push-in from behind the crowd toward the closing gate.
+Audio: a slow, solemn drumbeat, murmuring crowd, footsteps on gravel, the heavy gate closing with a deep wooden thud, then silence with only the wind.
 ```
 
 ### 5.5 `no_lynch`: không treo ai
@@ -159,8 +161,8 @@ Audio: a slow war drum, murmuring crowd, a heavy wooden trapdoor thud, then sudd
 - **Cảm giác:** bế tắc, bất an.
 
 ```text
-SCENE: Dusk in the square. The torch-bearing crowd slowly breaks apart and walks away in different directions, torches lowering. An empty noose sways gently on the gallows in the wind. Slow push-in on the empty noose as the light fades to blue.
-Audio: crowd murmurs fading away, creaking rope, wind, one unresolved low note.
+SCENE: Dusk in the village square. The torch-bearing crowd stands undecided near the open wooden village gate, then slowly breaks apart and walks away in different directions, torches lowering. No one passes through the gate. The empty forest path beyond the gate fades into fog. Slow push-in toward the empty gateway as the light fades to blue.
+Audio: crowd murmurs fading away, the gate creaking in the wind, one unresolved low note.
 ```
 
 ### 5.6 `hunter_shot`: Thợ săn bắn
@@ -273,7 +275,18 @@ ffprobe -v error -show_entries format=duration,size:stream=codec_name,width,heig
 - [ ] Không cận mặt; không lộ cách chết, vai hay số người chết (mục 2).
 - [ ] Âm lượng ngang các video khác.
 
-## 8. Còn chờ quyết định
+## 8. Khi model từ chối prompt
+
+Bộ lọc nội dung của công cụ AI đọc **toàn bộ** chữ, kể cả negative prompt. Ví dụ, prompt `lynch` bản đầu (giá treo cổ, thòng lọng, sập ván) đã bị từ chối với lý do "nội dung gây hại".
+
+- **Tránh các từ:** gallows, noose, hanging, execution, execute, corpse, dead body, blood, gore, wound, kill, murder, bite, poison, weapon pointed at a person. Đừng đưa chúng vào cả negative prompt.
+- **Thay hành động bằng biểu tượng:** ngọn nến tắt, đèn lồng tắt, cánh cổng đóng lại, đàn quạ bay lên, bóng người đi vào sương, khăn trắng phủ, ghế trống.
+- **Prompt có súng hoặc Sói** (`hunter_shot`, `win_werewolves`) mà bị chặn thì:
+  - `hunter_shot`: bỏ chữ "wounded"; tả "a weary hunter raises an old hunting musket toward the sky, a bright amber flash lights the fog". Không nhắm vào người.
+  - `win_werewolves`: bỏ "blood red", thay bằng "a deep crimson-tinted moon".
+- Sửa prompt thì cập nhật luôn file này, để bộ prompt luôn là bản chạy được.
+
+## 9. Còn chờ quyết định
 
 - **Tên file:** gợi ý đặt trùng `cutscene.id`, ví dụ `night_falls.mp4`. Video nằm ở repo FE. GIẢ ĐỊNH, cần anh trai xác nhận.
 - **Thời lượng thật:** xuất xong thì gửi độ dài từng file (đọc bằng `ffprobe` ở mục 6). Server sẽ dùng số này để chờ hết cutscene rồi mới chuyển pha ([realtime-protocol.md](features/realtime-protocol.md#sự-kiện-server-gửi-xuống)). Trong lúc chờ, server tạm tính 10 giây.
