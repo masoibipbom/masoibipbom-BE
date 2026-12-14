@@ -19,6 +19,7 @@ use crate::domain::{
 
 use protocol::RoomAction;
 use room::{Outbound, RoomCommand, RoomHandle, SessionKey};
+pub use view::RoomStatusView;
 
 const MAX_CODE_ATTEMPTS: usize = 64;
 

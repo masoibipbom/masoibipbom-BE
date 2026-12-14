@@ -41,22 +41,25 @@ pub enum AppError {
 }
 
 impl AppError {
-    fn status_and_code(&self) -> (StatusCode, &'static str) {
+    fn status_and_code(&self) -> (StatusCode, HttpErrorCode) {
         match self {
-            Self::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation_error"),
-            Self::BadRequest { status, .. } => (*status, "bad_request"),
-            Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
-            Self::OriginNotAllowed => (StatusCode::FORBIDDEN, "origin_not_allowed"),
+            Self::Validation(_) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                HttpErrorCode::ValidationError,
+            ),
+            Self::BadRequest { status, .. } => (*status, HttpErrorCode::BadRequest),
+            Self::NotFound(_) => (StatusCode::NOT_FOUND, HttpErrorCode::NotFound),
+            Self::OriginNotAllowed => (StatusCode::FORBIDDEN, HttpErrorCode::OriginNotAllowed),
             Self::Conflict(conflict) => (
                 StatusCode::CONFLICT,
                 match conflict {
-                    LobbyError::RoomFull => "room_full",
-                    LobbyError::NicknameTaken => "nickname_taken",
-                    LobbyError::GameInProgress => "game_in_progress",
+                    LobbyError::RoomFull => HttpErrorCode::RoomFull,
+                    LobbyError::NicknameTaken => HttpErrorCode::NicknameTaken,
+                    LobbyError::GameInProgress => HttpErrorCode::GameInProgress,
                 },
             ),
             Self::Database(_) | Self::Internal(_) => {
-                (StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+                (StatusCode::INTERNAL_SERVER_ERROR, HttpErrorCode::InternalError)
             }
         }
     }
@@ -72,14 +75,30 @@ impl From<RegistryError> for AppError {
     }
 }
 
-#[derive(Serialize)]
-struct ErrorBody<'a> {
-    error: ErrorDetail<'a>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum HttpErrorCode {
+    ValidationError,
+    BadRequest,
+    NotFound,
+    OriginNotAllowed,
+    RoomFull,
+    NicknameTaken,
+    GameInProgress,
+    InternalError,
 }
 
 #[derive(Serialize)]
-struct ErrorDetail<'a> {
-    code: &'a str,
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "HttpErrorBody"))]
+struct ErrorBody {
+    error: ErrorDetail,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "HttpErrorDetail"))]
+struct ErrorDetail {
+    code: HttpErrorCode,
     message: String,
 }
 
@@ -134,47 +153,64 @@ mod tests {
             (
                 AppError::Validation(ValidationError::NicknameEmpty),
                 StatusCode::UNPROCESSABLE_ENTITY,
-                "validation_error",
+                HttpErrorCode::ValidationError,
             ),
             (
                 AppError::NotFound("phòng"),
                 StatusCode::NOT_FOUND,
-                "not_found",
+                HttpErrorCode::NotFound,
             ),
             (
                 AppError::OriginNotAllowed,
                 StatusCode::FORBIDDEN,
-                "origin_not_allowed",
+                HttpErrorCode::OriginNotAllowed,
             ),
             (
                 AppError::Conflict(LobbyError::RoomFull),
                 StatusCode::CONFLICT,
-                "room_full",
+                HttpErrorCode::RoomFull,
             ),
             (
                 AppError::Conflict(LobbyError::NicknameTaken),
                 StatusCode::CONFLICT,
-                "nickname_taken",
+                HttpErrorCode::NicknameTaken,
             ),
             (
                 AppError::Conflict(LobbyError::GameInProgress),
                 StatusCode::CONFLICT,
-                "game_in_progress",
+                HttpErrorCode::GameInProgress,
             ),
             (
                 AppError::Database(sqlx::Error::PoolTimedOut),
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "internal_error",
+                HttpErrorCode::InternalError,
             ),
             (
                 AppError::Internal(anyhow::anyhow!("bí mật nội bộ")),
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "internal_error",
+                HttpErrorCode::InternalError,
             ),
         ];
         for (error, status, code) in cases {
             assert_eq!(error.status_and_code(), (status, code));
             assert_eq!(error.into_response().status(), status);
+        }
+    }
+
+    #[test]
+    fn http_error_codes_serialize_as_contract_strings() {
+        let cases = [
+            (HttpErrorCode::ValidationError, "validation_error"),
+            (HttpErrorCode::BadRequest, "bad_request"),
+            (HttpErrorCode::NotFound, "not_found"),
+            (HttpErrorCode::OriginNotAllowed, "origin_not_allowed"),
+            (HttpErrorCode::RoomFull, "room_full"),
+            (HttpErrorCode::NicknameTaken, "nickname_taken"),
+            (HttpErrorCode::GameInProgress, "game_in_progress"),
+            (HttpErrorCode::InternalError, "internal_error"),
+        ];
+        for (code, expected) in cases {
+            assert_eq!(serde_json::to_value(code).expect("serialize được"), expected);
         }
     }
 

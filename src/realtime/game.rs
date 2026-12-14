@@ -2,6 +2,7 @@ use std::{collections::BTreeSet, time::Duration};
 
 use chrono::{DateTime, Utc};
 use rand::Rng;
+use serde::Serialize;
 use tokio::time::Instant;
 
 use crate::domain::{
@@ -18,7 +19,9 @@ use crate::domain::{
 pub const CUTSCENE_SECS: u32 = 10;
 pub const DAWN_HOLD_SECS: u32 = 5;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
 pub enum Cutscene {
     NightFalls,
     DawnNoDeath,
@@ -35,23 +38,6 @@ pub enum Cutscene {
 }
 
 impl Cutscene {
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::NightFalls => "night_falls",
-            Self::DawnNoDeath => "dawn_no_death",
-            Self::DawnDeaths => "dawn_deaths",
-            Self::Lynch => "lynch",
-            Self::NoLynch => "no_lynch",
-            Self::HunterShot => "hunter_shot",
-            Self::CupidPair => "cupid_pair",
-            Self::LoverDied => "lover_died",
-            Self::WinWerewolves => "win_werewolves",
-            Self::WinVillage => "win_village",
-            Self::WinLovers => "win_lovers",
-            Self::NoWinner => "no_winner",
-        }
-    }
-
     pub fn secs(self) -> u32 {
         CUTSCENE_SECS
     }
@@ -476,6 +462,27 @@ mod tests {
         )
         .expect("đủ người");
         (GameSession::start(game, Duration::from_secs(1)), players)
+    }
+
+    #[test]
+    fn cutscenes_serialize_as_protocol_ids() {
+        let cases = [
+            (Cutscene::NightFalls, "night_falls"),
+            (Cutscene::DawnNoDeath, "dawn_no_death"),
+            (Cutscene::DawnDeaths, "dawn_deaths"),
+            (Cutscene::Lynch, "lynch"),
+            (Cutscene::NoLynch, "no_lynch"),
+            (Cutscene::HunterShot, "hunter_shot"),
+            (Cutscene::CupidPair, "cupid_pair"),
+            (Cutscene::LoverDied, "lover_died"),
+            (Cutscene::WinWerewolves, "win_werewolves"),
+            (Cutscene::WinVillage, "win_village"),
+            (Cutscene::WinLovers, "win_lovers"),
+            (Cutscene::NoWinner, "no_winner"),
+        ];
+        for (cutscene, id) in cases {
+            assert_eq!(serde_json::to_value(cutscene).expect("serialize được"), id);
+        }
     }
 
     fn connected_except(missing: &[PlayerId]) -> impl Fn(PlayerId) -> bool + '_ {

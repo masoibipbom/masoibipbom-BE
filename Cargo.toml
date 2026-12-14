@@ -44,6 +44,8 @@ tower = { version = "0.5.3", features = ["util"] }
 # Client WebSocket cho integration test; giữ cùng bản 0.29 mà axum dùng để không kéo hai bản tungstenite.
 tokio-tungstenite = "0.29"
 futures-util = "0.3.34"
+# Sinh kiểu TypeScript cho FE vào bindings/ khi chạy `cargo test`; chỉ dùng trong test nên không vào binary.
+ts-rs = { version = "12.0.1", features = ["uuid-impl"] }
 
 [profile.release]
 lto = "thin"

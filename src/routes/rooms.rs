@@ -15,7 +15,10 @@ use uuid::Uuid;
 use crate::{
     domain::lobby::{Credentials, Nickname, RoomCode},
     error::{AppError, AppResult},
-    realtime::connection::{self, MAX_FRAME_BYTES},
+    realtime::{
+        RoomStatusView,
+        connection::{self, MAX_FRAME_BYTES},
+    },
     state::AppState,
 };
 
@@ -28,12 +31,14 @@ pub fn router() -> Router<AppState> {
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct NicknameRequest {
     pub nickname: String,
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CreateRoomResponse {
     pub code: String,
     pub player_id: Uuid,
@@ -41,6 +46,7 @@ pub struct CreateRoomResponse {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct JoinRoomResponse {
     pub player_id: Uuid,
     pub token: String,
@@ -56,9 +62,10 @@ impl From<Credentials> for JoinRoomResponse {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RoomInfoResponse {
     pub code: String,
-    pub status: &'static str,
+    pub status: RoomStatusView,
     pub player_count: u8,
     pub max_players: u8,
 }
@@ -105,7 +112,7 @@ async fn get_room(
 
     Ok(Json(RoomInfoResponse {
         code: info.code.to_string(),
-        status: info.status.as_str(),
+        status: info.status.into(),
         player_count: info.player_count,
         max_players: info.max_players,
     }))

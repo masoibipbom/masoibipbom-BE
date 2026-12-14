@@ -9,12 +9,14 @@ use crate::domain::game::{
     settings::{ModeratorMode, RolesPatch, SettingsPatch},
 };
 
-use super::view::StateView;
+use super::{game::Cutscene, view::StateView};
 
 pub const PROTOCOL_VERSION: u64 = 1;
 pub const MAX_TEXT_BYTES: usize = 4 * 1024;
 pub const MAX_REQ_ID_CHARS: usize = 32;
 pub const MOD_EXTEND_SECS: std::ops::RangeInclusive<u16> = 1..=300;
+const INTERNAL_ERROR_FALLBACK: &str =
+    r#"{"type":"error","data":{"code":"internal_error","message":"đã xảy ra lỗi nội bộ"}}"#;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientCommand {
@@ -59,6 +61,7 @@ pub struct Rejected {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
     BadMessage,
@@ -72,6 +75,7 @@ pub enum ErrorCode {
     NotEnoughPlayers,
     GamePaused,
     RateLimited,
+    InternalError,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,6 +119,7 @@ impl CloseReason {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum ServerMessage {
     Welcome {
@@ -123,14 +128,16 @@ pub enum ServerMessage {
     },
     State(Box<StateView>),
     Cutscene {
-        id: &'static str,
+        id: Cutscene,
     },
     Ack {
         #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
         req_id: Option<String>,
     },
     Error {
         #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
         req_id: Option<String>,
         code: ErrorCode,
         message: String,
@@ -150,9 +157,7 @@ impl ServerMessage {
     pub fn to_text(&self) -> String {
         serde_json::to_string(self).unwrap_or_else(|error| {
             tracing::error!(%error, "không serialize được message gửi xuống client");
-            String::from(
-                r#"{"type":"error","data":{"code":"internal_error","message":"đã xảy ra lỗi nội bộ"}}"#,
-            )
+            String::from(INTERNAL_ERROR_FALLBACK)
         })
     }
 }
@@ -169,6 +174,7 @@ struct Envelope {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 struct AuthData {
     token: String,
@@ -176,30 +182,35 @@ struct AuthData {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 struct TargetPlayerData {
     player_id: Uuid,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 struct TargetData {
     target: Uuid,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 struct OptionalTargetData {
     target: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 struct ExtendData {
     seconds: u64,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 struct PairData {
     a: Uuid,
@@ -207,15 +218,20 @@ struct PairData {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 struct WitchData {
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     save: bool,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     poison: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields = nullable))]
 #[serde(deny_unknown_fields)]
 struct SettingsData {
     max_players: Option<u64>,
@@ -229,6 +245,7 @@ struct SettingsData {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 enum ModeratorModeData {
     HostPlays,
@@ -237,6 +254,7 @@ enum ModeratorModeData {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
 #[serde(untagged)]
 enum RolesData {
     Keyword(RolesKeyword),
@@ -244,12 +262,15 @@ enum RolesData {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 enum RolesKeyword {
     Suggested,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields = nullable))]
 #[serde(deny_unknown_fields)]
 struct RoleTogglesData {
     seer: Option<bool>,
@@ -455,8 +476,185 @@ mod tests {
 
     use super::*;
 
+    #[derive(Serialize, ts_rs::TS)]
+    #[ts(export)]
+    #[serde(tag = "type", content = "data", rename_all = "snake_case")]
+    enum ClientMessage {
+        Auth(AuthData),
+        Ping,
+        Leave,
+        UpdateSettings(SettingsData),
+        Kick(TargetPlayerData),
+        TransferHost(TargetPlayerData),
+        StartGame,
+        ReturnToLobby,
+        Ready,
+        CupidPair(PairData),
+        GuardProtect(TargetData),
+        WolfChoose(TargetData),
+        WitchAct(WitchData),
+        SeerCheck(TargetData),
+        Decoy(TargetData),
+        HunterShoot(TargetData),
+        Vote(OptionalTargetData),
+        ModSkip,
+        ModExtend(ExtendData),
+        ModPause,
+        ModResume,
+        EndGame,
+        VoteResume,
+    }
+
     fn parse_value(value: Value) -> Result<ClientRequest, Rejected> {
         parse(&value.to_string())
+    }
+
+    #[test]
+    fn every_client_message_binding_parses_to_its_command() {
+        let a = Uuid::now_v7();
+        let b = Uuid::now_v7();
+        let id = PlayerId::from_uuid;
+        let room = ClientCommand::Room;
+        let night = |action| ClientCommand::Room(RoomAction::Night(action));
+        let cases = [
+            (
+                ClientMessage::Auth(AuthData {
+                    token: String::from("t"),
+                    protocol_version: PROTOCOL_VERSION,
+                }),
+                ClientCommand::Auth {
+                    token: String::from("t"),
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            (ClientMessage::Ping, ClientCommand::Ping),
+            (ClientMessage::Leave, room(RoomAction::Leave)),
+            (
+                ClientMessage::UpdateSettings(SettingsData {
+                    max_players: Some(9),
+                    moderator_mode: Some(ModeratorModeData::HostPlays),
+                    roles: Some(RolesData::Custom(RoleTogglesData {
+                        seer: Some(true),
+                        guard: None,
+                        witch: Some(false),
+                        hunter: None,
+                        cupid: None,
+                    })),
+                    night_step_secs: Some(20),
+                    discussion_secs: None,
+                    vote_secs: Some(40),
+                    reveal_role_on_death: Some(true),
+                    witch_sees_bite_after_save: None,
+                }),
+                room(RoomAction::UpdateSettings(SettingsPatch {
+                    max_players: Some(9),
+                    moderator_mode: Some(ModeratorMode::HostPlays),
+                    roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                        seer: Some(true),
+                        guard: None,
+                        witch: Some(false),
+                        hunter: None,
+                        cupid: None,
+                    })),
+                    night_step_secs: Some(20),
+                    discussion_secs: None,
+                    vote_secs: Some(40),
+                    reveal_role_on_death: Some(true),
+                    witch_sees_bite_after_save: None,
+                })),
+            ),
+            (
+                ClientMessage::UpdateSettings(SettingsData {
+                    max_players: None,
+                    moderator_mode: None,
+                    roles: Some(RolesData::Keyword(RolesKeyword::Suggested)),
+                    night_step_secs: None,
+                    discussion_secs: None,
+                    vote_secs: None,
+                    reveal_role_on_death: None,
+                    witch_sees_bite_after_save: None,
+                }),
+                room(RoomAction::UpdateSettings(SettingsPatch {
+                    roles: Some(RolesPatch::Suggested),
+                    ..SettingsPatch::default()
+                })),
+            ),
+            (
+                ClientMessage::Kick(TargetPlayerData { player_id: a }),
+                room(RoomAction::Kick(id(a))),
+            ),
+            (
+                ClientMessage::TransferHost(TargetPlayerData { player_id: a }),
+                room(RoomAction::TransferHost(id(a))),
+            ),
+            (ClientMessage::StartGame, room(RoomAction::StartGame)),
+            (ClientMessage::ReturnToLobby, room(RoomAction::ReturnToLobby)),
+            (ClientMessage::Ready, room(RoomAction::Ready)),
+            (
+                ClientMessage::CupidPair(PairData { a, b }),
+                night(NightAction::CupidPair { a: id(a), b: id(b) }),
+            ),
+            (
+                ClientMessage::GuardProtect(TargetData { target: a }),
+                night(NightAction::GuardProtect { target: id(a) }),
+            ),
+            (
+                ClientMessage::WolfChoose(TargetData { target: a }),
+                night(NightAction::WolfChoose { target: id(a) }),
+            ),
+            (
+                ClientMessage::WitchAct(WitchData {
+                    save: true,
+                    poison: Some(b),
+                }),
+                night(NightAction::WitchAct {
+                    save: true,
+                    poison: Some(id(b)),
+                }),
+            ),
+            (
+                ClientMessage::SeerCheck(TargetData { target: a }),
+                night(NightAction::SeerCheck { target: id(a) }),
+            ),
+            (
+                ClientMessage::Decoy(TargetData { target: a }),
+                night(NightAction::Decoy { target: id(a) }),
+            ),
+            (
+                ClientMessage::HunterShoot(TargetData { target: a }),
+                room(RoomAction::HunterShoot(id(a))),
+            ),
+            (
+                ClientMessage::Vote(OptionalTargetData { target: Some(a) }),
+                room(RoomAction::Vote(Some(id(a)))),
+            ),
+            (
+                ClientMessage::Vote(OptionalTargetData { target: None }),
+                room(RoomAction::Vote(None)),
+            ),
+            (ClientMessage::ModSkip, room(RoomAction::ModSkip)),
+            (
+                ClientMessage::ModExtend(ExtendData { seconds: 60 }),
+                room(RoomAction::ModExtend(60)),
+            ),
+            (ClientMessage::ModPause, room(RoomAction::ModPause)),
+            (ClientMessage::ModResume, room(RoomAction::ModResume)),
+            (ClientMessage::EndGame, room(RoomAction::EndGame)),
+            (ClientMessage::VoteResume, room(RoomAction::VoteResume)),
+        ];
+        for (message, expected) in cases {
+            let text = serde_json::to_string(&message).expect("serialize được");
+            let request = parse(&text).unwrap_or_else(|rejected| panic!("{text}: {rejected:?}"));
+            assert_eq!(request.command, expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn internal_error_fallback_matches_error_code() {
+        let fallback: Value =
+            serde_json::from_str(INTERNAL_ERROR_FALLBACK).expect("JSON hợp lệ");
+        let message = ServerMessage::error(None, ErrorCode::InternalError, "đã xảy ra lỗi nội bộ");
+        assert_eq!(serde_json::to_value(&message).expect("serialize được"), fallback);
     }
 
     fn settings_patch(data: Value) -> SettingsPatch {

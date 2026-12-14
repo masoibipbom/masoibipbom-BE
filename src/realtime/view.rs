@@ -12,12 +12,13 @@ use crate::domain::{
         settings::{ModeratorMode, RoomSettings},
         state::{Game, Phase, PhaseKind, Seat, Winner, WitchPotions},
     },
-    lobby::Lobby,
+    lobby::{Lobby, RoomStatus},
 };
 
 use super::game::GameSession;
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct StateView {
     version: u64,
     server_time: String,
@@ -30,9 +31,10 @@ pub struct StateView {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct RoomView {
     code: String,
-    status: &'static str,
+    status: RoomStatusView,
     host_id: Uuid,
     settings: SettingsView,
     role_setup: RoleSetupView,
@@ -40,6 +42,7 @@ struct RoomView {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct PausedView {
     disconnected: Vec<Uuid>,
     resume_votes: Vec<Uuid>,
@@ -47,9 +50,10 @@ struct PausedView {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct SettingsView {
     max_players: u8,
-    moderator_mode: &'static str,
+    moderator_mode: ModeratorModeView,
     roles: RolesView,
     roles_customized: bool,
     night_step_secs: u16,
@@ -60,6 +64,7 @@ struct SettingsView {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct RolesView {
     seer: bool,
     guard: bool,
@@ -69,6 +74,7 @@ struct RolesView {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct RoleSetupView {
     wolves: u8,
     villagers: u8,
@@ -76,6 +82,7 @@ struct RoleSetupView {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct PlayerView {
     id: Uuid,
     nickname: String,
@@ -84,19 +91,21 @@ struct PlayerView {
     alive: bool,
     is_host: bool,
     is_spectator: bool,
-    role: Option<&'static str>,
+    role: Option<RoleView>,
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct YouView {
     player_id: Uuid,
-    role: Option<&'static str>,
+    role: Option<RoleView>,
     alive: bool,
     lover_id: Option<Uuid>,
     knowledge: Option<KnowledgeView>,
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct KnowledgeView {
     seer_results: Vec<SeerResultView>,
     wolf_team: Vec<Uuid>,
@@ -105,22 +114,25 @@ struct KnowledgeView {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct SeerResultView {
     target: Uuid,
-    alignment: &'static str,
+    alignment: AlignmentView,
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct WitchView {
     save_used: bool,
     poison_used: bool,
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct PhaseView {
-    kind: &'static str,
+    kind: PhaseKindView,
     night: Option<u16>,
-    step: Option<&'static str>,
+    step: Option<NightStepView>,
     deadline_at: Option<String>,
     cutscene_until: Option<String>,
     last_deaths: Vec<Uuid>,
@@ -129,23 +141,28 @@ struct PhaseView {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct ResultView {
-    winner: Option<&'static str>,
+    winner: Option<WinnerView>,
     winners: Vec<Uuid>,
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct PromptView {
-    action: &'static str,
+    action: PromptActionView,
     targets: Vec<Uuid>,
     submitted: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     bitten_id: Option<Option<Uuid>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     wolf_choices: Option<BTreeMap<Uuid, Uuid>>,
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct ModeratorView {
     lovers: Option<[Uuid; 2]>,
     witch: WitchView,
@@ -156,6 +173,7 @@ struct ModeratorView {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct ModeratorNightView {
     submitted: Vec<Uuid>,
     wolf_choices: BTreeMap<Uuid, Uuid>,
@@ -164,6 +182,94 @@ struct ModeratorNightView {
     bitten: Option<Uuid>,
     witch_save: bool,
     witch_poison: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum RoomStatusView {
+    Lobby,
+    InGame,
+    GameOver,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+enum ModeratorModeView {
+    HostPlays,
+    HostSpectates,
+    Auto,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+enum RoleView {
+    Werewolf,
+    Villager,
+    Seer,
+    Guard,
+    Witch,
+    Hunter,
+    Cupid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+enum AlignmentView {
+    Good,
+    Evil,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+enum PhaseKindView {
+    Lobby,
+    RoleReveal,
+    Night,
+    Dawn,
+    HunterShot,
+    Discussion,
+    Vote,
+    GameOver,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+enum NightStepView {
+    Cupid,
+    Guard,
+    Wolves,
+    Witch,
+    Seer,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+enum PromptActionView {
+    Ready,
+    CupidPair,
+    GuardProtect,
+    WolfChoose,
+    WitchAct,
+    SeerCheck,
+    Decoy,
+    HunterShoot,
+    Vote,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+enum WinnerView {
+    Village,
+    Werewolves,
+    Lovers,
 }
 
 pub struct ViewContext<'a> {
@@ -191,7 +297,7 @@ pub fn room_state(
         server_time: timestamp(context.server_time),
         room: RoomView {
             code: lobby.code().to_string(),
-            status: lobby.status().as_str(),
+            status: lobby.status().into(),
             host_id: lobby.host().as_uuid(),
             settings: settings_view(settings, preview.specials),
             role_setup: RoleSetupView {
@@ -236,7 +342,7 @@ pub fn room_state(
                         (Some(game), Some(seat))
                             if role_visible(game, viewer, spectating, seat) =>
                         {
-                            Some(role_name(seat.role))
+                            Some(seat.role.into())
                         }
                         _ => None,
                     },
@@ -245,7 +351,7 @@ pub fn room_state(
             .collect(),
         you: YouView {
             player_id: viewer.as_uuid(),
-            role: viewer_seat.map(|seat| role_name(seat.role)),
+            role: viewer_seat.map(|seat| seat.role.into()),
             alive: viewer_seat.is_none_or(|seat| seat.alive),
             lover_id: game
                 .and_then(|game| game.lover_of(viewer))
@@ -301,14 +407,14 @@ fn prompt(game: &Game, seat: &Seat) -> Option<PromptView> {
     let alive = || game.alive_ids().map(PlayerId::as_uuid);
     match game.phase() {
         Phase::RoleReveal { ready } => Some(PromptView {
-            action: "ready",
+            action: PromptActionView::Ready,
             targets: Vec::new(),
             submitted: ready.contains(&seat.id),
             bitten_id: None,
             wolf_choices: None,
         }),
         Phase::Night(_) => game.night_prompt(seat.id).map(|prompt| PromptView {
-            action: prompt_action(prompt.action),
+            action: prompt.action.into(),
             targets: prompt.targets.into_iter().map(PlayerId::as_uuid).collect(),
             submitted: prompt.submitted,
             bitten_id: (prompt.action == PromptAction::WitchAct)
@@ -322,14 +428,14 @@ fn prompt(game: &Game, seat: &Seat) -> Option<PromptView> {
             }),
         }),
         Phase::HunterShot { hunter, .. } if *hunter == seat.id => Some(PromptView {
-            action: "hunter_shoot",
+            action: PromptActionView::HunterShoot,
             targets: alive().collect(),
             submitted: false,
             bitten_id: None,
             wolf_choices: None,
         }),
         Phase::Vote { votes } if seat.alive => Some(PromptView {
-            action: "vote",
+            action: PromptActionView::Vote,
             targets: alive()
                 .filter(|&target| target != seat.id.as_uuid())
                 .collect(),
@@ -345,9 +451,9 @@ fn phase_view(session: &GameSession, now: DateTime<Utc>) -> PhaseView {
     let game = session.game();
     let phase = game.phase();
     PhaseView {
-        kind: phase_kind(phase.kind()),
+        kind: phase.kind().into(),
         night: game.night().map(|night| night.number()),
-        step: game.night().map(|night| step_name(night.step())),
+        step: game.night().map(|night| night.step().into()),
         deadline_at: session.deadline(now).map(timestamp),
         cutscene_until: session.cutscene_until(now).map(timestamp),
         last_deaths: game
@@ -364,7 +470,7 @@ fn phase_view(session: &GameSession, now: DateTime<Utc>) -> PhaseView {
         }),
         result: match phase {
             Phase::GameOver(result) => Some(ResultView {
-                winner: result.winner.map(winner_name),
+                winner: result.winner.map(Into::into),
                 winners: result
                     .winners
                     .iter()
@@ -379,7 +485,7 @@ fn phase_view(session: &GameSession, now: DateTime<Utc>) -> PhaseView {
 
 fn lobby_phase() -> PhaseView {
     PhaseView {
-        kind: "lobby",
+        kind: PhaseKindView::Lobby,
         night: None,
         step: None,
         deadline_at: None,
@@ -427,8 +533,8 @@ fn seer_results(game: &Game) -> Vec<SeerResultView> {
         .map(|result| SeerResultView {
             target: result.target.as_uuid(),
             alignment: match result.alignment {
-                Alignment::Good => "good",
-                Alignment::Evil => "evil",
+                Alignment::Good => AlignmentView::Good,
+                Alignment::Evil => AlignmentView::Evil,
             },
         })
         .collect()
@@ -445,9 +551,9 @@ fn settings_view(settings: &RoomSettings, roles: RoleToggles) -> SettingsView {
     SettingsView {
         max_players: settings.max_players(),
         moderator_mode: match settings.moderator_mode() {
-            ModeratorMode::HostPlays => "host_plays",
-            ModeratorMode::HostSpectates => "host_spectates",
-            ModeratorMode::Auto => "auto",
+            ModeratorMode::HostPlays => ModeratorModeView::HostPlays,
+            ModeratorMode::HostSpectates => ModeratorModeView::HostSpectates,
+            ModeratorMode::Auto => ModeratorModeView::Auto,
         },
         roles: RolesView {
             seer: roles.seer,
@@ -469,56 +575,76 @@ pub fn timestamp(time: DateTime<Utc>) -> String {
     time.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
-fn role_name(role: Role) -> &'static str {
-    match role {
-        Role::Werewolf => "werewolf",
-        Role::Villager => "villager",
-        Role::Seer => "seer",
-        Role::Guard => "guard",
-        Role::Witch => "witch",
-        Role::Hunter => "hunter",
-        Role::Cupid => "cupid",
+impl From<RoomStatus> for RoomStatusView {
+    fn from(status: RoomStatus) -> Self {
+        match status {
+            RoomStatus::Lobby => Self::Lobby,
+            RoomStatus::InGame => Self::InGame,
+            RoomStatus::GameOver => Self::GameOver,
+        }
     }
 }
 
-fn phase_kind(kind: PhaseKind) -> &'static str {
-    match kind {
-        PhaseKind::RoleReveal => "role_reveal",
-        PhaseKind::Night => "night",
-        PhaseKind::Dawn => "dawn",
-        PhaseKind::HunterShot => "hunter_shot",
-        PhaseKind::Discussion => "discussion",
-        PhaseKind::Vote => "vote",
-        PhaseKind::GameOver => "game_over",
+impl From<Role> for RoleView {
+    fn from(role: Role) -> Self {
+        match role {
+            Role::Werewolf => Self::Werewolf,
+            Role::Villager => Self::Villager,
+            Role::Seer => Self::Seer,
+            Role::Guard => Self::Guard,
+            Role::Witch => Self::Witch,
+            Role::Hunter => Self::Hunter,
+            Role::Cupid => Self::Cupid,
+        }
     }
 }
 
-fn step_name(step: NightStep) -> &'static str {
-    match step {
-        NightStep::Cupid => "cupid",
-        NightStep::Guard => "guard",
-        NightStep::Wolves => "wolves",
-        NightStep::Witch => "witch",
-        NightStep::Seer => "seer",
+impl From<PhaseKind> for PhaseKindView {
+    fn from(kind: PhaseKind) -> Self {
+        match kind {
+            PhaseKind::RoleReveal => Self::RoleReveal,
+            PhaseKind::Night => Self::Night,
+            PhaseKind::Dawn => Self::Dawn,
+            PhaseKind::HunterShot => Self::HunterShot,
+            PhaseKind::Discussion => Self::Discussion,
+            PhaseKind::Vote => Self::Vote,
+            PhaseKind::GameOver => Self::GameOver,
+        }
     }
 }
 
-fn prompt_action(action: PromptAction) -> &'static str {
-    match action {
-        PromptAction::CupidPair => "cupid_pair",
-        PromptAction::GuardProtect => "guard_protect",
-        PromptAction::WolfChoose => "wolf_choose",
-        PromptAction::WitchAct => "witch_act",
-        PromptAction::SeerCheck => "seer_check",
-        PromptAction::Decoy => "decoy",
+impl From<NightStep> for NightStepView {
+    fn from(step: NightStep) -> Self {
+        match step {
+            NightStep::Cupid => Self::Cupid,
+            NightStep::Guard => Self::Guard,
+            NightStep::Wolves => Self::Wolves,
+            NightStep::Witch => Self::Witch,
+            NightStep::Seer => Self::Seer,
+        }
     }
 }
 
-fn winner_name(winner: Winner) -> &'static str {
-    match winner {
-        Winner::Village => "village",
-        Winner::Werewolves => "werewolves",
-        Winner::Lovers => "lovers",
+impl From<PromptAction> for PromptActionView {
+    fn from(action: PromptAction) -> Self {
+        match action {
+            PromptAction::CupidPair => Self::CupidPair,
+            PromptAction::GuardProtect => Self::GuardProtect,
+            PromptAction::WolfChoose => Self::WolfChoose,
+            PromptAction::WitchAct => Self::WitchAct,
+            PromptAction::SeerCheck => Self::SeerCheck,
+            PromptAction::Decoy => Self::Decoy,
+        }
+    }
+}
+
+impl From<Winner> for WinnerView {
+    fn from(winner: Winner) -> Self {
+        match winner {
+            Winner::Village => Self::Village,
+            Winner::Werewolves => Self::Werewolves,
+            Winner::Lovers => Self::Lovers,
+        }
     }
 }
 
@@ -534,6 +660,56 @@ mod tests {
         game::settings::SettingsPatch,
         lobby::{Credentials, Nickname, RoomCode},
     };
+
+    #[test]
+    fn view_enums_serialize_as_protocol_strings() {
+        let text = |value: Value| value.as_str().map(str::to_owned).expect("chuỗi");
+        let cases = [
+            (json!(RoomStatusView::Lobby), "lobby"),
+            (json!(RoomStatusView::InGame), "in_game"),
+            (json!(RoomStatusView::GameOver), "game_over"),
+            (json!(ModeratorModeView::HostPlays), "host_plays"),
+            (json!(ModeratorModeView::HostSpectates), "host_spectates"),
+            (json!(ModeratorModeView::Auto), "auto"),
+            (json!(RoleView::Werewolf), "werewolf"),
+            (json!(RoleView::Villager), "villager"),
+            (json!(RoleView::Seer), "seer"),
+            (json!(RoleView::Guard), "guard"),
+            (json!(RoleView::Witch), "witch"),
+            (json!(RoleView::Hunter), "hunter"),
+            (json!(RoleView::Cupid), "cupid"),
+            (json!(AlignmentView::Good), "good"),
+            (json!(AlignmentView::Evil), "evil"),
+            (json!(PhaseKindView::Lobby), "lobby"),
+            (json!(PhaseKindView::RoleReveal), "role_reveal"),
+            (json!(PhaseKindView::Night), "night"),
+            (json!(PhaseKindView::Dawn), "dawn"),
+            (json!(PhaseKindView::HunterShot), "hunter_shot"),
+            (json!(PhaseKindView::Discussion), "discussion"),
+            (json!(PhaseKindView::Vote), "vote"),
+            (json!(PhaseKindView::GameOver), "game_over"),
+            (json!(NightStepView::Cupid), "cupid"),
+            (json!(NightStepView::Guard), "guard"),
+            (json!(NightStepView::Wolves), "wolves"),
+            (json!(NightStepView::Witch), "witch"),
+            (json!(NightStepView::Seer), "seer"),
+            (json!(PromptActionView::Ready), "ready"),
+            (json!(PromptActionView::CupidPair), "cupid_pair"),
+            (json!(PromptActionView::GuardProtect), "guard_protect"),
+            (json!(PromptActionView::WolfChoose), "wolf_choose"),
+            (json!(PromptActionView::WitchAct), "witch_act"),
+            (json!(PromptActionView::SeerCheck), "seer_check"),
+            (json!(PromptActionView::Decoy), "decoy"),
+            (json!(PromptActionView::HunterShoot), "hunter_shoot"),
+            (json!(PromptActionView::Vote), "vote"),
+            (json!(WinnerView::Village), "village"),
+            (json!(WinnerView::Werewolves), "werewolves"),
+            (json!(WinnerView::Lovers), "lovers"),
+        ];
+        for (value, expected) in cases {
+            assert_eq!(text(value), expected);
+        }
+    }
 
     fn nick(raw: &str) -> Nickname {
         Nickname::parse(raw).expect("hợp lệ")
@@ -614,7 +790,10 @@ mod tests {
 
         for (index, member) in members.iter().enumerate() {
             let state = render(&lobby, Some(&session), member.player_id);
-            let own_role = role_name(session.game().role_of(member.player_id).expect("có ghế"));
+            let own_role = serde_json::to_value(RoleView::from(
+                session.game().role_of(member.player_id).expect("có ghế"),
+            ))
+            .expect("serialize được");
             assert_eq!(state["you"]["role"], own_role);
             for (other, player) in state["players"]
                 .as_array()

@@ -437,7 +437,7 @@ impl Room {
 
     fn after_game_change(&mut self, cutscenes: &[Cutscene]) {
         for cutscene in cutscenes {
-            self.broadcast(&ServerMessage::Cutscene { id: cutscene.id() });
+            self.broadcast(&ServerMessage::Cutscene { id: *cutscene });
         }
         if self.game.as_ref().is_some_and(GameSession::is_over)
             && self.lobby.status() == RoomStatus::InGame
