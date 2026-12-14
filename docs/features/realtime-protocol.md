@@ -1,6 +1,6 @@
 # Giao thức realtime (WebSocket)
 
-> **Trạng thái: đang triển khai.** Đã có phần HTTP (M2.1), kết nối WebSocket và các lệnh lobby (M2.2, xem [M2.2](#hành-vi-đã-triển-khai-m22)). Đã có vòng lặp ván: `start_game`, đồng hồ, mọi pha, lệnh trong ván, cutscene, góc nhìn riêng, `return_to_lobby` (M3.1, xem [M3.1](#hành-vi-đã-triển-khai-m31)). Đã có tạm dừng khi rớt mạng, quyền quản trò và `vote_resume` (M3.2, xem [M3.2](#hành-vi-đã-triển-khai-m32)). Lưu lịch sử ván là M4. Các quyết định nghiệp vụ đã được anh trai chốt ngày 2026-12-14. Luật chơi nằm ở [game-rules.md](../game-rules.md). Những chỗ ghi "Claude chọn" là chi tiết kỹ thuật. Khi triển khai, cập nhật tài liệu này cho khớp với mã.
+> **Trạng thái: đang triển khai.** Đã có phần HTTP (M2.1), kết nối WebSocket và các lệnh lobby (M2.2, xem [M2.2](#hành-vi-đã-triển-khai-m22)). Đã có vòng lặp ván: `start_game`, đồng hồ, mọi pha, lệnh trong ván, cutscene, góc nhìn riêng, `return_to_lobby` (M3.1, xem [M3.1](#hành-vi-đã-triển-khai-m31)). Đã có tạm dừng khi rớt mạng, quyền quản trò và `vote_resume` (M3.2, xem [M3.2](#hành-vi-đã-triển-khai-m32)). Lưu lịch sử ván khi kết thúc (M4): [game-history.md](game-history.md). Các quyết định nghiệp vụ đã được anh trai chốt ngày 2026-12-14. Luật chơi nằm ở [game-rules.md](../game-rules.md). Những chỗ ghi "Claude chọn" là chi tiết kỹ thuật. Khi triển khai, cập nhật tài liệu này cho khớp với mã.
 
 ## Mục đích và phạm vi
 
@@ -489,4 +489,3 @@ Chưa có integration test cho trường hợp Thợ săn đã chết rớt mạ
 ## Còn chờ quyết định
 
 - Thời lượng thật của từng cutscene, có khi anh trai giao video.
-- Schema bảng lịch sử ván, chốt ở mốc M4.

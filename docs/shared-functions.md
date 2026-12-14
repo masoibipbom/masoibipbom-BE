@@ -51,12 +51,21 @@ Mục tra cứu các thành phần dùng chung. Mã `.rs` không có comment hay
   - `sync_connections(is_connected) -> PauseChange`: áp quy tắc tạm dừng/tự chạy tiếp theo danh sách kết nối hiện tại. Task phòng gọi trước mỗi lần gửi `state`, nên mọi thay đổi đều được xét.
   - `moderator_pause`, `moderator_resume(is_connected)`, `vote_resume(voter, connected_count, is_connected) -> ResumeVote`, `extend(secs)`: trả `GameError::InvalidPhase` khi không áp dụng được. Kiểm tra quyền (chủ phòng, chế độ quản trò, chủ phòng có đang kết nối) do task phòng làm trước khi gọi.
   - Hành vi chi tiết: [M3.1](features/realtime-protocol.md#hành-vi-đã-triển-khai-m31), [M3.2](features/realtime-protocol.md#hành-vi-đã-triển-khai-m32).
-- **`RoomRegistry::new(timeouts)`**: tạo registry rỗng.
+- **`RoomRegistry::new(timeouts)`**: tạo registry rỗng, không lưu lịch sử ván (dùng cho test không cần DB).
+- **`RoomRegistry::with_archive(timeouts, archive)`** và **`GameArchive::channel(capacity)`**: registry mà mỗi ván kết thúc sẽ được dựng thành `GameRecord` và `try_send` vào kênh. Task phòng không chờ DB; kênh đầy hoặc đã đóng thì bản ghi bị bỏ, có log ERROR. Đầu nhận của kênh giao cho `service::history::spawn_writer`. Chi tiết: [game-history.md](features/game-history.md).
 - **`create(nickname)`**: sinh mã phòng không trùng, mở task phòng, trả `(RoomCode, Credentials)`. Hàm đồng bộ nhưng phải gọi bên trong tokio runtime vì có `tokio::spawn`.
 - **`join(&code, nickname)`**, **`info(&code)`**: gửi lệnh tới task phòng và chờ trả lời. Phòng không tồn tại hoặc vừa đóng thì trả `RegistryError::NotFound`.
 - **`contains(&code)`**, **`room_count()`**: kiểm tra phòng còn mở và đếm số phòng; đọc trực tiếp bảng phòng, không đi qua task phòng.
 - **`connection::serve(socket, registry, code)`**: chạy toàn bộ vòng đời một kết nối WebSocket (chờ `auth`, heartbeat, giới hạn kích thước và tần suất). Route gọi sau khi đã kiểm tra Origin và phòng tồn tại. Hằng `connection::MAX_FRAME_BYTES` (64 KiB) là giới hạn cứng của frame. Chi tiết hành vi: [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m22).
 - **`protocol`**: parse lệnh client (`protocol::parse`) và dựng message gửi xuống (`ServerMessage`). Hằng `PROTOCOL_VERSION = 1`, `MAX_TEXT_BYTES = 4096`, `MAX_REQ_ID_CHARS = 32`, `MOD_EXTEND_SECS = 1..=300`.
+
+## Lịch sử ván — [src/domain/history.rs](../src/domain/history.rs), [src/service/history.rs](../src/service/history.rs), [src/repository/games.rs](../src/repository/games.rs)
+
+- **`Game::take_log()`**: lấy và xóa các `LogEntry` bộ máy luật đã ghi kể từ lần lấy trước. `GameSession::apply_events` gọi hàm này sau mỗi lần chuyển pha và gắn thời gian.
+- **`GameRecord::from_finished(game, room_code, timeline, nickname_of)`**: trả `None` nếu ván chưa `GameOver` hoặc thiếu nickname của một ghế. `seat` là thứ tự trong ván, không tính quản trò đứng ngoài. `GameSession::record(room_code, nickname_of)` là cách gọi từ realtime.
+- **`service::history::save_game(pool, &record) -> Result<bool, sqlx::Error>`**: ghi 3 bảng trong một transaction. Trả `false` (không lỗi) nếu `id` đã có, nên gọi lại an toàn.
+- **`service::history::spawn_writer(pool, receiver) -> JoinHandle`**: task nền nhận `GameRecord` và gọi `save_game`, thử tối đa `MAX_ATTEMPTS = 3` lần, chờ `RETRY_DELAY` × số lần. Hết lượt thì log ERROR và bỏ bản ghi.
+- **`repository::games::{insert_game, insert_players, insert_events}`**: SQL literal; nhiều dòng thì truyền mảng qua `UNNEST`; JSON được bind dạng `text` rồi cast `::jsonb` trong SQL (không cần feature `json` của SQLx). Giá trị chữ (`role`, `winner`, `cause`…) là hợp đồng với `CHECK` trong migration.
 
 ## Trạng thái app — [src/state.rs](../src/state.rs)
 
@@ -68,7 +77,7 @@ Mục tra cứu các thành phần dùng chung. Mã `.rs` không có comment hay
 - **`db::connect(&DatabaseConfig)`**: tạo pool và mở thử một kết nối (fail fast).
 - **`db::connect_lazy(&DatabaseConfig)`**: tạo pool nhưng chưa kết nối, dùng cho test không cần DB.
 - **`db::migrate(&PgPool)`** / **`db::MIGRATOR`**: chạy migration được nhúng từ `migrations/`.
-- Hiện chưa có lớp `repository`; xem [project-structure.md](project-structure.md#phân-lớp).
+- Lớp `repository` và `service`: xem mục Lịch sử ván ở trên và [project-structure.md](project-structure.md#phân-lớp).
 
 ## Server — [src/server.rs](../src/server.rs)
 
@@ -88,7 +97,7 @@ Mục tra cứu các thành phần dùng chung. Mã `.rs` không có comment hay
 
 Dùng chung cho `tests/ws.rs` và `tests/game.rs`.
 
-- **`TestServer::start()`** / **`with_timeouts(timeouts)`**: chạy server thật với `RoomRegistry` riêng. `create(nickname)`, `join(&code, nickname)` gọi thẳng registry; `open(code, origin)` mở WebSocket, trả `Result` để test kiểm tra upgrade bị từ chối; `connect(&code, &credentials)` mở với `ORIGIN` hợp lệ, gửi `auth`, kiểm tra `welcome` rồi trả socket cùng `data` của `state` đầu tiên.
+- **`TestServer::start()`** / **`with_timeouts(timeouts)`** / **`with_registry(rooms)`**: chạy server thật với `RoomRegistry` riêng; `with_registry` dùng khi test cần registry có `GameArchive`. `create(nickname)`, `join(&code, nickname)` gọi thẳng registry; `open(code, origin)` mở WebSocket, trả `Result` để test kiểm tra upgrade bị từ chối; `connect(&code, &credentials)` mở với `ORIGIN` hợp lệ, gửi `auth`, kiểm tra `welcome` rồi trả socket cùng `data` của `state` đầu tiên.
 - **`send`**, **`send_text`**: gửi JSON hoặc chuỗi thô.
 - **`next_json`**, **`next_of(socket, type)`**: chờ message tiếp theo, hoặc bỏ qua tới message có `type` cần tìm. Mỗi message chờ tối đa `WAIT` (5 giây), quá hạn thì test hỏng. Pha có thời lượng dài hơn `WAIT` theo `game_second` thì test phải rút ngắn cài đặt trước.
 - **`wait_state(socket, accept)`**: bỏ qua các `state` tới khi `accept(&data)` đúng.

@@ -69,7 +69,7 @@ cargo test -- --include-ignored    # tất cả, giống CI
 
 ### Quy ước riêng của dự án
 
-- **Phân lớp:** `routes` → `realtime` → `domain` ← `repository` (lớp `repository` hiện chưa có, thêm lại ở M4). `domain` không import `axum`/`sqlx`. Kiểu domain chỉ được tạo qua constructor có kiểm tra. Repository nhận `impl PgExecutor`, đọc dữ liệu vào struct `*Row` rồi chuyển sang domain bằng `TryFrom`. Chỉ thêm `src/service/` khi logic nghiệp vụ thực sự cần, ví dụ transaction nhiều bước.
+- **Phân lớp:** `routes` → `realtime` → `domain` ← `repository` (`repository` có từ M4; `service` chỉ dùng cho lịch sử ván, xem docs/project-structure.md). `domain` không import `axum`/`sqlx`. Kiểu domain chỉ được tạo qua constructor có kiểm tra. Repository nhận `impl PgExecutor`, đọc dữ liệu vào struct `*Row` rồi chuyển sang domain bằng `TryFrom`. Chỉ thêm `src/service/` khi logic nghiệp vụ thực sự cần, ví dụ transaction nhiều bước.
 - **SQL:** chỉ dùng literal `&'static str`, ghép cột bằng `concat!`, giá trị truyền qua `.bind`. Không dùng `format!` hay `AssertSqlSafe` với dữ liệu từ client.
 - **Migration:** tạo file mới `migrations/<YYYYMMDDHHMMSS>_<ten>.sql`. **Không sửa hay xóa migration đã được áp dụng**: SQLx kiểm checksum và app sẽ không khởi động được. Thêm ràng buộc `CHECK` trong DB khớp với quy tắc domain.
 - **Hợp đồng lỗi API:** `{"error":{"code","message"}}`, ánh xạ trong [src/error.rs](src/error.rs). `code` là hợp đồng ổn định, dạng tiếng Anh `snake_case`. Lỗi 5xx chỉ được ghi log, không trả chi tiết cho client. Handler nhận extractor dạng `Result<Json<T>, JsonRejection>` (tương tự cho `Path`, `Query`) rồi dùng `?` để lỗi parse cũng theo đúng định dạng này.

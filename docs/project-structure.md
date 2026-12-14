@@ -14,7 +14,7 @@
 │   ├── lib.rs                 # khai báo module để integration test dùng lại
 │   ├── config.rs              # đọc + kiểm tra biến môi trường; Secret che giá trị nhạy cảm
 │   ├── telemetry.rs           # khởi tạo tracing (pretty / json, RUST_LOG)
-│   ├── server.rs              # lắp router + middleware, bind, graceful shutdown
+│   ├── server.rs              # lắp router + middleware, nối bộ ghi lịch sử, bind, graceful shutdown
 │   ├── state.rs               # AppState dùng chung (PgPool, RoomRegistry)
 │   ├── db.rs                  # tạo pool, MIGRATOR, chạy migration
 │   ├── error.rs               # AppError → JSON lỗi chuẩn + mã HTTP
@@ -23,14 +23,20 @@
 │   │   ├── game/              #   bộ máy luật chơi, xem docs/game-rules.md
 │   │   │   ├── mod.rs         #     GameError
 │   │   │   ├── flow.rs        #     chuyển pha, bỏ phiếu, Thợ săn, chết dây chuyền, điều kiện thắng
+│   │   │   ├── log.rs         #     LogEntry: nhật ký ván (đêm, phiếu, phát bắn, cặp đôi)
 │   │   │   ├── player.rs      #     PlayerId
 │   │   │   ├── role.rs        #     Role, Alignment, RoleToggles
 │   │   │   ├── settings.rs    #     RoomSettings, bộ vai gợi ý, RoleSetup
 │   │   │   ├── state.rs       #     Game, Phase: chia vai, trạng thái người chơi
 │   │   │   └── night.rs       #     các bước đêm, prompt, thao tác giả, tổng kết đêm
+│   │   ├── history.rs         #   GameRecord: bản ghi ván đã kết thúc để lưu DB
 │   │   └── lobby.rs           #   Nickname, RoomCode, PlayerToken, Lobby (thành viên, kick, rời, nhượng host, bắt đầu/kết thúc ván)
+│   ├── repository/            # SQL, nhận impl PgExecutor
+│   │   └── games.rs           #   ghi games, game_players, game_events
+│   ├── service/               # logic nhiều bước quanh DB
+│   │   └── history.rs         #   task nền lưu lịch sử ván: transaction, thử lại
 │   ├── realtime/              # phòng trong RAM + WebSocket, xem docs/features/realtime-protocol.md
-│   │   ├── mod.rs             #   RoomRegistry, RealtimeTimeouts, Session
+│   │   ├── mod.rs             #   RoomRegistry, RealtimeTimeouts, Session, GameArchive
 │   │   ├── room.rs            #   task của từng phòng: lệnh, quyền quản trò, kết nối, broadcast state, đồng hồ ván, đồng hồ xóa phòng
 │   │   ├── game.rs            #   GameSession: đồng hồ ván, tạm dừng/chơi tiếp, ánh xạ sự kiện → cutscene
 │   │   ├── connection.rs      #   vòng đời một kết nối WS: auth, heartbeat, giới hạn kích thước/tần suất
@@ -46,7 +52,8 @@
 │   ├── http.rs                # test HTTP không cần DB
 │   ├── ws.rs                  # test WebSocket lobby trên server thật, không cần DB
 │   ├── game.rs                # nhiều client giả chơi trọn ván với đồng hồ chạy nhanh, không cần DB
-│   └── health_db.rs           # test với PostgreSQL thật (#[ignore] mặc định)
+│   ├── health_db.rs           # test với PostgreSQL thật (#[ignore] mặc định)
+│   └── history_db.rs          # lưu lịch sử ván vào PostgreSQL thật (#[ignore] mặc định)
 ├── docs/                      # tài liệu chi tiết (file này, shared-functions, features/)
 ├── Dockerfile                 # multi-stage → distroless/cc, user nonroot
 ├── docker-compose.yml         # Postgres local (+ API)
@@ -60,20 +67,24 @@ flowchart LR
     routes["routes (HTTP)"] --> realtime["realtime (phòng trong RAM)"]
     routes --> domain["domain (nghiệp vụ)"]
     realtime --> domain
+    realtime -. "GameRecord qua kênh GameArchive" .-> service["service::history (task nền)"]
+    service --> repository["repository (SQL)"]
+    repository --> domain
+    service --> domain
 ```
 
 - **`domain`**: không import `axum`, `sqlx`, `tokio` hay các lớp khác. Giá trị chỉ được tạo qua constructor có kiểm tra, nên nhận được kiểu domain là tin được bất biến. Được dùng `rand` để sinh mã phòng, token, chia vai.
 - **`realtime`**: giữ phòng trong RAM. Mỗi phòng một tokio task nhận lệnh qua mpsc; `RoomRegistry` ánh xạ mã phòng sang kênh lệnh. Mỗi kết nối WebSocket chạy trong task riêng (`connection.rs`): gửi lệnh vào kênh của phòng, nhận message gửi xuống qua một mpsc riêng của kết nối. Chỉ task phòng được sửa `Lobby` và ván (`GameSession`), nên không cần khóa. Đồng hồ ván cũng chạy trong task phòng: vòng `tokio::select!` chờ lệnh, mốc `GameSession::next_wake()` và đồng hồ xóa phòng.
 - **`routes`**: parse input → tạo kiểu domain → gọi `realtime` → trả DTO. DTO (`*Request`, `*Response`) tách khỏi kiểu domain.
-- Hiện **không có** lớp `repository`: API phòng cũ lưu DB đã bị gỡ ở M2.1. Lớp này sẽ được thêm lại ở M4 (lưu lịch sử ván), theo quy ước trong AGENTS.md: nhận `impl PgExecutor`, đọc vào `*Row` rồi `TryFrom` sang domain. DB hiện chỉ dùng cho health check và migration.
-- Chưa có lớp `service/`. Chỉ thêm khi một tính năng cần logic nhiều bước hoặc transaction trải trên nhiều repository.
+- **`repository`**: SQL thuần, mỗi hàm nhận `impl PgExecutor`. Hiện chỉ có [games.rs](../src/repository/games.rs) để ghi lịch sử ván (M4). Chưa có hàm đọc nên chưa có struct `*Row`; khi thêm hàm đọc thì theo quy ước AGENTS.md: đọc vào `*Row` rồi `TryFrom` sang domain.
+- **`service`**: chỉ có [history.rs](../src/service/history.rs), vì lưu một ván là transaction ghi 3 bảng, kèm task nền và thử lại. `realtime` không gọi `service` hay `repository`: task phòng chỉ đẩy `GameRecord` vào kênh `GameArchive`, còn `server::run` nối kênh đó với bộ ghi. Nhờ vậy `realtime` không phụ thuộc `sqlx`.
 
 ## Luồng khởi động
 
 1. `main` nạp `.env` (nếu có), gọi `Config::from_env()`. Thiếu hoặc sai biến thì dừng với thông báo, không in giá trị.
 2. `telemetry::init` đăng ký subscriber theo `LOG_FORMAT` và `RUST_LOG`.
-3. `server::run` kết nối DB (fail fast), chạy migration nếu `DATABASE_RUN_MIGRATIONS=true`, tạo `RoomRegistry` rỗng, dựng router, bind `APP_HOST:APP_PORT`.
-4. Khi nhận Ctrl+C hoặc SIGTERM: ngừng nhận kết nối mới, chờ request đang chạy, đóng pool. Các phòng trong RAM mất theo tiến trình.
+3. `server::run` kết nối DB (fail fast), chạy migration nếu `DATABASE_RUN_MIGRATIONS=true`, mở task ghi lịch sử ván (`service::history::spawn_writer`) và tạo `RoomRegistry::with_archive` nối vào task đó, dựng router, bind `APP_HOST:APP_PORT`.
+4. Khi nhận Ctrl+C hoặc SIGTERM: ngừng nhận kết nối mới, chờ request đang chạy, dừng task ghi lịch sử, đóng pool. Các phòng trong RAM và bản ghi lịch sử chưa ghi xong mất theo tiến trình.
 
 ## Luồng một request
 
@@ -90,7 +101,7 @@ Middleware xếp từ ngoài vào trong, xem `build_router` trong [src/server.rs
 
 ## Thêm một tính năng mới (ví dụ `players`)
 
-Quy trình dưới đây dành cho tính năng lưu DB. Thư mục `src/repository/` hiện chưa có; tính năng đầu tiên cần DB (M4) sẽ tạo lại nó cùng dòng `pub mod repository;` trong `src/lib.rs`. Tính năng chỉ chạy trong RAM thì bỏ qua bước 1 và 3, đặt trạng thái và tác vụ nền trong `src/realtime/`.
+Quy trình dưới đây dành cho tính năng lưu DB; [game-history.md](features/game-history.md) là ví dụ thật. Tính năng chỉ chạy trong RAM thì bỏ qua bước 1 và 3, đặt trạng thái và tác vụ nền trong `src/realtime/`.
 
 1. **Migration**: tạo file mới `migrations/<YYYYMMDDHHMMSS>_create_players.sql`. Thêm ràng buộc `CHECK` khớp quy tắc domain. Không sửa migration đã áp dụng.
 2. **Domain**: viết `src/domain/player.rs` gồm kiểu có kiểm tra và unit test. Thêm biến thể vào `ValidationError` nếu cần.
