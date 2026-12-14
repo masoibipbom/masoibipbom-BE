@@ -253,7 +253,9 @@ mod tests {
         let (code, host) = registry.create(nick("An")).expect("tạo phòng");
         let (outbound, mut inbox) = mpsc::channel(8);
 
-        let wrong = registry.connect(&code, "sai".to_owned(), outbound.clone()).await;
+        let wrong = registry
+            .connect(&code, "sai".to_owned(), outbound.clone())
+            .await;
         assert!(matches!(wrong, Err(ConnectError::AuthFailed)));
 
         let session = registry

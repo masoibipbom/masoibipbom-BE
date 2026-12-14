@@ -51,9 +51,10 @@ impl TestServer {
             .into_client_request()
             .expect("URL hợp lệ");
         if let Some(origin) = origin {
-            request
-                .headers_mut()
-                .insert("origin", HeaderValue::from_str(origin).expect("origin hợp lệ"));
+            request.headers_mut().insert(
+                "origin",
+                HeaderValue::from_str(origin).expect("origin hợp lệ"),
+            );
         }
         connect_async(request).await.map(|(socket, _)| socket)
     }
@@ -160,7 +161,11 @@ async fn upgrade_checks_origin_and_room() {
 
     assert_eq!(http_status(server.open(code.as_str(), None).await), 403);
     assert_eq!(
-        http_status(server.open(code.as_str(), Some("https://evil.example")).await),
+        http_status(
+            server
+                .open(code.as_str(), Some("https://evil.example"))
+                .await
+        ),
         403
     );
 
@@ -228,7 +233,10 @@ async fn wrong_token_or_protocol_version_closes_connection() {
     let server = TestServer::start().await;
     let (code, host) = server.create("An");
 
-    let mut socket = server.open(code.as_str(), Some(ORIGIN)).await.expect("upgrade");
+    let mut socket = server
+        .open(code.as_str(), Some(ORIGIN))
+        .await
+        .expect("upgrade");
     send(
         &mut socket,
         json!({"type": "auth", "data": {"token": "sai", "protocol_version": 1}}),
@@ -236,7 +244,10 @@ async fn wrong_token_or_protocol_version_closes_connection() {
     .await;
     assert_eq!(expect_close(&mut socket).await.0, 4001);
 
-    let mut socket = server.open(code.as_str(), Some(ORIGIN)).await.expect("upgrade");
+    let mut socket = server
+        .open(code.as_str(), Some(ORIGIN))
+        .await
+        .expect("upgrade");
     send(
         &mut socket,
         json!({"type": "auth", "data": {"token": host.token.expose(), "protocol_version": 2}}),
@@ -257,7 +268,10 @@ async fn auth_must_arrive_before_deadline() {
     .await;
     let (code, _) = server.create("An");
 
-    let mut socket = server.open(code.as_str(), Some(ORIGIN)).await.expect("upgrade");
+    let mut socket = server
+        .open(code.as_str(), Some(ORIGIN))
+        .await
+        .expect("upgrade");
     assert_eq!(
         expect_close(&mut socket).await,
         (4001, "auth_failed".to_owned())
@@ -269,17 +283,16 @@ async fn commands_before_auth_are_rejected() {
     let server = TestServer::start().await;
     let (code, host) = server.create("An");
 
-    let mut socket = server.open(code.as_str(), Some(ORIGIN)).await.expect("upgrade");
+    let mut socket = server
+        .open(code.as_str(), Some(ORIGIN))
+        .await
+        .expect("upgrade");
     send(&mut socket, json!({"type": "ping"})).await;
     let error = next_json(&mut socket).await;
     assert_eq!(error["type"], "error");
     assert_eq!(error["data"]["code"], "not_authenticated");
 
-    send(
-        &mut socket,
-        json!({"type": "leave", "req_id": "l-1"}),
-    )
-    .await;
+    send(&mut socket, json!({"type": "leave", "req_id": "l-1"})).await;
     let error = next_json(&mut socket).await;
     assert_eq!(error["data"]["code"], "not_authenticated");
     assert_eq!(error["data"]["req_id"], "l-1");
@@ -343,7 +356,11 @@ async fn burst_over_rate_limit_is_rejected_without_closing() {
     tokio::time::sleep(Duration::from_millis(1100)).await;
 
     for n in 0..15 {
-        send(&mut socket, json!({"type": "ping", "req_id": format!("p-{n}")})).await;
+        send(
+            &mut socket,
+            json!({"type": "ping", "req_id": format!("p-{n}")}),
+        )
+        .await;
     }
     let mut pongs = 0;
     let mut limited = 0;
@@ -454,12 +471,17 @@ async fn kicked_player_is_disconnected_and_can_rejoin_over_http() {
         (4002, "kicked".to_owned())
     );
     let state = wait_state(&mut host_socket, |state| {
-        state["players"].as_array().is_some_and(|players| players.len() == 1)
+        state["players"]
+            .as_array()
+            .is_some_and(|players| players.len() == 1)
     })
     .await;
     assert_eq!(state["players"][0]["id"], id(&host));
 
-    let mut stale = server.open(code.as_str(), Some(ORIGIN)).await.expect("upgrade");
+    let mut stale = server
+        .open(code.as_str(), Some(ORIGIN))
+        .await
+        .expect("upgrade");
     send(&mut stale, auth(&guest)).await;
     assert_eq!(expect_close(&mut stale).await.0, 4001);
 
@@ -483,7 +505,10 @@ async fn transfer_host_requires_connected_target() {
     let (mut guest_socket, _) = server.connect(&code, &guest).await;
     send(&mut host_socket, transfer).await;
     next_of(&mut host_socket, "ack").await;
-    let state = wait_state(&mut guest_socket, |state| state["room"]["host_id"] == id(&guest)).await;
+    let state = wait_state(&mut guest_socket, |state| {
+        state["room"]["host_id"] == id(&guest)
+    })
+    .await;
     assert_eq!(state["players"][1]["is_host"], true);
 
     send(
@@ -516,7 +541,9 @@ async fn leaving_passes_host_and_last_leave_closes_room() {
     );
 
     let state = wait_state(&mut guest_socket, |state| {
-        state["players"].as_array().is_some_and(|players| players.len() == 1)
+        state["players"]
+            .as_array()
+            .is_some_and(|players| players.len() == 1)
     })
     .await;
     assert_eq!(state["room"]["host_id"], id(&guest));
