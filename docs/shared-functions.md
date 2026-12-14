@@ -26,7 +26,21 @@ Mục tra cứu các thành phần dùng chung. Mã `.rs` không có comment hay
 - Lỗi 5xx được log đầy đủ ở mức ERROR, client chỉ nhận thông điệp chung.
 - `From<RegistryError>`: `NotFound` → 404 `not_found`, `Lobby(_)` → 409, `NoCodeAvailable` → 500.
 - `From<JsonRejection | PathRejection | QueryRejection | WebSocketUpgradeRejection>` có sẵn. Trong handler, khai báo extractor dạng `Result<Json<T>, JsonRejection>` rồi dùng `?`.
-- Thêm biến thể mới thì cập nhật `status_and_code`, test `maps_variants_to_status_codes` và bảng trên.
+- `code` là enum `HttpErrorCode` (serialize dạng `snake_case`); body lỗi là `ErrorBody`, sinh kiểu TypeScript tên `HttpErrorBody`.
+- Thêm biến thể mới thì cập nhật `status_and_code`, `HttpErrorCode`, các test `maps_variants_to_status_codes`, `http_error_codes_serialize_as_contract_strings` và bảng trên.
+
+## Kiểu TypeScript cho FE — crate `ts-rs`
+
+FE (repo `masoibipbom-FE`) không tự viết kiểu cho hợp đồng với server mà dùng file `.ts` do `ts-rs` 12.0.1 sinh ra từ struct Rust (anh trai chốt ngày 2026-12-14).
+
+- `ts-rs` chỉ là **dev-dependency**. Derive gắn bằng `#[cfg_attr(test, derive(ts_rs::TS))]`, nên binary release không mang theo.
+- `cargo test` (cụ thể là unit test trong `--lib`) ghi file vào [bindings/](../bindings/) ở gốc repo. Cấu hình trong [.cargo/config.toml](../.cargo/config.toml): `TS_RS_EXPORT_DIR = bindings`, `TS_RS_LARGE_INT = "number"` (các `u64` như `version`, `protocol_version`, `seconds` là số JSON nhỏ, không cần `bigint`).
+- Gốc được xuất (`#[ts(export)]`): `ServerMessage` (kéo theo `StateView` và mọi kiểu con), `ClientMessage`, `NicknameRequest`, `CreateRoomResponse`, `JoinRoomResponse`, `RoomInfoResponse`, `HttpErrorBody`. Kiểu con được xuất kèm, mỗi kiểu một file.
+- Giá trị dạng chuỗi trong `state` (`status`, `kind`, `step`, `role`, `alignment`, `action`, `winner`, `moderator_mode`) và `cutscene.id` là enum `*View`/`Cutscene` serialize `snake_case`, nên TypeScript nhận union literal chính xác. Test `view_enums_serialize_as_protocol_strings`, `cutscenes_serialize_as_protocol_ids` giữ nguyên chuỗi trên dây.
+- Field có `skip_serializing_if` phải kèm `#[cfg_attr(test, ts(optional))]` để TypeScript khai `field?: T` đúng với việc server bỏ hẳn key.
+- **Lệnh client:** `protocol::parse` đọc tay từng lệnh nên không có kiểu serde chung. Kiểu `ClientMessage` cho FE được khai trong module test của [protocol.rs](../src/realtime/protocol.rs). Test `every_client_message_binding_parses_to_its_command` serialize một mẫu của mọi biến thể rồi kiểm tra `parse` nhận và ra đúng lệnh. **Giới hạn:** thêm lệnh mới vào `parse` mà quên thêm vào `ClientMessage` thì không test nào báo; phải tự thêm cả hai. `req_id` nằm ngoài `ClientMessage`, FE tự ghép vào phong bì.
+- Đổi message, `state` hoặc DTO HTTP: chạy `cargo test`, commit cả `bindings/`, rồi bên FE chạy `pnpm sync:protocol`. Xóa `bindings/` trước khi chạy nếu có kiểu bị đổi tên hay bỏ đi, vì `ts-rs` không tự xóa file cũ.
+- File sinh ra mở đầu bằng một dòng comment của `ts-rs` và import không có đuôi file.
 
 ## Domain — [src/domain/](../src/domain/)
 
@@ -57,7 +71,7 @@ Mục tra cứu các thành phần dùng chung. Mã `.rs` không có comment hay
 - **`join(&code, nickname)`**, **`info(&code)`**: gửi lệnh tới task phòng và chờ trả lời. Phòng không tồn tại hoặc vừa đóng thì trả `RegistryError::NotFound`.
 - **`contains(&code)`**, **`room_count()`**: kiểm tra phòng còn mở và đếm số phòng; đọc trực tiếp bảng phòng, không đi qua task phòng.
 - **`connection::serve(socket, registry, code)`**: chạy toàn bộ vòng đời một kết nối WebSocket (chờ `auth`, heartbeat, giới hạn kích thước và tần suất). Route gọi sau khi đã kiểm tra Origin và phòng tồn tại. Hằng `connection::MAX_FRAME_BYTES` (64 KiB) là giới hạn cứng của frame. Chi tiết hành vi: [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m22).
-- **`protocol`**: parse lệnh client (`protocol::parse`) và dựng message gửi xuống (`ServerMessage`). Hằng `PROTOCOL_VERSION = 1`, `MAX_TEXT_BYTES = 4096`, `MAX_REQ_ID_CHARS = 32`, `MOD_EXTEND_SECS = 1..=300`.
+- **`protocol`**: parse lệnh client (`protocol::parse`) và dựng message gửi xuống (`ServerMessage`). `ErrorCode::InternalError` (`internal_error`) chỉ xuất hiện trong chuỗi dự phòng `INTERNAL_ERROR_FALLBACK` khi không serialize được message; test `internal_error_fallback_matches_error_code` giữ hai nơi khớp nhau. Hằng `PROTOCOL_VERSION = 1`, `MAX_TEXT_BYTES = 4096`, `MAX_REQ_ID_CHARS = 32`, `MOD_EXTEND_SECS = 1..=300`.
 
 ## Lịch sử ván — [src/domain/history.rs](../src/domain/history.rs), [src/service/history.rs](../src/service/history.rs), [src/repository/games.rs](../src/repository/games.rs)
 

@@ -69,7 +69,7 @@ Lưu ý khi dùng **Neon**:
 ```bash
 cargo fmt --all -- --check          # định dạng
 cargo clippy --all-targets          # lint
-cargo test                          # unit + integration không cần DB
+cargo test                          # unit + integration không cần DB; đồng thời sinh lại bindings/ (kiểu TypeScript cho FE)
 cargo test -- --ignored             # chỉ test cần DB (đọc TEST_DATABASE_URL)
 cargo test -- --include-ignored     # tất cả, giống CI
 ```

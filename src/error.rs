@@ -58,9 +58,10 @@ impl AppError {
                     LobbyError::GameInProgress => HttpErrorCode::GameInProgress,
                 },
             ),
-            Self::Database(_) | Self::Internal(_) => {
-                (StatusCode::INTERNAL_SERVER_ERROR, HttpErrorCode::InternalError)
-            }
+            Self::Database(_) | Self::Internal(_) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                HttpErrorCode::InternalError,
+            ),
         }
     }
 }
@@ -210,7 +211,10 @@ mod tests {
             (HttpErrorCode::InternalError, "internal_error"),
         ];
         for (code, expected) in cases {
-            assert_eq!(serde_json::to_value(code).expect("serialize được"), expected);
+            assert_eq!(
+                serde_json::to_value(code).expect("serialize được"),
+                expected
+            );
         }
     }
 

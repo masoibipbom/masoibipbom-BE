@@ -74,6 +74,7 @@ cargo test -- --include-ignored    # tất cả, giống CI
 - **Migration:** tạo file mới `migrations/<YYYYMMDDHHMMSS>_<ten>.sql`. **Không sửa hay xóa migration đã được áp dụng**: SQLx kiểm checksum và app sẽ không khởi động được. Thêm ràng buộc `CHECK` trong DB khớp với quy tắc domain.
 - **Hợp đồng lỗi API:** `{"error":{"code","message"}}`, ánh xạ trong [src/error.rs](src/error.rs). `code` là hợp đồng ổn định, dạng tiếng Anh `snake_case`. Lỗi 5xx chỉ được ghi log, không trả chi tiết cho client. Handler nhận extractor dạng `Result<Json<T>, JsonRejection>` (tương tự cho `Path`, `Query`) rồi dùng `?` để lỗi parse cũng theo đúng định dạng này.
 - **Không comment trong code** (anh trai chốt ngày 2026-12-14): file `.rs` không được chứa bất kỳ comment nào, kể cả Rustdoc `///`, `//!` và `/* */`. Mã tự giải thích bằng tên rõ ràng; lý do, bất biến, hợp đồng và giới hạn ghi trong `docs/`. Rule chỉ áp dụng cho `.rs`: `Cargo.toml`, `.env.example`, Dockerfile, CI và SQL migration giữ comment như cũ.
+- **Kiểu TypeScript cho FE:** đổi message WebSocket, `state` hoặc DTO HTTP thì chạy `cargo test` để `ts-rs` cập nhật `bindings/`, và commit cùng thay đổi. Thêm lệnh client mới thì thêm cả vào `ClientMessage` trong test của `protocol.rs`. Chi tiết: mục *Kiểu TypeScript cho FE* trong [docs/shared-functions.md](docs/shared-functions.md).
 - **Ngôn ngữ:** thông điệp lỗi, log và tài liệu viết tiếng Việt. Tên định danh trong code, field JSON, route và `code` lỗi viết tiếng Anh.
 - **API mới** đặt dưới `/api/v1`. Đổi hợp đồng API thì cập nhật tài liệu tính năng tương ứng.
 

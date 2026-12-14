@@ -7,6 +7,8 @@
 ├── Cargo.toml / Cargo.lock    # dependency; lockfile được commit vì đây là ứng dụng
 ├── rust-toolchain.toml        # cố định Rust 1.100 + rustfmt/clippy
 ├── build.rs                   # rebuild khi migrations/ đổi (migration được nhúng vào binary)
+├── .cargo/config.toml         # biến môi trường cho ts-rs khi chạy test (thư mục xuất, số nguyên lớn → number)
+├── bindings/                  # kiểu TypeScript cho FE, sinh bởi `cargo test` (ts-rs); được commit, không sửa tay
 ├── .env.example               # mẫu biến môi trường; .env thật bị git ignore
 ├── migrations/                # SQL migration của SQLx: <YYYYMMDDHHMMSS>_<ten>.sql
 ├── src/

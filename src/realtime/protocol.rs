@@ -588,7 +588,10 @@ mod tests {
                 room(RoomAction::TransferHost(id(a))),
             ),
             (ClientMessage::StartGame, room(RoomAction::StartGame)),
-            (ClientMessage::ReturnToLobby, room(RoomAction::ReturnToLobby)),
+            (
+                ClientMessage::ReturnToLobby,
+                room(RoomAction::ReturnToLobby),
+            ),
             (ClientMessage::Ready, room(RoomAction::Ready)),
             (
                 ClientMessage::CupidPair(PairData { a, b }),
@@ -651,10 +654,12 @@ mod tests {
 
     #[test]
     fn internal_error_fallback_matches_error_code() {
-        let fallback: Value =
-            serde_json::from_str(INTERNAL_ERROR_FALLBACK).expect("JSON hợp lệ");
+        let fallback: Value = serde_json::from_str(INTERNAL_ERROR_FALLBACK).expect("JSON hợp lệ");
         let message = ServerMessage::error(None, ErrorCode::InternalError, "đã xảy ra lỗi nội bộ");
-        assert_eq!(serde_json::to_value(&message).expect("serialize được"), fallback);
+        assert_eq!(
+            serde_json::to_value(&message).expect("serialize được"),
+            fallback
+        );
     }
 
     fn settings_patch(data: Value) -> SettingsPatch {

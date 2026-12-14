@@ -91,6 +91,8 @@ Server gửi xuống:
 
 `PROTOCOL_VERSION = 1`. Client gửi kèm trong `auth`. Nếu không khớp, server đóng kết nối với mã 4005.
 
+Kiểu TypeScript của mọi message hai chiều (`ServerMessage`, `ClientMessage`, `StateView`…) và DTO HTTP được sinh từ mã Rust vào thư mục `bindings/` bằng `ts-rs`; FE dùng các file này thay vì tự viết. Cách sinh và giới hạn: mục *Kiểu TypeScript cho FE* trong [shared-functions.md](../shared-functions.md).
+
 ## Mô hình đồng bộ: gửi lại toàn bộ trạng thái
 
 Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người** một message `state` chứa **toàn bộ góc nhìn của người đó**, không gửi phần thay đổi (diff).
