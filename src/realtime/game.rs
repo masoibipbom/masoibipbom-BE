@@ -16,7 +16,6 @@ use crate::domain::{
     lobby::{Nickname, RoomCode},
 };
 
-pub const CUTSCENE_SECS: u32 = 10;
 pub const DAWN_HOLD_SECS: u32 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -39,7 +38,20 @@ pub enum Cutscene {
 
 impl Cutscene {
     pub fn secs(self) -> u32 {
-        CUTSCENE_SECS
+        match self {
+            Cutscene::NightFalls => 9,
+            Cutscene::DawnNoDeath => 5,
+            Cutscene::DawnDeaths => 11,
+            Cutscene::Lynch => 13,
+            Cutscene::NoLynch => 5,
+            Cutscene::HunterShot => 13,
+            Cutscene::CupidPair => 16,
+            Cutscene::LoverDied => 9,
+            Cutscene::WinWerewolves => 9,
+            Cutscene::WinVillage => 9,
+            Cutscene::WinLovers => 9,
+            Cutscene::NoWinner => 7,
+        }
     }
 }
 
@@ -657,6 +669,14 @@ mod tests {
             .expect("chưa kết thúc");
         assert_eq!(cutscenes, [Cutscene::NightFalls]);
         assert_eq!(session.game().phase().kind(), PhaseKind::Night);
+    }
+
+    #[test]
+    fn cutscene_secs_cover_the_real_videos() {
+        assert_eq!(Cutscene::NightFalls.secs(), 9);
+        assert_eq!(Cutscene::CupidPair.secs(), 16);
+        assert_eq!(Cutscene::DawnNoDeath.secs(), 5);
+        assert_eq!(Cutscene::NoWinner.secs(), 7);
     }
 
     #[test]

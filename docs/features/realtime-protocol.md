@@ -237,7 +237,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 
 **Danh sách `cutscene.id`:** `night_falls`, `dawn_no_death`, `dawn_deaths`, `lynch`, `no_lynch`, `hunter_shot`, `cupid_pair`, `lover_died`, `win_werewolves`, `win_village`, `win_lovers`, `no_winner`. `no_winner` phát khi ván kết thúc không ai thắng, kể cả do `end_game` (anh trai chốt ngày 2026-12-14). Mô tả từng video và prompt để tạo bằng AI: [cutscene-prompt.md](../cutscene-prompt.md).
 
-Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Đồng hồ của pha chỉ bắt đầu chạy khi video chiếu xong; lệnh gửi trong lúc chiếu vẫn được nhận (anh trai chốt ngày 2026-12-14). Thời lượng từng video là hằng số phía server, tạm đặt **10 giây** cho đến khi anh trai giao video thật. Ánh xạ sự kiện sang cutscene: xem [M3.1](#hành-vi-đã-triển-khai-m31).
+Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Đồng hồ của pha chỉ bắt đầu chạy khi video chiếu xong; lệnh gửi trong lúc chiếu vẫn được nhận (anh trai chốt ngày 2026-12-14). Thời lượng từng video là hằng số phía server (`Cutscene::secs`), lấy theo file thật và làm tròn lên theo giây; bảng ở [M3.1](#hành-vi-đã-triển-khai-m31). Ánh xạ sự kiện sang cutscene: cũng xem M3.1.
 
 ## Cài đặt phòng
 
@@ -362,10 +362,25 @@ Mã: [src/realtime/game.rs](../../src/realtime/game.rs) (đồng hồ ván, ánh
 
 **Đồng hồ và cutscene.**
 
-- Mỗi cutscene tính 10 giây (`CUTSCENE_SECS`). Khi một lần chuyển pha sinh cutscene, server đặt `phase.cutscene_until` = lúc chuyển + tổng thời lượng các cutscene, và `deadline_at` = `cutscene_until` + thời lượng pha. Không có cutscene thì `cutscene_until = null` và đồng hồ chạy ngay.
+- Thời lượng mỗi cutscene lấy từ `Cutscene::secs` (bảng dưới). Khi một lần chuyển pha sinh cutscene, server đặt `phase.cutscene_until` = lúc chuyển + tổng thời lượng các cutscene, và `deadline_at` = `cutscene_until` + thời lượng pha. Không có cutscene thì `cutscene_until = null` và đồng hồ chạy ngay.
 - Lệnh gửi trong lúc chiếu vẫn được nhận. Nếu pha xong sớm (mọi người đã sẵn sàng, bước đêm đủ người gửi) trong lúc chiếu, server đợi `cutscene_until` qua rồi mới chuyển.
 - Thời lượng pha: `role_reveal` 30 giây; mỗi bước đêm `night_step_secs`; `dawn` **5 giây sau video** (`DAWN_HOLD_SECS`, anh trai chốt); `hunter_shot` 20 giây; `discussion` `discussion_secs`; `vote` `vote_secs`.
 - Chuyển giữa các bước trong cùng một đêm không có cutscene.
+
+Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh trai giao ngày 2026-12-14 (nằm ở repo FE, `public/cutscenes/`) rồi làm tròn lên theo giây để video chắc chắn chiếu xong trước khi đồng hồ pha chạy. Đổi video thì cập nhật bảng này và mã:
+
+| `cutscene` | Video thật | Server chờ |
+| --- | --- | --- |
+| `night_falls` | 8,04 s | 9 s |
+| `dawn_no_death` | 4,03 s | 5 s |
+| `dawn_deaths` | 10,03 s | 11 s |
+| `lynch` | 12,03 s | 13 s |
+| `no_lynch` | 4,03 s | 5 s |
+| `hunter_shot` | 12,03 s | 13 s |
+| `cupid_pair` | 15,04 s | 16 s |
+| `lover_died` | 8,04 s | 9 s |
+| `win_werewolves`, `win_village`, `win_lovers` | 8,04 s | 9 s |
+| `no_winner` | 6,04 s | 7 s |
 
 | Khi | `cutscene` |
 | --- | --- |
@@ -490,4 +505,4 @@ Chưa có integration test cho trường hợp Thợ săn đã chết rớt mạ
 
 ## Còn chờ quyết định
 
-- Thời lượng thật của từng cutscene, có khi anh trai giao video.
+- Một số video thật lệch quy cách trong [cutscene-prompt.md](../cutscene-prompt.md): `cupid_pair`, `lynch`, `hunter_shot` dài hơn 10 giây, `dawn_no_death`, `no_lynch` ngắn hơn 5 giây, và 8/12 file vượt 4 MB. Server vẫn chờ đúng thời lượng thật ở bảng M3.1.

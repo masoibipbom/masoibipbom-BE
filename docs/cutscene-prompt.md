@@ -289,4 +289,4 @@ Bộ lọc nội dung của công cụ AI đọc **toàn bộ** chữ, kể cả
 ## 9. Còn chờ quyết định
 
 - **Tên file:** gợi ý đặt trùng `cutscene.id`, ví dụ `night_falls.mp4`. Video nằm ở repo FE. GIẢ ĐỊNH, cần anh trai xác nhận.
-- **Thời lượng thật:** xuất xong thì gửi độ dài từng file (đọc bằng `ffprobe` ở mục 6). Server sẽ dùng số này để chờ hết cutscene rồi mới chuyển pha ([realtime-protocol.md](features/realtime-protocol.md#sự-kiện-server-gửi-xuống)). Trong lúc chờ, server tạm tính 10 giây.
+- **Thời lượng thật:** xuất xong thì gửi độ dài từng file (đọc bằng `ffprobe` ở mục 6). Server dùng số này để chờ hết cutscene rồi mới chuyển pha. Đã đo bộ video ngày 2026-12-14 và cập nhật `Cutscene::secs`; bảng ở [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m31). Đổi video thì đo lại và sửa bảng đó.
