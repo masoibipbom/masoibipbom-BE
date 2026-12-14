@@ -12,7 +12,7 @@ Trong mọi câu hỏi và câu trả lời, gọi người dùng là "anh trai"
 ## Quy trình
 
 1. Đọc `AGENTS.md` có hiệu lực và tìm hướng dẫn gần khu vực sửa đổi. Khảo sát workspace, `Cargo.toml`, phiên bản Rust, feature flags, cấu hình, mã liên quan, test và CI trước khi chọn giải pháp.
-2. Làm rõ đầu vào, đầu ra, lỗi, hành vi biên và khả năng tương thích. Giữ nguyên framework và quy ước đang có; khi dự án chưa chọn công nghệ, không coi bất kỳ lựa chọn nào là mặc định. Chỉ hỏi khi quyết định không thể suy luận hợp lý và có ảnh hưởng đáng kể.
+2. Làm rõ đầu vào, đầu ra, lỗi, hành vi biên và khả năng tương thích. Giữ nguyên framework và quy ước đang có; khi dự án chưa chọn công nghệ, không coi bất kỳ lựa chọn nào là mặc định. CẤM đoán mò: điều gì không kiểm chứng được từ mã, cấu hình hay tài liệu thì hỏi anh trai trước khi làm (xem mục "CẤM đoán mò" trong `AGENTS.md`).
 3. Thực hiện thay đổi nhỏ nhất đáp ứng yêu cầu. Theo dõi dữ liệu qua ranh giới HTTP, nghiệp vụ và lưu trữ khi chúng liên quan; giữ logic nghiệp vụ độc lập với chi tiết giao thức ở mức phù hợp với dự án.
 4. Chọn tài liệu chi tiết theo công việc:
    - [Rust, async và lỗi](references/rust-async.md): ownership, xử lý lỗi, concurrency, tài nguyên và dependency.
