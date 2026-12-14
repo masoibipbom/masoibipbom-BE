@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: masoi
+          POSTGRES_PASSWORD: masoi
+          POSTGRES_DB: masoibipbom_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U masoi -d masoibipbom_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://masoi:masoi@localhost:5432/masoibipbom_test
+
+    steps:
+      - uses: actions/checkout@v5
+
+      # rustup đọc rust-toolchain.toml và cài đúng phiên bản + rustfmt/clippy.
+      - name: Install toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked
+
+      - name: Test (bao gồm test cần database)
+        run: cargo test --locked -- --include-ignored

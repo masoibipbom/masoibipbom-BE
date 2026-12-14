@@ -1,0 +1,47 @@
+[package]
+name = "masoibipbom"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Backend cho game Ma Sói Bịp Bợm"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "masoibipbom"
+path = "src/main.rs"
+
+[dependencies]
+# Web
+axum = "0.8.9"
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "signal", "net"] }
+tower = "0.5.3"
+tower-http = { version = "0.7.1", features = ["trace", "request-id", "timeout", "cors", "limit", "catch-panic", "util"] }
+
+# Database (PostgreSQL). Dùng query runtime (không dùng `query!`) nên build không cần DB.
+# TLS qua rustls (ring + webpki roots) — cần cho Neon/`sslmode=verify-full`.
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate", "uuid", "chrono"] }
+
+# Serialization & kiểu dữ liệu
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+uuid = { version = "1.29.3", features = ["v7", "serde"] }
+chrono = { version = "0.4.46", default-features = false, features = ["serde", "clock", "std"] }
+
+# Lỗi, cấu hình, quan sát
+thiserror = "2.0.21"
+anyhow = "1.0.105"
+dotenvy = "0.15.7"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json", "fmt"] }
+
+[dev-dependencies]
+http-body-util = "0.1.5"
+tower = { version = "0.5.3", features = ["util"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

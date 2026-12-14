@@ -1,0 +1,6 @@
+# Cố định phiên bản Rust cho cả team và CI. rustup tự cài khi chạy cargo trong repo.
+# Không ghi `targets` để mỗi máy dùng host mặc định (Windows: gnu hoặc msvc đều được).
+[toolchain]
+channel = "1.100"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

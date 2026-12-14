@@ -1,0 +1,34 @@
+# PostgreSQL cục bộ cho phát triển/test, thay thế khi không muốn dùng Neon.
+#   docker compose up -d db          # chỉ chạy DB
+#   docker compose up --build        # chạy cả API trong container
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: masoi
+      POSTGRES_PASSWORD: masoi # chỉ dùng cho local
+      POSTGRES_DB: masoibipbom
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U masoi -d masoibipbom"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://masoi:masoi@db:5432/masoibipbom
+      DATABASE_RUN_MIGRATIONS: "true"
+      RUST_LOG: masoibipbom=info,tower_http=info,sqlx=warn
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:

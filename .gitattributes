@@ -1,0 +1,4 @@
+# Chuẩn hóa xuống dòng LF trong repo, tránh diff ảo giữa Windows và Linux.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
