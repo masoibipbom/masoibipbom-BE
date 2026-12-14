@@ -4,7 +4,7 @@
 
 Tạo phòng, vào phòng bằng mã 6 chữ số và tra cứu thông tin phòng. Phòng chỉ nằm trong RAM của server; server khởi động lại thì mất hết phòng. Không cần đăng nhập: người chơi chỉ nhập nickname và nhận một token dùng riêng cho phòng đó.
 
-Đã triển khai (M2.1): 3 API HTTP dưới đây. **Chưa có** (M2.2): kết nối WebSocket, lệnh lobby (đổi cài đặt, kick, nhượng chủ phòng, rời phòng), giữ phòng sống khi có người đang kết nối. Giao thức đầy đủ: [realtime-protocol.md](realtime-protocol.md).
+Đã triển khai: 3 API HTTP dưới đây (M2.1); kết nối WebSocket `GET /api/v1/rooms/{code}/ws` và các lệnh lobby (đổi cài đặt, kick, nhượng chủ phòng, rời phòng) (M2.2). Phần WebSocket mô tả ở [realtime-protocol.md](realtime-protocol.md#hành-vi-đã-triển-khai-m22).
 
 Mã nguồn:
 
@@ -23,7 +23,7 @@ Mã nguồn:
 | Chủ phòng | Người tạo phòng tự vào phòng và là chủ phòng | `Lobby::create` |
 
 - Token là bí mật: không ghi vào log, `Debug` của `PlayerToken` luôn in `PlayerToken(***)`. Chỉ trả cho client đúng một lần trong response tạo/vào phòng.
-- Phòng bị xóa khỏi RAM sau **15 phút** (`ROOM_IDLE_TIMEOUT`). Hiện chưa có WebSocket nên đồng hồ này tính từ lúc tạo phòng; từ M2.2 nó chỉ chạy khi không còn ai kết nối.
+- Phòng bị xóa khỏi RAM sau **15 phút** không còn ai kết nối WebSocket (`RealtimeTimeouts::room_idle`). Phòng vừa tạo mà chưa ai kết nối cũng tính như vậy. Người cuối cùng `leave` thì phòng bị xóa ngay.
 - Mỗi phòng chạy trong một tokio task riêng, nhận lệnh qua kênh mpsc nên các lệnh vào cùng một phòng được xử lý tuần tự, không cần lock. `RoomRegistry` chỉ khóa `HashMap` mã phòng trong thời gian rất ngắn, không giữ lock qua `.await`.
 - Thử tối đa 64 mã ngẫu nhiên khi tạo phòng; không tìm được mã trống thì trả 500 `internal_error`. Với quy mô vài phòng cùng lúc, trường hợp này gần như không xảy ra.
 
@@ -83,7 +83,7 @@ FE dùng để kiểm tra mã phòng trước khi cho nhập nickname.
 ## Thay đổi so với API cũ (không tương thích ngược)
 
 - Bỏ `GET /api/v1/rooms` (danh sách phòng) và phòng định danh bằng UUID; thay bằng mã 6 chữ số.
-- Body tạo phòng đổi từ `{name, max_players}` sang `{nickname}`; `max_players` giờ chỉnh qua `update_settings` (M2.2).
+- Body tạo phòng đổi từ `{name, max_players}` sang `{nickname}`; `max_players` giờ chỉnh qua lệnh WebSocket `update_settings`.
 
 ## Kiểm thử
 

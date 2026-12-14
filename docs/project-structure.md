@@ -28,17 +28,21 @@
 │   │   │   ├── settings.rs    #     RoomSettings, bộ vai gợi ý, RoleSetup
 │   │   │   ├── state.rs       #     Game, Phase: chia vai, trạng thái người chơi
 │   │   │   └── night.rs       #     các bước đêm, prompt, thao tác giả, tổng kết đêm
-│   │   └── lobby.rs           #   Nickname, RoomCode, PlayerToken, Lobby (thành viên, vào phòng)
-│   ├── realtime/              # phòng trong RAM, xem docs/features/rooms.md
-│   │   ├── mod.rs             #   RoomRegistry: mã phòng → kênh lệnh của task phòng
-│   │   └── room.rs            #   task của từng phòng: nhận lệnh, tự đóng khi hết hạn
+│   │   └── lobby.rs           #   Nickname, RoomCode, PlayerToken, Lobby (thành viên, kick, rời, nhượng host)
+│   ├── realtime/              # phòng trong RAM + WebSocket, xem docs/features/realtime-protocol.md
+│   │   ├── mod.rs             #   RoomRegistry, RealtimeTimeouts, Session
+│   │   ├── room.rs            #   task của từng phòng: lệnh, kết nối, broadcast state, đồng hồ xóa phòng
+│   │   ├── connection.rs      #   vòng đời một kết nối WS: auth, heartbeat, giới hạn kích thước/tần suất
+│   │   ├── protocol.rs        #   parse lệnh client, message server, mã lỗi, mã đóng
+│   │   └── view.rs            #   dựng state theo góc nhìn từng người
 │   └── routes/                # lớp HTTP: route, DTO, handler
 │       ├── mod.rs             #   ghép router, nest /api/v1, fallback 404
 │       ├── health.rs          #   /health/live, /health/ready
-│       └── rooms.rs           #   /api/v1/rooms
+│       └── rooms.rs           #   /api/v1/rooms và upgrade /api/v1/rooms/{code}/ws
 ├── tests/
-│   ├── common/mod.rs          # helper: dựng app, gửi request, đọc JSON
+│   ├── common/mod.rs          # helper: dựng app, chạy server thật, gửi request, đọc JSON
 │   ├── http.rs                # test HTTP không cần DB
+│   ├── ws.rs                  # test WebSocket trên server thật, không cần DB
 │   └── health_db.rs           # test với PostgreSQL thật (#[ignore] mặc định)
 ├── docs/                      # tài liệu chi tiết (file này, shared-functions, features/)
 ├── Dockerfile                 # multi-stage → distroless/cc, user nonroot
@@ -56,7 +60,7 @@ flowchart LR
 ```
 
 - **`domain`**: không import `axum`, `sqlx`, `tokio` hay các lớp khác. Giá trị chỉ được tạo qua constructor có kiểm tra, nên nhận được kiểu domain là tin được bất biến. Được dùng `rand` để sinh mã phòng, token, chia vai.
-- **`realtime`**: giữ phòng trong RAM. Mỗi phòng một tokio task nhận lệnh qua mpsc; `RoomRegistry` ánh xạ mã phòng sang kênh lệnh. Sẽ chứa xử lý WebSocket ở M2.2.
+- **`realtime`**: giữ phòng trong RAM. Mỗi phòng một tokio task nhận lệnh qua mpsc; `RoomRegistry` ánh xạ mã phòng sang kênh lệnh. Mỗi kết nối WebSocket chạy trong task riêng (`connection.rs`): gửi lệnh vào kênh của phòng, nhận message gửi xuống qua một mpsc riêng của kết nối. Chỉ task phòng được sửa `Lobby`, nên không cần khóa.
 - **`routes`**: parse input → tạo kiểu domain → gọi `realtime` → trả DTO. DTO (`*Request`, `*Response`) tách khỏi kiểu domain.
 - Hiện **không có** lớp `repository`: API phòng cũ lưu DB đã bị gỡ ở M2.1. Lớp này sẽ được thêm lại ở M4 (lưu lịch sử ván), theo quy ước trong AGENTS.md: nhận `impl PgExecutor`, đọc vào `*Row` rồi `TryFrom` sang domain. DB hiện chỉ dùng cho health check và migration.
 - Chưa có lớp `service/`. Chỉ thêm khi một tính năng cần logic nhiều bước hoặc transaction trải trên nhiều repository.

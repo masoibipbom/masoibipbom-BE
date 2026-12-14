@@ -130,7 +130,7 @@ Lộ trình anh trai chốt ngày 2026-12-14:
 | Mốc | Nội dung | Trạng thái |
 | --- | --- | --- |
 | M1 | Bộ máy luật thuần trong [src/domain/game/](../src/domain/game/), chỉ có unit test | Xong |
-| M2 | Phòng trong RAM, HTTP, WebSocket lobby; gỡ API rooms cũ | Đang làm: M2.1 (HTTP, phòng trong RAM, gỡ API cũ) xong; M2.2 (WebSocket lobby) chưa làm |
+| M2 | Phòng trong RAM, HTTP, WebSocket lobby; gỡ API rooms cũ | Xong: M2.1 (HTTP, phòng trong RAM, gỡ API cũ) và M2.2 (WebSocket lobby, xem [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m22)) |
 | M3 | Vòng lặp ván qua WebSocket: pha, đồng hồ, cutscene, tạm dừng | Chưa làm |
 | M4 | Lưu lịch sử ván vào Postgres | Chưa làm |
 

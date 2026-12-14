@@ -4,8 +4,8 @@ Backend cho game **Ma Sói Bịp Bợm**, viết bằng Rust: Axum 0.8, SQLx 0.9
 
 ## Tài liệu
 
-- [Luật chơi](docs/game-rules.md): đặc tả đã chốt, chưa triển khai
-- [Giao thức realtime](docs/features/realtime-protocol.md): đặc tả WebSocket, chưa triển khai
+- [Luật chơi](docs/game-rules.md): đặc tả đã chốt; bộ máy luật đã có, vòng lặp ván qua WebSocket là M3
+- [Giao thức realtime](docs/features/realtime-protocol.md): đặc tả WebSocket; đã có lobby, chưa có vòng lặp ván
 - [Cấu trúc dự án và luồng xử lý](docs/project-structure.md)
 - [Thành phần dùng chung](docs/shared-functions.md): cấu hình, lỗi, DB, hạ tầng test
 - Tính năng:
