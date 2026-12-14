@@ -269,6 +269,7 @@ pub fn suggested_roles(players: u8) -> RoleToggles {
         witch: players >= 6,
         hunter: players >= 8,
         cupid: players >= 9,
+        half_wolf: false,
     }
 }
 
@@ -298,6 +299,7 @@ mod tests {
             witch,
             hunter,
             cupid,
+            half_wolf: false,
         }
     }
 

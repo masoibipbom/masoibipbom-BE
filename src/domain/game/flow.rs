@@ -199,16 +199,16 @@ impl Game {
             }));
         }
 
-        let wolves = alive.iter().filter(|seat| seat.role.is_werewolf()).count();
+        let wolves = alive.iter().filter(|seat| seat.is_wolf()).count();
         let others = alive.len() - wolves;
         if wolves > 0 && wolves >= others {
             return Some(self.result(Winner::Werewolves, |seat| {
-                seat.role.is_werewolf() && !in_cross(seat.id)
+                seat.is_wolf() && !in_cross(seat.id)
             }));
         }
         if wolves == 0 {
             return Some(self.result(Winner::Village, |seat| {
-                !seat.role.is_werewolf()
+                !seat.is_wolf()
                     && !in_cross(seat.id)
                     && !(cross.is_some() && seat.role == Role::Cupid)
             }));
@@ -349,8 +349,8 @@ impl Game {
 
     fn cross_faction_lovers(&self) -> Option<[PlayerId; 2]> {
         let [a, b] = self.lovers?;
-        let (role_a, role_b) = (self.role_of(a)?, self.role_of(b)?);
-        (role_a.is_werewolf() != role_b.is_werewolf()).then_some([a, b])
+        let (wolf_a, wolf_b) = (self.seat(a)?.is_wolf(), self.seat(b)?.is_wolf());
+        (wolf_a != wolf_b).then_some([a, b])
     }
 
     fn result(&self, winner: Winner, wins: impl Fn(&Seat) -> bool) -> GameResult {
@@ -628,6 +628,7 @@ mod tests {
                         target: ids[0],
                         alignment: Role::Werewolf.alignment(),
                     }),
+                    turned: None,
                     deaths: vec![
                         Death {
                             player: ids[1],
@@ -919,4 +920,63 @@ mod tests {
         assert_eq!(game.end_game(), Err(GameError::InvalidPhase));
         assert_eq!(game.advance(&mut rng), Err(GameError::InvalidPhase));
     }
+
+    #[test]
+    fn turned_half_wolf_counts_as_a_wolf_for_winning() {
+        let roles = [
+            Role::Werewolf,
+            Role::HalfWolf,
+            Role::Seer,
+            Role::Villager,
+            Role::Villager,
+        ];
+        let (mut game, ids) = game(&roles);
+        game.mark_dead(ids[4]);
+        assert_eq!(game.check_win(), None, "Bán sói chưa hóa thuộc phe Dân");
+
+        game.turn_into_wolf(ids[1]);
+        let result = game.check_win().expect("2 Sói, 2 người khác");
+        assert_eq!(result.winner, Some(Winner::Werewolves));
+        assert_eq!(result.winners, [ids[0], ids[1]]);
+    }
+
+    #[test]
+    fn unturned_half_wolf_wins_with_the_village() {
+        let roles = [
+            Role::Werewolf,
+            Role::HalfWolf,
+            Role::Seer,
+            Role::Villager,
+            Role::Villager,
+        ];
+        let (mut game, ids) = game(&roles);
+        game.mark_dead(ids[0]);
+        let result = game.check_win().expect("hết Sói");
+        assert_eq!(result.winner, Some(Winner::Village));
+        assert_eq!(result.winners, [ids[1], ids[2], ids[3], ids[4]]);
+    }
+
+    #[test]
+    fn lovers_become_cross_faction_when_half_wolf_turns() {
+        let roles = [
+            Role::Werewolf,
+            Role::HalfWolf,
+            Role::Cupid,
+            Role::Villager,
+            Role::Seer,
+        ];
+        let (mut game, ids) = game(&roles);
+        game.lovers = Some([ids[1], ids[3]]);
+        assert_eq!(game.cross_faction_lovers(), None, "lúc ghép cùng phe Dân");
+        game.turn_into_wolf(ids[1]);
+        assert_eq!(game.cross_faction_lovers(), Some([ids[1], ids[3]]));
+
+        game.mark_dead(ids[0]);
+        game.mark_dead(ids[2]);
+        game.mark_dead(ids[4]);
+        let result = game.check_win().expect("chỉ còn cặp đôi");
+        assert_eq!(result.winner, Some(Winner::Lovers));
+        assert_eq!(result.winners, [ids[1], ids[2], ids[3]]);
+    }
 }
+

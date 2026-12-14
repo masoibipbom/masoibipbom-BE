@@ -109,6 +109,7 @@ pub struct NightPrompt {
 pub struct NightOutcome {
     pub night: u16,
     pub deaths: Vec<Death>,
+    pub turned: Option<PlayerId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -213,7 +214,10 @@ impl Game {
         let night = self.night()?;
         let seat = self.seat(player).filter(|seat| seat.alive)?;
         let step = night.step;
-        let is_actor = seat.role == step.actor_role();
+        let is_actor = match step {
+            NightStep::Wolves => seat.is_wolf(),
+            _ => seat.role == step.actor_role(),
+        };
 
         let submitted = if is_actor && step == NightStep::Wolves {
             night.wolf_choices.contains_key(&player)
@@ -309,9 +313,9 @@ impl Game {
         }
 
         let seer_result = match action {
-            NightAction::SeerCheck { target } => self.role_of(target).map(|role| SeerResult {
+            NightAction::SeerCheck { target } => self.seat(target).map(|seat| SeerResult {
                 target,
-                alignment: role.alignment(),
+                alignment: seat.alignment(),
             }),
             _ => None,
         };
@@ -351,7 +355,7 @@ impl Game {
         };
         let wolves_agreed = night.step == NightStep::Wolves && self.agreed_wolf_target().is_some();
         self.seats.iter().filter(|seat| seat.alive).all(|seat| {
-            if night.step == NightStep::Wolves && seat.role == Role::Werewolf {
+            if night.step == NightStep::Wolves && seat.is_wolf() {
                 wolves_agreed
             } else {
                 night.submitted.contains(&seat.id)
@@ -422,14 +426,22 @@ impl Game {
         };
 
         let mut primary: Vec<Death> = Vec::new();
+        let mut turned = None;
         if let Some(bitten) = night.bitten
             && night.guard_target != Some(bitten)
             && !night.witch_save
         {
-            primary.push(Death {
-                player: bitten,
-                cause: DeathCause::Bitten,
-            });
+            if self.turns_when_bitten(bitten) && night.witch_poison != Some(bitten) {
+                turned = Some(bitten);
+            } else {
+                primary.push(Death {
+                    player: bitten,
+                    cause: DeathCause::Bitten,
+                });
+            }
+        }
+        if let Some(player) = turned {
+            self.turn_into_wolf(player);
         }
         if let Some(poisoned) = night.witch_poison
             && primary.iter().all(|death| death.player != poisoned)
@@ -455,6 +467,7 @@ impl Game {
             witch_saved: night.witch_save,
             witch_poison: night.witch_poison,
             seer_check: night.seer_check,
+            turned,
             deaths: deaths.clone(),
         });
         self.phase = Phase::Dawn {
@@ -465,6 +478,7 @@ impl Game {
         Ok(NightOutcome {
             night: night.number,
             deaths,
+            turned,
         })
     }
 
@@ -484,6 +498,11 @@ impl Game {
             .any(|seat| seat.alive && seat.role == role)
     }
 
+    fn turns_when_bitten(&self, player: PlayerId) -> bool {
+        self.seat(player)
+            .is_some_and(|seat| seat.role == Role::HalfWolf && !seat.turned)
+    }
+
     fn witch_sees_bite(&self) -> bool {
         !self.witch.save_used || self.settings.witch_sees_bite_after_save()
     }
@@ -493,7 +512,7 @@ impl Game {
         let mut choices = self
             .seats
             .iter()
-            .filter(|seat| seat.alive && seat.role == Role::Werewolf)
+            .filter(|seat| seat.alive && seat.is_wolf())
             .map(|seat| night.wolf_choices.get(&seat.id).copied());
         let first = choices.next()??;
         choices.all(|choice| choice == Some(first)).then_some(first)
@@ -1095,5 +1114,186 @@ mod tests {
             ),
             Err(GameError::TargetNotAlive)
         );
+    }
+
+    const HALF_GAME: [Role; 7] = [
+        Role::Werewolf,
+        Role::HalfWolf,
+        Role::Seer,
+        Role::Guard,
+        Role::Witch,
+        Role::Villager,
+        Role::Villager,
+    ];
+    const LONE_WOLF: usize = 0;
+    const HALF: usize = 1;
+    const HALF_SEER: usize = 2;
+    const HALF_GUARD: usize = 3;
+    const HALF_WITCH: usize = 4;
+    const HALF_VILLAGER: usize = 5;
+
+    fn half_game() -> (Game, Vec<PlayerId>) {
+        Game::for_test(&HALF_GAME, RoomSettings::default())
+    }
+
+    fn lone_bite(game: &mut Game, ids: &[PlayerId], target: PlayerId, rng: &mut StdRng) {
+        advance_to(game, NightStep::Wolves, rng);
+        game.submit_night_action(ids[LONE_WOLF], NightAction::WolfChoose { target })
+            .expect("Sói chọn hợp lệ");
+    }
+
+    fn next_night(game: &mut Game) {
+        game.begin_night().expect("sang đêm mới được");
+    }
+
+    #[test]
+    fn bitten_half_wolf_turns_instead_of_dying_and_joins_the_pack() {
+        let (mut game, ids) = half_game();
+        let mut rng = rng();
+        lone_bite(&mut game, &ids, ids[HALF], &mut rng);
+        let outcome = finish_night(&mut game, &mut rng);
+        assert!(deaths(&outcome).is_empty(), "không ai chết");
+        assert_eq!(outcome.turned, Some(ids[HALF]));
+        assert!(game.is_alive(ids[HALF]));
+        assert!(game.is_wolf(ids[HALF]));
+
+        next_night(&mut game);
+        advance_to(&mut game, NightStep::Wolves, &mut rng);
+        let prompt = game.night_prompt(ids[HALF]).expect("còn sống");
+        assert_eq!(prompt.action, PromptAction::WolfChoose);
+        game.submit_night_action(
+            ids[LONE_WOLF],
+            NightAction::WolfChoose {
+                target: ids[HALF_VILLAGER],
+            },
+        )
+        .expect("Sói chọn hợp lệ");
+        decoy_everyone_else(&mut game);
+        assert!(
+            !game.night_step_complete(),
+            "Bán sói đã hóa phải thống nhất cùng bầy"
+        );
+        game.submit_night_action(
+            ids[HALF],
+            NightAction::WolfChoose {
+                target: ids[HALF_VILLAGER],
+            },
+        )
+        .expect("Bán sói chọn hợp lệ");
+        assert!(game.night_step_complete());
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_eq!(deaths(&outcome), [ids[HALF_VILLAGER]]);
+        assert_eq!(outcome.turned, None);
+    }
+
+    #[test]
+    fn unturned_half_wolf_only_gets_a_decoy_at_the_wolves_step() {
+        let (mut game, ids) = half_game();
+        let mut rng = rng();
+        advance_to(&mut game, NightStep::Wolves, &mut rng);
+        let prompt = game.night_prompt(ids[HALF]).expect("còn sống");
+        assert_eq!(prompt.action, PromptAction::Decoy);
+        assert!(prompt.wolf_choices.is_empty());
+    }
+
+    #[test]
+    fn guarded_or_saved_half_wolf_does_not_turn() {
+        let (mut game, ids) = half_game();
+        let mut rng = rng();
+        advance_to(&mut game, NightStep::Guard, &mut rng);
+        game.submit_night_action(
+            ids[HALF_GUARD],
+            NightAction::GuardProtect { target: ids[HALF] },
+        )
+        .expect("Bảo vệ hợp lệ");
+        lone_bite(&mut game, &ids, ids[HALF], &mut rng);
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_eq!(outcome.turned, None);
+        assert!(!game.is_wolf(ids[HALF]));
+
+        let (mut game, ids) = half_game();
+        lone_bite(&mut game, &ids, ids[HALF], &mut rng);
+        advance_to(&mut game, NightStep::Witch, &mut rng);
+        let prompt = game.night_prompt(ids[HALF_WITCH]).expect("còn sống");
+        assert_eq!(prompt.bitten, Some(ids[HALF]), "Phù thủy vẫn thấy ai bị cắn");
+        game.submit_night_action(
+            ids[HALF_WITCH],
+            NightAction::WitchAct {
+                save: true,
+                poison: None,
+            },
+        )
+        .expect("cứu hợp lệ");
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_eq!(outcome.turned, None);
+        assert!(deaths(&outcome).is_empty());
+        assert!(!game.is_wolf(ids[HALF]));
+    }
+
+    #[test]
+    fn bitten_and_poisoned_half_wolf_dies_without_turning() {
+        let (mut game, ids) = half_game();
+        let mut rng = rng();
+        lone_bite(&mut game, &ids, ids[HALF], &mut rng);
+        advance_to(&mut game, NightStep::Witch, &mut rng);
+        game.submit_night_action(
+            ids[HALF_WITCH],
+            NightAction::WitchAct {
+                save: false,
+                poison: Some(ids[HALF]),
+            },
+        )
+        .expect("độc hợp lệ");
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_eq!(outcome.turned, None);
+        assert_eq!(deaths(&outcome), [ids[HALF]]);
+        assert_eq!(
+            outcome.deaths[0].cause,
+            DeathCause::Poisoned,
+            "chết vì độc"
+        );
+        assert!(!game.is_wolf(ids[HALF]));
+    }
+
+    #[test]
+    fn seer_sees_half_wolf_as_good_before_and_evil_after_turning() {
+        let (mut game, ids) = half_game();
+        let mut rng = rng();
+        advance_to(&mut game, NightStep::Seer, &mut rng);
+        game.submit_night_action(ids[HALF_SEER], NightAction::SeerCheck { target: ids[HALF] })
+            .expect("soi hợp lệ");
+        assert_eq!(
+            game.seer_results().last().map(|result| result.alignment),
+            Some(Alignment::Good)
+        );
+
+        let (mut game, ids) = half_game();
+        lone_bite(&mut game, &ids, ids[HALF], &mut rng);
+        finish_night(&mut game, &mut rng);
+        next_night(&mut game);
+        advance_to(&mut game, NightStep::Seer, &mut rng);
+        game.submit_night_action(ids[HALF_SEER], NightAction::SeerCheck { target: ids[HALF] })
+            .expect("soi hợp lệ");
+        assert_eq!(
+            game.seer_results().last().map(|result| result.alignment),
+            Some(Alignment::Evil)
+        );
+    }
+
+    #[test]
+    fn turned_half_wolf_bitten_again_dies_like_a_wolf() {
+        let (mut game, ids) = half_game();
+        let mut rng = rng();
+        lone_bite(&mut game, &ids, ids[HALF], &mut rng);
+        finish_night(&mut game, &mut rng);
+        next_night(&mut game);
+        advance_to(&mut game, NightStep::Wolves, &mut rng);
+        for wolf in [LONE_WOLF, HALF] {
+            game.submit_night_action(ids[wolf], NightAction::WolfChoose { target: ids[HALF] })
+                .expect("Sói chọn hợp lệ");
+        }
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_eq!(deaths(&outcome), [ids[HALF]]);
+        assert_eq!(outcome.turned, None);
     }
 }

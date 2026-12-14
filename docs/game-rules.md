@@ -31,7 +31,9 @@ Người tạo phòng là **chủ phòng** và chọn một trong các chế đ�
 
 ## Vai và chia vai
 
-Bộ vai: Sói, Dân, Tiên tri, Bảo vệ, Phù thủy, Thợ săn, Cupid.
+Bộ vai: Sói, Dân, Tiên tri, Bảo vệ, Phù thủy, Thợ săn, Cupid, Bán sói (Bán sói thêm ngày 2026-12-14, luật ở bảng dưới).
+
+- Bán sói **không có trong bộ gợi ý**: chủ phòng tự bật như một vai đặc biệt. Bán sói tính là vai đặc biệt khi kiểm tra "còn ít nhất 1 Dân", **không** tính vào số Sói.
 
 - Số Sói: 5–6 người có 1 Sói, 7–10 người có 2 Sói, 11–15 người có 3 Sói.
 - Hệ thống gợi ý bộ vai theo số người (bảng dưới). Chủ phòng bật/tắt từng vai đặc biệt. Chỗ còn thiếu tự điền Dân.
@@ -63,6 +65,7 @@ Bộ vai gợi ý:
 | Thợ săn | Chết vì **bất kỳ lý do gì** thì **bắt buộc** bắn 1 người, có 20 giây. Hết giờ mà chưa chọn thì hệ thống chọn ngẫu nhiên |
 | Cupid | Đêm 1 ghép 2 người yêu, được ghép chính mình. Hết giờ mà chưa ghép thì máy ghép ngẫu nhiên 2 người khác nhau trong số người còn sống, có thể gồm Cupid. Hai người yêu biết nhau là ai nhưng không biết vai của nhau. Một người chết thì người kia chết theo |
 | Dân | Không có hành động |
+| Bán sói | Bắt đầu thuộc **phe Dân**, ban đêm chỉ nhận thao tác giả. Bị Sói cắn mà **không** được Bảo vệ đỡ hay Phù thủy cứu thì **không chết** mà **hóa Sói**: từ đêm sau thức dậy cùng bầy Sói, phải thống nhất mục tiêu cùng bầy, thuộc phe Sói và được tính là Sói khi kiểm tra thắng. Đêm hóa Sói, cả làng chỉ thấy không ai chết. Sáng hôm sau Bán sói được báo mình đã hóa Sói kèm danh sách đồng đội, các Sói thấy người này trong bầy. Tiên tri soi trước khi hóa ra **Tốt**, sau khi hóa ra **Xấu**. Phù thủy vẫn được biết ai bị cắn như thường. Đã hóa Sói mà bị bầy cắn tiếp thì chết như Sói thường. Cùng đêm bị cắn và bị đầu độc thì chết vì độc, không hóa Sói (Claude chọn, anh trai chưa duyệt) |
 
 ## Luồng một ván
 
@@ -94,6 +97,7 @@ Thời gian mặc định (chủ phòng chỉnh được): mỗi bước đêm 2
 
 - Có tùy chọn phòng **lộ vai người chết**, mặc định **không lộ**. Khi bật, chỉ lộ **vai** của người chết, ngay lúc công bố. Không lộ người đó có phải người yêu hay không.
 - Người chết **không** được xem vai của người khác. Hết ván thì mọi người thấy hết vai.
+- Bán sói đã hóa Sói được hiển thị là **"Bán sói (đã hóa Sói)"** khi lộ vai người chết và lúc hết ván; chưa hóa thì hiển thị "Bán sói" (anh trai chốt ngày 2026-12-14).
 
 ## Điều kiện thắng
 
@@ -103,6 +107,7 @@ Thời gian mặc định (chủ phòng chỉnh được): mỗi bước đêm 2
 | Sói | Số Sói còn sống ≥ số người **không phải Sói** còn sống |
 | Cặp đôi khác phe (1 Sói + 1 người không phải Sói) | Chỉ còn 2 người họ sống. **Cupid thắng cùng**, kể cả khi Cupid đã chết |
 
+- Phe của mỗi người tính theo **vai hiện tại**: Bán sói đã hóa Sói được tính là Sói, kể cả khi xét cặp đôi cùng phe hay khác phe (anh trai chốt ngày 2026-12-14). Ví dụ Bán sói ghép với một Dân, sau đó hóa Sói, thì từ lúc đó thành cặp đôi khác phe.
 - **Cặp đôi cùng phe** (2 người không phải Sói, hoặc 2 Sói): vẫn thuộc phe gốc và thắng cùng phe gốc, chỉ thêm luật một người chết thì người kia chết theo. Cupid vẫn thuộc phe Dân.
 - **Cặp đôi khác phe** là phe thứ ba, gồm 2 người yêu và Cupid.
   - Khi đếm để kiểm tra Dân thắng hay Sói thắng, vẫn tính theo **vai gốc**: người yêu là Sói vẫn thức dậy cùng Sói và vẫn được tính là Sói.

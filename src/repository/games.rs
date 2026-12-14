@@ -24,11 +24,11 @@ const INSERT_GAME: &str = concat!(
 );
 
 const INSERT_PLAYERS: &str = concat!(
-    "INSERT INTO game_players (game_id, seat, player_id, nickname, role, alive_at_end, is_lover, won) ",
-    "SELECT $1, seat, player_id, nickname, role, alive_at_end, is_lover, won ",
+    "INSERT INTO game_players (game_id, seat, player_id, nickname, role, turned, alive_at_end, is_lover, won) ",
+    "SELECT $1, seat, player_id, nickname, role, turned, alive_at_end, is_lover, won ",
     "FROM UNNEST($2::smallint[], $3::uuid[], $4::text[], $5::text[], ",
-    "$6::boolean[], $7::boolean[], $8::boolean[]) ",
-    "AS player (seat, player_id, nickname, role, alive_at_end, is_lover, won)",
+    "$6::boolean[], $7::boolean[], $8::boolean[], $9::boolean[]) ",
+    "AS player (seat, player_id, nickname, role, turned, alive_at_end, is_lover, won)",
 );
 
 const INSERT_EVENTS: &str = concat!(
@@ -92,6 +92,12 @@ pub async fn insert_players(
         .bind(
             players
                 .iter()
+                .map(|player| player.turned)
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            players
+                .iter()
                 .map(|player| player.alive_at_end)
                 .collect::<Vec<_>>(),
         )
@@ -146,6 +152,7 @@ fn settings_json(record: &GameRecord) -> Value {
             "witch": roles.witch,
             "hunter": roles.hunter,
             "cupid": roles.cupid,
+            "half_wolf": roles.half_wolf,
         },
         "roles_customized": settings.roles_customized(),
         "night_step_secs": settings.night_step_secs(),
@@ -170,6 +177,7 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
             witch_saved,
             witch_poison,
             seer_check,
+            turned,
             deaths,
         } => (
             "night_resolved",
@@ -181,6 +189,7 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
                 "witch_saved": witch_saved,
                 "witch_poison": uuid(*witch_poison),
                 "seer_check": seer_check.map(seer_check_json),
+                "turned": uuid(*turned),
                 "deaths": deaths_json(deaths),
             }),
         ),
@@ -274,6 +283,7 @@ fn role_name(role: Role) -> &'static str {
         Role::Witch => "witch",
         Role::Hunter => "hunter",
         Role::Cupid => "cupid",
+        Role::HalfWolf => "half_wolf",
     }
 }
 
@@ -318,6 +328,7 @@ mod tests {
                 target: wolf,
                 alignment: Alignment::Evil,
             }),
+            turned: None,
             deaths: vec![Death {
                 player: victim,
                 cause: DeathCause::Bitten,

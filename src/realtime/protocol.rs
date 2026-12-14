@@ -278,6 +278,7 @@ struct RoleTogglesData {
     witch: Option<bool>,
     hunter: Option<bool>,
     cupid: Option<bool>,
+    half_wolf: Option<bool>,
 }
 
 pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
@@ -451,6 +452,7 @@ impl From<SettingsData> for SettingsPatch {
                     witch: toggles.witch,
                     hunter: toggles.hunter,
                     cupid: toggles.cupid,
+                    half_wolf: toggles.half_wolf,
                 }),
             }),
             night_step_secs: data.night_step_secs.map(saturate_u16),
@@ -539,6 +541,7 @@ mod tests {
                         witch: Some(false),
                         hunter: None,
                         cupid: None,
+                        half_wolf: None,
                     })),
                     night_step_secs: Some(20),
                     discussion_secs: None,
@@ -555,6 +558,7 @@ mod tests {
                         witch: Some(false),
                         hunter: None,
                         cupid: None,
+                        half_wolf: None,
                     })),
                     night_step_secs: Some(20),
                     discussion_secs: None,
@@ -823,7 +827,7 @@ mod tests {
         let patch = settings_patch(json!({
             "vote_secs": 45,
             "moderator_mode": "host_spectates",
-            "roles": {"cupid": true}
+            "roles": {"cupid": true, "half_wolf": true}
         }));
         assert_eq!(patch.vote_secs, Some(45));
         assert_eq!(patch.moderator_mode, Some(ModeratorMode::HostSpectates));
@@ -831,6 +835,7 @@ mod tests {
             patch.roles,
             Some(RolesPatch::Custom(RoleTogglesPatch {
                 cupid: Some(true),
+                half_wolf: Some(true),
                 ..RoleTogglesPatch::default()
             }))
         );

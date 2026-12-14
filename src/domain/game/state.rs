@@ -16,6 +16,30 @@ pub struct Seat {
     pub id: PlayerId,
     pub role: Role,
     pub alive: bool,
+    pub turned: bool,
+}
+
+impl Seat {
+    pub fn new(id: PlayerId, role: Role) -> Self {
+        Self {
+            id,
+            role,
+            alive: true,
+            turned: false,
+        }
+    }
+
+    pub fn is_wolf(&self) -> bool {
+        self.role.is_werewolf() || (self.role == Role::HalfWolf && self.turned)
+    }
+
+    pub fn alignment(&self) -> Alignment {
+        if self.is_wolf() {
+            Alignment::Evil
+        } else {
+            self.role.alignment()
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,11 +163,7 @@ impl Game {
         let seats = players
             .iter()
             .zip(deck)
-            .map(|(&id, role)| Seat {
-                id,
-                role,
-                alive: true,
-            })
+            .map(|(&id, role)| Seat::new(id, role))
             .collect();
         Ok(Self::with_seats(settings, seats))
     }
@@ -244,6 +264,16 @@ impl Game {
         }
     }
 
+    pub fn is_wolf(&self, id: PlayerId) -> bool {
+        self.seat(id).is_some_and(Seat::is_wolf)
+    }
+
+    pub(super) fn turn_into_wolf(&mut self, id: PlayerId) {
+        if let Some(seat) = self.seats.iter_mut().find(|seat| seat.id == id) {
+            seat.turned = true;
+        }
+    }
+
     pub(super) fn mark_dead(&mut self, id: PlayerId) {
         if let Some(seat) = self.seats.iter_mut().find(|seat| seat.id == id) {
             seat.alive = false;
@@ -256,11 +286,7 @@ impl Game {
         let seats = ids
             .iter()
             .zip(roles)
-            .map(|(&id, &role)| Seat {
-                id,
-                role,
-                alive: true,
-            })
+            .map(|(&id, &role)| Seat::new(id, role))
             .collect();
         let mut game = Self::with_seats(settings, seats);
         game.begin_night().expect("đêm đầu tiên luôn bắt đầu được");

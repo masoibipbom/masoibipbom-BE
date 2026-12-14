@@ -71,6 +71,7 @@ struct RolesView {
     witch: bool,
     hunter: bool,
     cupid: bool,
+    half_wolf: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -92,6 +93,7 @@ struct PlayerView {
     is_host: bool,
     is_spectator: bool,
     role: Option<RoleView>,
+    turned: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -99,6 +101,7 @@ struct PlayerView {
 struct YouView {
     player_id: Uuid,
     role: Option<RoleView>,
+    turned: bool,
     alive: bool,
     lover_id: Option<Uuid>,
     knowledge: Option<KnowledgeView>,
@@ -213,6 +216,7 @@ enum RoleView {
     Witch,
     Hunter,
     Cupid,
+    HalfWolf,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -330,6 +334,12 @@ pub fn room_state(
             .enumerate()
             .map(|(seat_number, member)| {
                 let seat = game.and_then(|game| game.seat(member.id));
+                let visible_seat = match (game, seat) {
+                    (Some(game), Some(seat)) if role_visible(game, viewer, spectating, seat) => {
+                        Some(seat)
+                    }
+                    _ => None,
+                };
                 PlayerView {
                     id: member.id.as_uuid(),
                     nickname: member.nickname.as_str().to_owned(),
@@ -338,20 +348,15 @@ pub fn room_state(
                     alive: seat.is_none_or(|seat| seat.alive),
                     is_host: member.id == lobby.host(),
                     is_spectator: lobby.is_spectator(member.id),
-                    role: match (game, seat) {
-                        (Some(game), Some(seat))
-                            if role_visible(game, viewer, spectating, seat) =>
-                        {
-                            Some(seat.role.into())
-                        }
-                        _ => None,
-                    },
+                    role: visible_seat.map(|seat| seat.role.into()),
+                    turned: visible_seat.is_some_and(|seat| seat.turned),
                 }
             })
             .collect(),
         you: YouView {
             player_id: viewer.as_uuid(),
             role: viewer_seat.map(|seat| seat.role.into()),
+            turned: viewer_seat.is_some_and(|seat| seat.turned),
             alive: viewer_seat.is_none_or(|seat| seat.alive),
             lover_id: game
                 .and_then(|game| game.lover_of(viewer))
@@ -385,10 +390,10 @@ fn knowledge(game: &Game, seat: &Seat) -> KnowledgeView {
         } else {
             Vec::new()
         },
-        wolf_team: if seat.role.is_werewolf() {
+        wolf_team: if seat.is_wolf() {
             game.seats()
                 .iter()
-                .filter(|other| other.role.is_werewolf() && other.id != seat.id)
+                .filter(|other| other.is_wolf() && other.id != seat.id)
                 .map(|other| other.id.as_uuid())
                 .collect()
         } else {
@@ -561,6 +566,7 @@ fn settings_view(settings: &RoomSettings, roles: RoleToggles) -> SettingsView {
             witch: roles.witch,
             hunter: roles.hunter,
             cupid: roles.cupid,
+            half_wolf: roles.half_wolf,
         },
         roles_customized: settings.roles_customized(),
         night_step_secs: settings.night_step_secs(),
@@ -595,6 +601,7 @@ impl From<Role> for RoleView {
             Role::Witch => Self::Witch,
             Role::Hunter => Self::Hunter,
             Role::Cupid => Self::Cupid,
+            Role::HalfWolf => Self::HalfWolf,
         }
     }
 }
@@ -758,7 +765,7 @@ mod tests {
         assert_eq!(state["room"]["settings"]["moderator_mode"], "auto");
         assert_eq!(
             state["room"]["settings"]["roles"],
-            json!({"seer": true, "guard": true, "witch": false, "hunter": false, "cupid": false})
+            json!({"seer": true, "guard": true, "witch": false, "hunter": false, "cupid": false, "half_wolf": false})
         );
         assert_eq!(
             state["room"]["role_setup"],
@@ -769,7 +776,7 @@ mod tests {
         assert_eq!(state["players"][1]["role"], Value::Null);
         assert_eq!(
             state["you"],
-            json!({"player_id": guest_id, "role": null, "alive": true, "lover_id": null, "knowledge": null})
+            json!({"player_id": guest_id, "role": null, "turned": false, "alive": true, "lover_id": null, "knowledge": null})
         );
         assert_eq!(
             state["phase"],

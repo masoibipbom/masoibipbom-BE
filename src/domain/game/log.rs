@@ -19,6 +19,7 @@ pub enum LogEntry {
         witch_saved: bool,
         witch_poison: Option<PlayerId>,
         seer_check: Option<SeerResult>,
+        turned: Option<PlayerId>,
         deaths: Vec<Death>,
     },
     VoteResolved {
