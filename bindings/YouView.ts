@@ -2,4 +2,4 @@
 import type { KnowledgeView } from "./KnowledgeView";
 import type { RoleView } from "./RoleView";
 
-export type YouView = { player_id: string, role: RoleView | null, alive: boolean, lover_id: string | null, knowledge: KnowledgeView | null, };
+export type YouView = { player_id: string, role: RoleView | null, turned: boolean, alive: boolean, lover_id: string | null, knowledge: KnowledgeView | null, };

@@ -18,7 +18,7 @@ Mã nguồn:
 - Bản ghi ván: [domain/history.rs](../../src/domain/history.rs) (`GameRecord`, `GameId`, `EndReason`).
 - Gom nhật ký và dựng bản ghi: [realtime/game.rs](../../src/realtime/game.rs) (`GameSession::record`), [realtime/room.rs](../../src/realtime/room.rs) (`archive_game`), [realtime/mod.rs](../../src/realtime/mod.rs) (`GameArchive`).
 - Ghi DB: [service/history.rs](../../src/service/history.rs) (task nền, transaction, thử lại), [repository/games.rs](../../src/repository/games.rs) (SQL).
-- Schema: [migrations/20261214200000_create_game_history.sql](../../migrations/20261214200000_create_game_history.sql).
+- Schema: [migrations/20261214200000_create_game_history.sql](../../migrations/20261214200000_create_game_history.sql), thêm vai Bán sói ở [migrations/20261214230000_add_half_wolf.sql](../../migrations/20261214230000_add_half_wolf.sql).
 
 ## Luồng xử lý
 
@@ -68,7 +68,8 @@ Khóa `(game_id, seat)`. `seat` là thứ tự trong ván, bắt đầu từ 0, 
 | --- | --- |
 | `player_id` | Id phiên trong phòng. Không phải tài khoản: cùng một người ở hai phòng có hai id khác nhau |
 | `nickname` | Nickname lúc chơi |
-| `role` | `werewolf`, `villager`, `seer`, `guard`, `witch`, `hunter`, `cupid` |
+| `role` | `werewolf`, `villager`, `seer`, `guard`, `witch`, `hunter`, `cupid`, `half_wolf` |
+| `turned` | Bán sói đã hóa Sói lúc hết ván. Chỉ có thể `true` khi `role = half_wolf` |
 | `alive_at_end`, `is_lover`, `won` | Còn sống lúc hết ván, là người yêu, nằm trong danh sách thắng |
 
 ### `game_events`
@@ -78,7 +79,7 @@ Khóa `(game_id, seq)`, `seq` tăng dần từ 0 theo thứ tự xảy ra. Mọi
 | `kind` | Khi nào | `data` |
 | --- | --- | --- |
 | `lovers_paired` | Hết bước Cupid, đã có cặp đôi | `{"lovers": [a, b], "random": bool}`. `random` là máy ghép do Cupid không chọn |
-| `night_resolved` | Trời sáng | `{"night", "guard_target", "wolf_choices": {wolf: target}, "bitten", "witch_saved", "witch_poison", "seer_check": {"target", "alignment"} \| null, "deaths"}`. `wolf_choices` là lựa chọn cuối của từng Sói; `bitten` chỉ có khi Sói thống nhất |
+| `night_resolved` | Trời sáng | `{"night", "guard_target", "wolf_choices": {wolf: target}, "bitten", "witch_saved", "witch_poison", "seer_check": {"target", "alignment"} \| null, "turned", "deaths"}`. `wolf_choices` là lựa chọn cuối của từng Sói, gồm cả Bán sói đã hóa; `bitten` chỉ có khi Sói thống nhất; `turned` là Bán sói vừa hóa Sói đêm đó, `null` nếu không có |
 | `vote_resolved` | Hết pha bỏ phiếu | `{"day", "votes": {voter: target \| null}, "lynched", "deaths"}`. `day` bằng số đêm đã qua; người không bỏ phiếu không có trong `votes` |
 | `hunter_shot` | Thợ săn bắn | `{"hunter", "target", "random", "deaths"}`. `random` là máy bắn thay khi hết giờ hoặc khi quản trò `mod_skip` |
 

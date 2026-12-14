@@ -121,17 +121,19 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
       "id": "…", "nickname": "An", "seat": 0,
       "connected": true, "alive": true,
       "is_host": true, "is_spectator": false,
-      "role": null                    // chỉ có giá trị khi người xem được phép biết
+      "role": null,                   // chỉ có giá trị khi người xem được phép biết
+      "turned": false                 // Bán sói đã hóa Sói; chỉ true khi role đang hiện là half_wolf
     }
   ],
   "you": {
     "player_id": "…",
     "role": "seer",                   // null khi đang ở lobby
+    "turned": false,                 // true khi chính mình là Bán sói đã hóa Sói
     "alive": true,
     "lover_id": null,                 // chỉ 2 người yêu thấy nhau
     "knowledge": {
       "seer_results": [ { "target": "…", "alignment": "evil" } ],   // good | evil
-      "wolf_team": [],                // Sói thấy đồng đội
+      "wolf_team": [],                // Sói (kể cả Bán sói đã hóa) thấy đồng đội
       "witch": { "save_used": false, "poison_used": false },
       "guard_last_target": null
     }
@@ -163,6 +165,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
   - Người xem là quản trò đứng ngoài.
   - Ván đã kết thúc.
 - `lover_id` không bao giờ bị lộ khi người đó chết, kể cả khi bật lộ vai.
+- `role` có thể là `werewolf`, `villager`, `seer`, `guard`, `witch`, `hunter`, `cupid`, `half_wolf`. `players[].turned` đi cùng `players[].role`: chỉ có thể `true` khi `role` đang hiện là `half_wolf`, còn lại luôn `false`, nên không lộ việc hóa Sói khi vai còn bị ẩn. Luật Bán sói: [game-rules.md](../game-rules.md).
 - **Thao tác giả:** ở mỗi bước đêm, mọi người còn sống đều nhận `prompt` có cùng cấu trúc. Người không có vai thực hiện bước đó nhận `"action": "decoy"`, với nội dung "chọn người bạn nghi ngờ". Kết quả thao tác giả bị bỏ qua.
 - **Không lộ thông tin qua thời gian:** một vai có trong ván thì bước đêm của vai đó **luôn chạy**, kể cả khi người giữ vai đã chết. Bước đêm chỉ kết thúc sớm khi **mọi người còn sống** đã gửi xong. Bước của vai bị tắt trong cài đặt thì bỏ qua hẳn, vì cài đặt là công khai.
   - Ở bước `wolves`, Sói được coi là đã gửi xong khi **tất cả Sói còn sống** chọn trùng một người. Nếu một Sói đổi lựa chọn làm mất sự thống nhất thì cả nhóm Sói trở lại trạng thái chưa gửi xong.
@@ -245,7 +248,7 @@ Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Đ�
 | --- | --- | --- | --- |
 | `max_players` | số | 15 | 5..=15. Chỉ đếm người chơi, không tính quản trò đứng ngoài. Không được nhỏ hơn số người chơi đang trong phòng; vi phạm thì trả `invalid_settings`, chủ phòng phải kick bớt người trước |
 | `moderator_mode` | `host_plays` \| `host_spectates` \| `auto` | `auto` | — |
-| `roles` | `{seer, guard, witch, hunter, cupid}` kiểu bool | theo gợi ý | Số Sói tự tính theo số người ([game-rules.md](../game-rules.md)). Khi gửi lên được bỏ bớt trường; trường không gửi giữ theo bộ đang hiển thị. Gửi chuỗi `"suggested"` để quay lại bộ gợi ý. Bộ vai chỉ bị kiểm tra lúc `start_game` |
+| `roles` | `{seer, guard, witch, hunter, cupid, half_wolf}` kiểu bool | theo gợi ý | Số Sói tự tính theo số người ([game-rules.md](../game-rules.md)). Khi gửi lên được bỏ bớt trường; trường không gửi giữ theo bộ đang hiển thị. Gửi chuỗi `"suggested"` để quay lại bộ gợi ý. Bộ vai chỉ bị kiểm tra lúc `start_game` |
 | `roles_customized` | bool, chỉ đọc | false | `true` khi chủ phòng đã chỉnh tay bộ vai. Gửi trường này lên thì bị `bad_message` |
 | `night_step_secs` | số | 25 | 10..=120 |
 | `discussion_secs` | số | 180 | 30..=900 |
@@ -399,7 +402,8 @@ Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh 
 - `phase.night` và `phase.step` chỉ có giá trị khi `kind = night`. `phase.votes` chỉ có khi `kind = vote`. `phase.result` chỉ có khi `kind = game_over`.
 - `you.knowledge` là object với mọi người chơi, `null` với quản trò đứng ngoài và ở lobby:
   - `seer_results`: chỉ Tiên tri thấy; người khác nhận `[]`.
-  - `wolf_team`: các Sói **khác**, không gồm chính mình (Claude chọn); người không phải Sói nhận `[]`.
+  - `wolf_team`: các Sói **khác**, không gồm chính mình (Claude chọn); người không phải Sói nhận `[]`. Bán sói đã hóa Sói được tính là Sói: từ sáng sau đêm hóa, họ thấy cả bầy và bầy thấy họ. Bán sói chưa hóa nhận `[]`.
+  - `you.turned`: `true` từ sáng sau đêm Bán sói bị cắn và hóa Sói; FE dùng để báo cho người chơi. Đêm hóa Sói không có người chết nên phát `dawn_no_death` như thường.
   - `witch`: chỉ Phù thủy; người khác nhận `null`.
   - `guard_last_target`: chỉ Bảo vệ; người khác nhận `null`.
 - `prompt` theo pha:

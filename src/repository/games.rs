@@ -345,6 +345,7 @@ mod tests {
                 "witch_saved": false,
                 "witch_poison": null,
                 "seer_check": { "target": wolf.as_uuid(), "alignment": "evil" },
+                "turned": null,
                 "deaths": [ { "player": victim.as_uuid(), "cause": "bitten" } ],
             })
         );

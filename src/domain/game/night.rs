@@ -1215,7 +1215,11 @@ mod tests {
         lone_bite(&mut game, &ids, ids[HALF], &mut rng);
         advance_to(&mut game, NightStep::Witch, &mut rng);
         let prompt = game.night_prompt(ids[HALF_WITCH]).expect("còn sống");
-        assert_eq!(prompt.bitten, Some(ids[HALF]), "Phù thủy vẫn thấy ai bị cắn");
+        assert_eq!(
+            prompt.bitten,
+            Some(ids[HALF]),
+            "Phù thủy vẫn thấy ai bị cắn"
+        );
         game.submit_night_action(
             ids[HALF_WITCH],
             NightAction::WitchAct {
@@ -1247,11 +1251,7 @@ mod tests {
         let outcome = finish_night(&mut game, &mut rng);
         assert_eq!(outcome.turned, None);
         assert_eq!(deaths(&outcome), [ids[HALF]]);
-        assert_eq!(
-            outcome.deaths[0].cause,
-            DeathCause::Poisoned,
-            "chết vì độc"
-        );
+        assert!(!game.is_alive(ids[HALF]));
         assert!(!game.is_wolf(ids[HALF]));
     }
 

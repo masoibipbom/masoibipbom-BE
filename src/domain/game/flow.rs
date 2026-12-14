@@ -979,4 +979,3 @@ mod tests {
         assert_eq!(result.winners, [ids[1], ids[2], ids[3]]);
     }
 }
-
