@@ -15,7 +15,7 @@ use crate::domain::{
 };
 
 use super::{
-    RealtimeTimeouts, RoomRegistry,
+    GameArchive, RealtimeTimeouts, RoomRegistry,
     game::{Cutscene, GameSession, PauseChange, ResumeVote},
     protocol::{CloseReason, ErrorCode, PROTOCOL_VERSION, RoomAction, ServerMessage},
     view::{self, ViewContext},
@@ -72,6 +72,7 @@ pub(super) fn spawn(
     lobby: Lobby,
     registry: RoomRegistry,
     timeouts: RealtimeTimeouts,
+    archive: Option<GameArchive>,
 ) -> RoomHandle {
     let (sender, receiver) = mpsc::channel(COMMAND_BUFFER);
     let room = Room {
@@ -82,6 +83,7 @@ pub(super) fn spawn(
         version: 0,
         idle_timeout: timeouts.room_idle,
         game_second: timeouts.game_second,
+        archive,
         idle_deadline: Some(Instant::now() + timeouts.room_idle),
     };
     tokio::spawn(room.run(receiver, registry));
@@ -101,6 +103,7 @@ struct Room {
     version: u64,
     idle_timeout: Duration,
     game_second: Duration,
+    archive: Option<GameArchive>,
     idle_deadline: Option<Instant>,
 }
 
@@ -441,6 +444,26 @@ impl Room {
         {
             tracing::info!(room = %self.lobby.code(), "ván kết thúc");
             self.lobby.finish_game();
+            self.archive_game();
+        }
+    }
+
+    fn archive_game(&self) {
+        let (Some(archive), Some(session)) = (&self.archive, &self.game) else {
+            return;
+        };
+        let nickname_of = |id| {
+            self.lobby
+                .members()
+                .iter()
+                .find(|member| member.id == id)
+                .map(|member| member.nickname.clone())
+        };
+        match session.record(self.lobby.code().clone(), nickname_of) {
+            Some(record) => archive.submit(record),
+            None => {
+                tracing::error!(room = %self.lobby.code(), "không dựng được bản ghi lịch sử ván");
+            }
         }
     }
 

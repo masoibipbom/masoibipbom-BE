@@ -4,6 +4,7 @@ use rand::{Rng, seq::SliceRandom};
 
 use super::{
     GameError,
+    log::LogEntry,
     night::Night,
     player::PlayerId,
     role::{Alignment, Role},
@@ -120,6 +121,7 @@ pub struct Game {
     pub(super) nights_started: u16,
     pub(super) last_deaths: Vec<PlayerId>,
     pub(super) phase: Phase,
+    pub(super) log: Vec<LogEntry>,
 }
 
 impl Game {
@@ -156,6 +158,7 @@ impl Game {
             seer_results: Vec::new(),
             nights_started: 0,
             last_deaths: Vec::new(),
+            log: Vec::new(),
             phase: Phase::RoleReveal {
                 ready: BTreeSet::new(),
             },
@@ -223,6 +226,14 @@ impl Game {
 
     pub fn seer_results(&self) -> &[SeerResult] {
         &self.seer_results
+    }
+
+    pub fn nights_started(&self) -> u16 {
+        self.nights_started
+    }
+
+    pub fn take_log(&mut self) -> Vec<LogEntry> {
+        std::mem::take(&mut self.log)
     }
 
     pub(super) fn require_alive(&self, id: PlayerId) -> Result<(), GameError> {

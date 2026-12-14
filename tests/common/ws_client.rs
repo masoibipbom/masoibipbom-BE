@@ -28,7 +28,10 @@ impl TestServer {
     }
 
     pub async fn with_timeouts(timeouts: RealtimeTimeouts) -> Self {
-        let rooms = RoomRegistry::new(timeouts);
+        Self::with_registry(RoomRegistry::new(timeouts)).await
+    }
+
+    pub async fn with_registry(rooms: RoomRegistry) -> Self {
         let addr = super::spawn_server(super::app_with_registry(rooms.clone())).await;
         Self { addr, rooms }
     }

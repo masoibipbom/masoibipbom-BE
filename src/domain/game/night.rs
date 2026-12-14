@@ -4,6 +4,7 @@ use rand::{Rng, seq::IndexedRandom};
 
 use super::{
     GameError,
+    log::LogEntry,
     player::PlayerId,
     role::Role,
     state::{Death, DeathCause, Game, Phase, SeerResult},
@@ -127,6 +128,7 @@ pub struct Night {
     bitten: Option<PlayerId>,
     witch_save: bool,
     witch_poison: Option<PlayerId>,
+    seer_check: Option<SeerResult>,
 }
 
 impl Night {
@@ -202,6 +204,7 @@ impl Game {
             bitten: None,
             witch_save: false,
             witch_poison: None,
+            seer_check: None,
         });
         Ok(step)
     }
@@ -333,7 +336,8 @@ impl Game {
                 night.witch_save = save;
                 night.witch_poison = poison;
             }
-            NightAction::SeerCheck { .. } | NightAction::Decoy { .. } => {}
+            NightAction::SeerCheck { .. } => night.seer_check = seer_result,
+            NightAction::Decoy { .. } => {}
         }
         if action.kind() != PromptAction::WolfChoose {
             night.submitted.insert(player);
@@ -366,7 +370,8 @@ impl Game {
 
         match step {
             NightStep::Cupid => {
-                let pair = match night.cupid_pair {
+                let chosen = night.cupid_pair;
+                let pair = match chosen {
                     Some(pair) => Some(pair),
                     None if self.has_alive(Role::Cupid) => {
                         let alive: Vec<PlayerId> = self.alive_ids().collect();
@@ -375,6 +380,12 @@ impl Game {
                     None => None,
                 };
                 self.lovers = pair;
+                if let Some(lovers) = pair {
+                    self.log.push(LogEntry::LoversPaired {
+                        lovers,
+                        random: chosen.is_none(),
+                    });
+                }
             }
             NightStep::Wolves => {
                 let bitten = self.agreed_wolf_target();
@@ -436,6 +447,16 @@ impl Game {
         deaths.sort_by_key(|death| self.seats.iter().position(|seat| seat.id == death.player));
         let announced: Vec<PlayerId> = deaths.iter().map(|death| death.player).collect();
         self.last_deaths = announced.clone();
+        self.log.push(LogEntry::NightResolved {
+            night: night.number,
+            guard_target: night.guard_target,
+            wolf_choices: night.wolf_choices,
+            bitten: night.bitten,
+            witch_saved: night.witch_save,
+            witch_poison: night.witch_poison,
+            seer_check: night.seer_check,
+            deaths: deaths.clone(),
+        });
         self.phase = Phase::Dawn {
             deaths: announced,
             pending_hunter: report.hunter,

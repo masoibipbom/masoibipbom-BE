@@ -1,0 +1,36 @@
+use std::collections::BTreeMap;
+
+use super::{
+    player::PlayerId,
+    state::{Death, SeerResult},
+};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LogEntry {
+    LoversPaired {
+        lovers: [PlayerId; 2],
+        random: bool,
+    },
+    NightResolved {
+        night: u16,
+        guard_target: Option<PlayerId>,
+        wolf_choices: BTreeMap<PlayerId, PlayerId>,
+        bitten: Option<PlayerId>,
+        witch_saved: bool,
+        witch_poison: Option<PlayerId>,
+        seer_check: Option<SeerResult>,
+        deaths: Vec<Death>,
+    },
+    VoteResolved {
+        day: u16,
+        votes: BTreeMap<PlayerId, Option<PlayerId>>,
+        lynched: Option<PlayerId>,
+        deaths: Vec<Death>,
+    },
+    HunterShot {
+        hunter: PlayerId,
+        target: Option<PlayerId>,
+        random: bool,
+        deaths: Vec<Death>,
+    },
+}

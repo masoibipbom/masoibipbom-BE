@@ -1,0 +1,107 @@
+# Lịch sử ván (M4)
+
+## Mục đích và phạm vi
+
+Mỗi ván kết thúc được lưu một lần vào PostgreSQL: tóm tắt ván, người chơi và nhật ký diễn biến. Ván đang chơi vẫn chỉ nằm trong RAM ([realtime-protocol.md](realtime-protocol.md)).
+
+Anh trai chốt ngày 2026-12-14:
+
+- Lưu **tóm tắt + nhật ký** (ai chết đêm nào và vì sao, phiếu từng vòng, hành động đêm).
+- Ván chủ phòng kết thúc bằng `end_game` cũng được lưu, đánh dấu `ended_by = 'moderator'`.
+- **Chưa có API đọc.** M4 chỉ ghi. Màn hình lịch sử hoặc bảng xếp hạng làm ở mốc sau.
+
+Chỗ ghi "Claude chọn" là chi tiết Claude tự quyết.
+
+Mã nguồn:
+
+- Nhật ký trong bộ máy luật: [domain/game/log.rs](../../src/domain/game/log.rs) (`LogEntry`), được ghi trong [flow.rs](../../src/domain/game/flow.rs) và [night.rs](../../src/domain/game/night.rs).
+- Bản ghi ván: [domain/history.rs](../../src/domain/history.rs) (`GameRecord`, `GameId`, `EndReason`).
+- Gom nhật ký và dựng bản ghi: [realtime/game.rs](../../src/realtime/game.rs) (`GameSession::record`), [realtime/room.rs](../../src/realtime/room.rs) (`archive_game`), [realtime/mod.rs](../../src/realtime/mod.rs) (`GameArchive`).
+- Ghi DB: [service/history.rs](../../src/service/history.rs) (task nền, transaction, thử lại), [repository/games.rs](../../src/repository/games.rs) (SQL).
+- Schema: [migrations/20261214200000_create_game_history.sql](../../migrations/20261214200000_create_game_history.sql).
+
+## Luồng xử lý
+
+```mermaid
+sequenceDiagram
+    participant G as Game (domain)
+    participant S as GameSession (task phòng)
+    participant A as GameArchive (kênh 64 chỗ)
+    participant W as service::history (task nền)
+    participant DB as PostgreSQL
+    G->>G: luật xử lý xong đêm/phiếu/phát bắn → LogEntry
+    S->>G: take_log() sau mỗi lần chuyển pha, gắn thời gian
+    Note over S: Ván vào game_over
+    S->>A: GameRecord (try_send, không chờ DB)
+    A->>W: nhận lần lượt
+    W->>DB: BEGIN; games; game_players; game_events; COMMIT
+```
+
+- Task phòng không bao giờ chờ DB. Kênh đầy (64 bản ghi chưa ghi) hoặc bộ ghi đã dừng thì bản ghi bị bỏ và có log ERROR (Claude chọn).
+- Ghi trong một transaction. Lỗi thì thử lại tối đa 3 lần, chờ 1 giây rồi 2 giây; hết lượt thì log ERROR và bỏ bản ghi.
+- Thử lại an toàn: `games.id` là UUID v7 sinh lúc `start_game`, và `INSERT … ON CONFLICT (id) DO NOTHING`. Nếu ván đã có, transaction bị rollback và coi như đã lưu.
+- Thời điểm của mỗi mục nhật ký là lúc task phòng gom nhật ký sau khi chuyển pha, nên các mục sinh ra cùng một lần chuyển pha có chung `at`.
+- Khi server tắt, task ghi bị dừng. Bản ghi còn trong kênh hoặc đang ghi dở sẽ mất, giống như ván đang chơi trong RAM.
+- App không có DB (test không cần DB dùng `RoomRegistry::new`) thì không ghi gì.
+
+## Dữ liệu
+
+### `games`
+
+| Cột | Ý nghĩa |
+| --- | --- |
+| `id` | UUID v7 của ván |
+| `room_code` | Mã phòng 6 chữ số |
+| `started_at`, `ended_at` | Lúc `start_game` và lúc vào `game_over` (UTC) |
+| `moderator_mode` | `host_plays` \| `host_spectates` \| `auto` |
+| `settings` | JSONB cài đặt lúc chơi: các trường như `room.settings` của giao thức, `roles` là bộ vai đã áp dụng cho số người chơi thật |
+| `winner` | `village` \| `werewolves` \| `lovers` \| `NULL` (không ai thắng) |
+| `ended_by` | `rules` (luật kết thúc ván) \| `moderator` (`end_game`). `moderator` thì `winner` luôn `NULL` |
+| `nights` | Số đêm đã bắt đầu |
+| `player_count` | Số người chơi, không tính quản trò đứng ngoài |
+
+### `game_players`
+
+Khóa `(game_id, seat)`. `seat` là thứ tự trong ván, bắt đầu từ 0, **không tính quản trò đứng ngoài**, nên có thể khác `players[].seat` của giao thức (Claude chọn).
+
+| Cột | Ý nghĩa |
+| --- | --- |
+| `player_id` | Id phiên trong phòng. Không phải tài khoản: cùng một người ở hai phòng có hai id khác nhau |
+| `nickname` | Nickname lúc chơi |
+| `role` | `werewolf`, `villager`, `seer`, `guard`, `witch`, `hunter`, `cupid` |
+| `alive_at_end`, `is_lover`, `won` | Còn sống lúc hết ván, là người yêu, nằm trong danh sách thắng |
+
+### `game_events`
+
+Khóa `(game_id, seq)`, `seq` tăng dần từ 0 theo thứ tự xảy ra. Mọi id trong `data` là `player_id`. `deaths` là `[{"player": id, "cause": …}]`, với `cause` là `bitten` | `poisoned` | `heartbreak` (chết theo người yêu) | `shot` | `lynched`.
+
+| `kind` | Khi nào | `data` |
+| --- | --- | --- |
+| `lovers_paired` | Hết bước Cupid, đã có cặp đôi | `{"lovers": [a, b], "random": bool}`. `random` là máy ghép do Cupid không chọn |
+| `night_resolved` | Trời sáng | `{"night", "guard_target", "wolf_choices": {wolf: target}, "bitten", "witch_saved", "witch_poison", "seer_check": {"target", "alignment"} \| null, "deaths"}`. `wolf_choices` là lựa chọn cuối của từng Sói; `bitten` chỉ có khi Sói thống nhất |
+| `vote_resolved` | Hết pha bỏ phiếu | `{"day", "votes": {voter: target \| null}, "lynched", "deaths"}`. `day` bằng số đêm đã qua; người không bỏ phiếu không có trong `votes` |
+| `hunter_shot` | Thợ săn bắn | `{"hunter", "target", "random", "deaths"}`. `random` là máy bắn thay khi hết giờ hoặc khi quản trò `mod_skip` |
+
+Không ghi (Claude chọn): thao tác giả, ai sẵn sàng, tạm dừng và lệnh quản trò (`mod_*`). Ván kết thúc bằng `end_game` chỉ có các mục nhật ký đã xảy ra trước đó.
+
+## Cấu hình và triển khai
+
+- Không có biến môi trường mới. Bộ ghi dùng chung pool với app.
+- Migration chạy khi `DATABASE_RUN_MIGRATIONS=true`. Với Neon, chạy migration qua host **không** có `-pooler` (xem AGENTS.md).
+
+## Kiểm thử
+
+- Unit test (không cần DB):
+  - nhật ký ghi đúng cặp đôi, hành động đêm và nguyên nhân chết; phiếu và phát bắn ngẫu nhiên của Thợ săn ([flow.rs](../../src/domain/game/flow.rs));
+  - dựng `GameRecord` chỉ khi ván đã kết thúc, đủ ghế theo thứ tự ([history.rs](../../src/domain/history.rs), [realtime/game.rs](../../src/realtime/game.rs));
+  - JSON của nhật ký ([repository/games.rs](../../src/repository/games.rs)).
+- Test cần DB, [tests/history_db.rs](../../tests/history_db.rs), chạy bằng `cargo test -- --ignored`:
+  - `save_game` ghi đủ 3 bảng; ghi lại cùng ván trả `false` và không lỗi;
+  - ván kết thúc bằng `end_game` qua WebSocket được task nền lưu với `ended_by = 'moderator'` và đúng nickname theo ghế.
+  - Mỗi test tự xóa ván nó tạo (`ON DELETE CASCADE` xóa luôn người chơi và nhật ký).
+
+## Giới hạn
+
+- Chưa có API đọc lịch sử.
+- Không có định danh người chơi xuyên phòng; thống kê theo người sau này chỉ dựa được vào nickname.
+- Bản ghi có thể mất khi DB lỗi liên tục quá 3 lần, khi kênh đầy, hoặc khi server tắt lúc đang ghi.

@@ -4,11 +4,15 @@ use chrono::{DateTime, Utc};
 use rand::Rng;
 use tokio::time::Instant;
 
-use crate::domain::game::{
-    GameError,
-    flow::{GameEvent, HUNTER_SHOT_SECS, ROLE_REVEAL_SECS},
-    player::PlayerId,
-    state::{Game, Phase, PhaseKind, Winner},
+use crate::domain::{
+    game::{
+        GameError,
+        flow::{GameEvent, HUNTER_SHOT_SECS, ROLE_REVEAL_SECS},
+        player::PlayerId,
+        state::{Game, Phase, PhaseKind, Winner},
+    },
+    history::{EndReason, GameId, GameRecord, GameTimeline, LoggedEntry},
+    lobby::{Nickname, RoomCode},
 };
 
 pub const CUTSCENE_SECS: u32 = 10;
@@ -151,6 +155,10 @@ pub struct GameSession {
     deadline: Option<Moment>,
     pause: Option<Pause>,
     excused: BTreeSet<PlayerId>,
+    id: GameId,
+    started_at: DateTime<Utc>,
+    ended_by: EndReason,
+    journal: Vec<LoggedEntry>,
 }
 
 impl GameSession {
@@ -162,6 +170,10 @@ impl GameSession {
             deadline: None,
             pause: None,
             excused: BTreeSet::new(),
+            id: GameId::generate(),
+            started_at: Utc::now(),
+            ended_by: EndReason::Rules,
+            journal: Vec::new(),
         };
         session.schedule(0);
         session
@@ -320,7 +332,23 @@ impl GameSession {
         let events = self.game.end_game()?;
         self.pause = None;
         self.excused.clear();
+        self.ended_by = EndReason::Moderator;
         Ok(self.apply_events(&events))
+    }
+
+    pub fn record(
+        &self,
+        room_code: RoomCode,
+        nickname_of: impl Fn(PlayerId) -> Option<Nickname>,
+    ) -> Option<GameRecord> {
+        let timeline = GameTimeline {
+            id: self.id,
+            started_at: self.started_at,
+            ended_at: Utc::now(),
+            ended_by: self.ended_by,
+            events: self.journal.clone(),
+        };
+        GameRecord::from_finished(&self.game, room_code, timeline, nickname_of)
     }
 
     fn must_stay_connected(&self) -> impl Iterator<Item = PlayerId> + '_ {
@@ -386,6 +414,13 @@ impl GameSession {
     }
 
     pub fn apply_events(&mut self, events: &[GameEvent]) -> Vec<Cutscene> {
+        let at = Utc::now();
+        self.journal.extend(
+            self.game
+                .take_log()
+                .into_iter()
+                .map(|entry| LoggedEntry { at, entry }),
+        );
         let cutscenes = cutscenes_for(events);
         self.schedule(cutscenes.iter().map(|cutscene| cutscene.secs()).sum());
         cutscenes
@@ -574,6 +609,30 @@ mod tests {
             session.skip(&mut StdRng::seed_from_u64(1)),
             Err(GameError::InvalidPhase)
         );
+    }
+
+    #[test]
+    fn record_exists_only_after_the_game_ends() {
+        let (mut session, players) = session_of_five();
+        let code = RoomCode::parse("654321").expect("mã hợp lệ");
+        let nickname_of = |id: PlayerId| {
+            players
+                .iter()
+                .position(|&player| player == id)
+                .and_then(|index| Nickname::parse(&format!("P{index}")).ok())
+        };
+        assert_eq!(session.record(code.clone(), nickname_of), None);
+
+        session.end().expect("chưa kết thúc");
+        let record = session
+            .record(code.clone(), nickname_of)
+            .expect("đã kết thúc");
+        assert_eq!(record.ended_by, EndReason::Moderator);
+        assert_eq!(record.winner, None);
+        assert_eq!(record.room_code, code);
+        assert_eq!(record.players.len(), 5);
+        assert!(record.started_at <= record.ended_at);
+        assert!(record.events.is_empty());
     }
 
     #[test]

@@ -1,0 +1,358 @@
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, Utc};
+use serde_json::{Map, Value, json};
+use sqlx::PgExecutor;
+use uuid::Uuid;
+
+use crate::domain::{
+    game::{
+        log::LogEntry,
+        player::PlayerId,
+        role::{Alignment, Role},
+        settings::ModeratorMode,
+        state::{Death, DeathCause, SeerResult, Winner},
+    },
+    history::{EndReason, GameRecord},
+};
+
+const INSERT_GAME: &str = concat!(
+    "INSERT INTO games (id, room_code, started_at, ended_at, moderator_mode, settings, ",
+    "winner, ended_by, nights, player_count) ",
+    "VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10) ",
+    "ON CONFLICT (id) DO NOTHING",
+);
+
+const INSERT_PLAYERS: &str = concat!(
+    "INSERT INTO game_players (game_id, seat, player_id, nickname, role, alive_at_end, is_lover, won) ",
+    "SELECT $1, seat, player_id, nickname, role, alive_at_end, is_lover, won ",
+    "FROM UNNEST($2::smallint[], $3::uuid[], $4::text[], $5::text[], ",
+    "$6::boolean[], $7::boolean[], $8::boolean[]) ",
+    "AS player (seat, player_id, nickname, role, alive_at_end, is_lover, won)",
+);
+
+const INSERT_EVENTS: &str = concat!(
+    "INSERT INTO game_events (game_id, seq, at, kind, data) ",
+    "SELECT $1, seq, at, kind, data::jsonb ",
+    "FROM UNNEST($2::integer[], $3::timestamptz[], $4::text[], $5::text[]) ",
+    "AS event (seq, at, kind, data)",
+);
+
+pub async fn insert_game(
+    executor: impl PgExecutor<'_>,
+    record: &GameRecord,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query(INSERT_GAME)
+        .bind(record.id.as_uuid())
+        .bind(record.room_code.as_str())
+        .bind(record.started_at)
+        .bind(record.ended_at)
+        .bind(moderator_mode_name(record.settings.moderator_mode()))
+        .bind(settings_json(record).to_string())
+        .bind(record.winner.map(winner_name))
+        .bind(end_reason_name(record.ended_by))
+        .bind(i16::try_from(record.nights).unwrap_or(i16::MAX))
+        .bind(i16::try_from(record.players.len()).unwrap_or(i16::MAX))
+        .execute(executor)
+        .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+pub async fn insert_players(
+    executor: impl PgExecutor<'_>,
+    record: &GameRecord,
+) -> Result<(), sqlx::Error> {
+    let players = &record.players;
+    sqlx::query(INSERT_PLAYERS)
+        .bind(record.id.as_uuid())
+        .bind(
+            players
+                .iter()
+                .map(|player| i16::from(player.seat))
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            players
+                .iter()
+                .map(|player| player.player.as_uuid())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            players
+                .iter()
+                .map(|player| player.nickname.as_str().to_owned())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            players
+                .iter()
+                .map(|player| role_name(player.role))
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            players
+                .iter()
+                .map(|player| player.alive_at_end)
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            players
+                .iter()
+                .map(|player| player.lover)
+                .collect::<Vec<_>>(),
+        )
+        .bind(players.iter().map(|player| player.won).collect::<Vec<_>>())
+        .execute(executor)
+        .await?;
+    Ok(())
+}
+
+pub async fn insert_events(
+    executor: impl PgExecutor<'_>,
+    record: &GameRecord,
+) -> Result<(), sqlx::Error> {
+    let mut seqs: Vec<i32> = Vec::with_capacity(record.events.len());
+    let mut times: Vec<DateTime<Utc>> = Vec::with_capacity(record.events.len());
+    let mut kinds: Vec<&'static str> = Vec::with_capacity(record.events.len());
+    let mut data: Vec<String> = Vec::with_capacity(record.events.len());
+    for (seq, logged) in record.events.iter().enumerate() {
+        let (kind, value) = event_json(&logged.entry);
+        seqs.push(i32::try_from(seq).unwrap_or(i32::MAX));
+        times.push(logged.at);
+        kinds.push(kind);
+        data.push(value.to_string());
+    }
+    sqlx::query(INSERT_EVENTS)
+        .bind(record.id.as_uuid())
+        .bind(seqs)
+        .bind(times)
+        .bind(kinds)
+        .bind(data)
+        .execute(executor)
+        .await?;
+    Ok(())
+}
+
+fn settings_json(record: &GameRecord) -> Value {
+    let settings = &record.settings;
+    let count = u8::try_from(record.players.len()).unwrap_or(u8::MAX);
+    let roles = settings.roles_for(count);
+    json!({
+        "max_players": settings.max_players(),
+        "moderator_mode": moderator_mode_name(settings.moderator_mode()),
+        "roles": {
+            "seer": roles.seer,
+            "guard": roles.guard,
+            "witch": roles.witch,
+            "hunter": roles.hunter,
+            "cupid": roles.cupid,
+        },
+        "roles_customized": settings.roles_customized(),
+        "night_step_secs": settings.night_step_secs(),
+        "discussion_secs": settings.discussion_secs(),
+        "vote_secs": settings.vote_secs(),
+        "reveal_role_on_death": settings.reveal_role_on_death(),
+        "witch_sees_bite_after_save": settings.witch_sees_bite_after_save(),
+    })
+}
+
+fn event_json(entry: &LogEntry) -> (&'static str, Value) {
+    match entry {
+        LogEntry::LoversPaired { lovers, random } => (
+            "lovers_paired",
+            json!({ "lovers": lovers.map(PlayerId::as_uuid), "random": random }),
+        ),
+        LogEntry::NightResolved {
+            night,
+            guard_target,
+            wolf_choices,
+            bitten,
+            witch_saved,
+            witch_poison,
+            seer_check,
+            deaths,
+        } => (
+            "night_resolved",
+            json!({
+                "night": night,
+                "guard_target": uuid(*guard_target),
+                "wolf_choices": id_map(wolf_choices.iter().map(|(wolf, target)| (*wolf, Some(*target)))),
+                "bitten": uuid(*bitten),
+                "witch_saved": witch_saved,
+                "witch_poison": uuid(*witch_poison),
+                "seer_check": seer_check.map(seer_check_json),
+                "deaths": deaths_json(deaths),
+            }),
+        ),
+        LogEntry::VoteResolved {
+            day,
+            votes,
+            lynched,
+            deaths,
+        } => (
+            "vote_resolved",
+            json!({
+                "day": day,
+                "votes": votes_json(votes),
+                "lynched": uuid(*lynched),
+                "deaths": deaths_json(deaths),
+            }),
+        ),
+        LogEntry::HunterShot {
+            hunter,
+            target,
+            random,
+            deaths,
+        } => (
+            "hunter_shot",
+            json!({
+                "hunter": hunter.as_uuid(),
+                "target": uuid(*target),
+                "random": random,
+                "deaths": deaths_json(deaths),
+            }),
+        ),
+    }
+}
+
+fn uuid(player: Option<PlayerId>) -> Option<Uuid> {
+    player.map(PlayerId::as_uuid)
+}
+
+fn id_map(pairs: impl Iterator<Item = (PlayerId, Option<PlayerId>)>) -> Value {
+    Value::Object(
+        pairs
+            .map(|(key, value)| (key.as_uuid().to_string(), json!(uuid(value))))
+            .collect::<Map<String, Value>>(),
+    )
+}
+
+fn votes_json(votes: &BTreeMap<PlayerId, Option<PlayerId>>) -> Value {
+    id_map(votes.iter().map(|(voter, target)| (*voter, *target)))
+}
+
+fn seer_check_json(check: SeerResult) -> Value {
+    json!({
+        "target": check.target.as_uuid(),
+        "alignment": match check.alignment {
+            Alignment::Good => "good",
+            Alignment::Evil => "evil",
+        },
+    })
+}
+
+fn deaths_json(deaths: &[Death]) -> Value {
+    Value::Array(
+        deaths
+            .iter()
+            .map(|death| {
+                json!({
+                    "player": death.player.as_uuid(),
+                    "cause": death_cause_name(death.cause),
+                })
+            })
+            .collect(),
+    )
+}
+
+fn death_cause_name(cause: DeathCause) -> &'static str {
+    match cause {
+        DeathCause::Bitten => "bitten",
+        DeathCause::Poisoned => "poisoned",
+        DeathCause::Heartbreak => "heartbreak",
+        DeathCause::Shot => "shot",
+        DeathCause::Lynched => "lynched",
+    }
+}
+
+fn role_name(role: Role) -> &'static str {
+    match role {
+        Role::Werewolf => "werewolf",
+        Role::Villager => "villager",
+        Role::Seer => "seer",
+        Role::Guard => "guard",
+        Role::Witch => "witch",
+        Role::Hunter => "hunter",
+        Role::Cupid => "cupid",
+    }
+}
+
+fn winner_name(winner: Winner) -> &'static str {
+    match winner {
+        Winner::Village => "village",
+        Winner::Werewolves => "werewolves",
+        Winner::Lovers => "lovers",
+    }
+}
+
+fn end_reason_name(reason: EndReason) -> &'static str {
+    match reason {
+        EndReason::Rules => "rules",
+        EndReason::Moderator => "moderator",
+    }
+}
+
+fn moderator_mode_name(mode: ModeratorMode) -> &'static str {
+    match mode {
+        ModeratorMode::HostPlays => "host_plays",
+        ModeratorMode::HostSpectates => "host_spectates",
+        ModeratorMode::Auto => "auto",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn night_event_keeps_actions_and_causes() {
+        let (wolf, victim) = (PlayerId::generate(), PlayerId::generate());
+        let (kind, data) = event_json(&LogEntry::NightResolved {
+            night: 2,
+            guard_target: None,
+            wolf_choices: BTreeMap::from([(wolf, victim)]),
+            bitten: Some(victim),
+            witch_saved: false,
+            witch_poison: None,
+            seer_check: Some(SeerResult {
+                target: wolf,
+                alignment: Alignment::Evil,
+            }),
+            deaths: vec![Death {
+                player: victim,
+                cause: DeathCause::Bitten,
+            }],
+        });
+        assert_eq!(kind, "night_resolved");
+        assert_eq!(
+            data,
+            json!({
+                "night": 2,
+                "guard_target": null,
+                "wolf_choices": { wolf.as_uuid().to_string(): victim.as_uuid() },
+                "bitten": victim.as_uuid(),
+                "witch_saved": false,
+                "witch_poison": null,
+                "seer_check": { "target": wolf.as_uuid(), "alignment": "evil" },
+                "deaths": [ { "player": victim.as_uuid(), "cause": "bitten" } ],
+            })
+        );
+    }
+
+    #[test]
+    fn vote_event_keeps_blank_votes() {
+        let (a, b) = (PlayerId::generate(), PlayerId::generate());
+        let (kind, data) = event_json(&LogEntry::VoteResolved {
+            day: 1,
+            votes: BTreeMap::from([(a, Some(b)), (b, None)]),
+            lynched: None,
+            deaths: Vec::new(),
+        });
+        assert_eq!(kind, "vote_resolved");
+        assert_eq!(
+            data["votes"],
+            json!({ a.as_uuid().to_string(): b.as_uuid(), b.as_uuid().to_string(): null })
+        );
+        assert_eq!(data["lynched"], Value::Null);
+    }
+}

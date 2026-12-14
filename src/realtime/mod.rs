@@ -12,7 +12,10 @@ use std::{
 
 use tokio::sync::{mpsc, oneshot};
 
-use crate::domain::lobby::{Credentials, Lobby, LobbyError, Nickname, RoomCode, RoomInfo};
+use crate::domain::{
+    history::GameRecord,
+    lobby::{Credentials, Lobby, LobbyError, Nickname, RoomCode, RoomInfo},
+};
 
 use protocol::RoomAction;
 use room::{Outbound, RoomCommand, RoomHandle, SessionKey};
@@ -90,14 +93,49 @@ pub struct RoomRegistry {
 struct Inner {
     rooms: Mutex<HashMap<RoomCode, RoomHandle>>,
     timeouts: RealtimeTimeouts,
+    archive: Option<GameArchive>,
+}
+
+#[derive(Clone)]
+pub struct GameArchive {
+    sender: mpsc::Sender<GameRecord>,
+}
+
+impl GameArchive {
+    pub fn channel(capacity: usize) -> (Self, mpsc::Receiver<GameRecord>) {
+        let (sender, receiver) = mpsc::channel(capacity);
+        (Self { sender }, receiver)
+    }
+
+    fn submit(&self, record: GameRecord) {
+        let game = record.id.as_uuid();
+        match self.sender.try_send(record) {
+            Ok(()) => {}
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                tracing::error!(%game, "hàng đợi lưu lịch sử đầy, bỏ bản ghi ván");
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                tracing::error!(%game, "bộ ghi lịch sử đã dừng, bỏ bản ghi ván");
+            }
+        }
+    }
 }
 
 impl RoomRegistry {
     pub fn new(timeouts: RealtimeTimeouts) -> Self {
+        Self::build(timeouts, None)
+    }
+
+    pub fn with_archive(timeouts: RealtimeTimeouts, archive: GameArchive) -> Self {
+        Self::build(timeouts, Some(archive))
+    }
+
+    fn build(timeouts: RealtimeTimeouts, archive: Option<GameArchive>) -> Self {
         Self {
             inner: Arc::new(Inner {
                 rooms: Mutex::new(HashMap::new()),
                 timeouts,
+                archive,
             }),
         }
     }
@@ -115,7 +153,12 @@ impl RoomRegistry {
             .ok_or(RegistryError::NoCodeAvailable)?;
 
         let (lobby, credentials) = Lobby::create(code.clone(), host, &mut rng);
-        let handle = room::spawn(lobby, self.clone(), self.inner.timeouts);
+        let handle = room::spawn(
+            lobby,
+            self.clone(),
+            self.inner.timeouts,
+            self.inner.archive.clone(),
+        );
         rooms.insert(code.clone(), handle);
         Ok((code, credentials))
     }

@@ -1,4 +1,5 @@
 pub mod flow;
+pub mod log;
 pub mod night;
 pub mod player;
 pub mod role;

@@ -24,10 +24,12 @@ use crate::{
     config::{Config, HttpConfig},
     db,
     error::AppError,
-    realtime::{RealtimeTimeouts, RoomRegistry},
-    routes,
+    realtime::{GameArchive, RealtimeTimeouts, RoomRegistry},
+    routes, service,
     state::AppState,
 };
+
+const ARCHIVE_QUEUE: usize = 64;
 
 pub async fn run(config: Config) -> anyhow::Result<()> {
     let pool = db::connect(&config.database)
@@ -41,7 +43,9 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         tracing::info!("đã áp dụng migration");
     }
 
-    let rooms = RoomRegistry::new(RealtimeTimeouts::default());
+    let (archive, records) = GameArchive::channel(ARCHIVE_QUEUE);
+    let history_writer = service::history::spawn_writer(pool.clone(), records);
+    let rooms = RoomRegistry::with_archive(RealtimeTimeouts::default(), archive);
     let app = build_router(AppState::new(pool.clone(), rooms), &config.http)?;
 
     let addr = config.socket_addr();
@@ -55,6 +59,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         .await
         .context("HTTP server dừng bất thường")?;
 
+    history_writer.abort();
     pool.close().await;
     tracing::info!("server đã dừng");
     Ok(())

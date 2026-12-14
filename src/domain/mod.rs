@@ -1,4 +1,5 @@
 pub mod game;
+pub mod history;
 pub mod lobby;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
