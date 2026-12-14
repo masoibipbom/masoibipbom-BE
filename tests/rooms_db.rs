@@ -1,13 +1,3 @@
-//! Test API phòng với PostgreSQL thật.
-//!
-//! Mặc định bị `#[ignore]`. Chạy bằng:
-//!
-//! ```text
-//! TEST_DATABASE_URL=postgres://... cargo test -- --ignored
-//! ```
-//!
-//! Mỗi test tự xóa các dòng nó tạo ra để không để lại rác trong database.
-
 mod common;
 
 use axum::http::{Method, StatusCode, header};
@@ -106,7 +96,6 @@ async fn list_rooms_newest_first_with_limit() {
     assert_eq!(limited.body["offset"], 0);
     assert_eq!(limited.body["items"].as_array().unwrap().len(), 1);
 
-    // Phòng tạo sau phải đứng trước phòng tạo trước.
     let listed: Vec<Uuid> = all.body["items"]
         .as_array()
         .unwrap()

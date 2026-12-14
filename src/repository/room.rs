@@ -8,8 +8,6 @@ use crate::domain::{
     room::{MaxPlayers, NewRoom, Room, RoomName, RoomStatus},
 };
 
-/// Danh sách cột dạng literal để ghép bằng `concat!` lúc biên dịch:
-/// sqlx 0.9 chỉ nhận câu SQL `&'static str`, tránh vô tình nối chuỗi lúc runtime.
 macro_rules! room_columns {
     () => {
         "id, name, max_players, status, created_at"
@@ -71,7 +69,6 @@ pub async fn find_by_id(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Room
     row.map(Room::try_from).transpose()
 }
 
-/// Phòng mới nhất trước; `id` làm tiêu chí phụ để thứ tự ổn định.
 pub async fn list(db: impl PgExecutor<'_>, page: Page) -> Result<Vec<Room>, sqlx::Error> {
     let rows: Vec<RoomRow> = sqlx::query_as(concat!(
         "SELECT ",

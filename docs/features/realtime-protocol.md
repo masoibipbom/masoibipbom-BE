@@ -60,7 +60,7 @@ Cần thêm một biến thể lỗi 409 (`Conflict`) vào `AppError`.
 - Nickname được trim, dài 1..=10 ký tự Unicode, không được trùng trong phòng (không phân biệt hoa thường).
 - Mã phòng gồm **6 chữ số** (000000–999999), xử lý dạng chuỗi để giữ số 0 ở đầu, không trùng với phòng đang tồn tại. QR chứa link `<FE_ORIGIN>/join/{CODE}`.
 - Phòng bị xóa khỏi RAM khi **15 phút** không còn ai kết nối.
-- Chi tiết kỹ thuật (Claude chọn): token là 32 byte ngẫu nhiên từ CSPRNG, mã hóa base64url, chỉ có hiệu lực trong phòng đó. Client lưu token trong `localStorage` theo mã phòng.
+- Token là 32 byte ngẫu nhiên từ CSPRNG (crate `rand`), mã hóa thành chuỗi hex 64 ký tự, chỉ có hiệu lực trong phòng đó. Anh trai chốt hex để không thêm crate mã hóa. Client lưu token trong `localStorage` theo mã phòng.
 
 ## Kết nối WebSocket
 
@@ -236,7 +236,8 @@ Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Th�
 | --- | --- | --- | --- |
 | `max_players` | số | 15 | 5..=15. Chỉ đếm người chơi, không tính quản trò đứng ngoài. Không được nhỏ hơn số người chơi đang trong phòng; vi phạm thì trả `invalid_settings`, chủ phòng phải kick bớt người trước |
 | `moderator_mode` | `host_plays` \| `host_spectates` \| `auto` | `auto` | — |
-| `roles` | `{seer, guard, witch, hunter, cupid}` kiểu bool | theo gợi ý | Số Sói tự tính theo số người ([game-rules.md](../game-rules.md)) |
+| `roles` | `{seer, guard, witch, hunter, cupid}` kiểu bool | theo gợi ý | Số Sói tự tính theo số người ([game-rules.md](../game-rules.md)). Khi gửi lên được bỏ bớt trường; trường không gửi giữ theo bộ đang hiển thị. Gửi chuỗi `"suggested"` để quay lại bộ gợi ý. Bộ vai chỉ bị kiểm tra lúc `start_game` |
+| `roles_customized` | bool, chỉ đọc | false | `true` khi chủ phòng đã chỉnh tay bộ vai |
 | `night_step_secs` | số | 25 | 10..=120 |
 | `discussion_secs` | số | 180 | 30..=900 |
 | `vote_secs` | số | 30 | 10..=120 |

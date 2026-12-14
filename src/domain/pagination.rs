@@ -1,5 +1,3 @@
-//! Phân trang dạng limit/offset với giới hạn an toàn.
-
 use super::ValidationError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

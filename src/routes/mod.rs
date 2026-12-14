@@ -1,8 +1,3 @@
-//! Lớp HTTP: khai báo route, DTO request/response và handler.
-//!
-//! Handler chỉ làm 3 việc: nhận input (map lỗi parse sang [`AppError`]),
-//! tạo kiểu domain có kiểm tra, gọi repository rồi trả DTO.
-
 mod health;
 mod rooms;
 

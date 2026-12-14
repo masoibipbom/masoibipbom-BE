@@ -1,10 +1,5 @@
-//! Cấu hình ứng dụng, đọc từ biến môi trường và được kiểm tra ngay khi khởi động.
-//!
-//! Danh sách biến và giá trị mặc định xem tại `.env.example`.
-
 use std::{fmt, net::IpAddr, str::FromStr, time::Duration};
 
-/// Lỗi cấu hình. Không bao giờ chứa giá trị của biến (tránh lộ secret ra log).
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ConfigError {
     #[error("thiếu biến môi trường bắt buộc `{0}`")]
@@ -13,7 +8,6 @@ pub enum ConfigError {
     Invalid { key: &'static str, reason: String },
 }
 
-/// Chuỗi bí mật: `Debug`/`Display` luôn bị che để không vô tình bị log.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Secret(String);
 
@@ -22,7 +16,6 @@ impl Secret {
         Self(value.into())
     }
 
-    /// Lấy giá trị thật. Chỉ gọi tại nơi thực sự cần dùng (ví dụ khi mở kết nối DB).
     pub fn expose(&self) -> &str {
         &self.0
     }
@@ -34,12 +27,9 @@ impl fmt::Debug for Secret {
     }
 }
 
-/// Định dạng log đầu ra.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogFormat {
-    /// Dễ đọc cho người, dùng khi phát triển.
     Pretty,
-    /// JSON từng dòng, dùng cho production / hệ thống gom log.
     Json,
 }
 
@@ -68,19 +58,14 @@ pub struct Config {
 pub struct DatabaseConfig {
     pub url: Secret,
     pub max_connections: u32,
-    /// Thời gian tối đa chờ lấy một connection từ pool.
     pub acquire_timeout: Duration,
-    /// Tự chạy migration khi khởi động. Mặc định tắt; bật có chủ đích theo môi trường.
     pub run_migrations: bool,
 }
 
 #[derive(Debug, Clone)]
 pub struct HttpConfig {
-    /// Thời gian tối đa xử lý một request trước khi trả 408.
     pub request_timeout: Duration,
-    /// Kích thước body tối đa (byte).
     pub body_limit_bytes: usize,
-    /// Origin được phép gọi API từ trình duyệt. Rỗng = không cho phép cross-origin.
     pub cors_allowed_origins: Vec<String>,
 }
 
@@ -95,12 +80,10 @@ impl Default for HttpConfig {
 }
 
 impl Config {
-    /// Đọc cấu hình từ biến môi trường của tiến trình.
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|key| std::env::var(key).ok())
     }
 
-    /// Đọc cấu hình từ một hàm tra cứu bất kỳ — giúp test không phải sửa env toàn cục.
     pub fn from_lookup<F>(lookup: F) -> Result<Self, ConfigError>
     where
         F: Fn(&str) -> Option<String>,
@@ -147,7 +130,6 @@ fn invalid(key: &'static str, reason: impl Into<String>) -> ConfigError {
     }
 }
 
-/// Bọc hàm tra cứu, coi giá trị rỗng/toàn khoảng trắng như không đặt.
 struct Env<F>(F);
 
 impl<F> Env<F>
@@ -183,7 +165,6 @@ where
         Ok(Duration::from_secs(secs))
     }
 
-    /// Danh sách origin, phân tách bằng dấu phẩy. Không chấp nhận `*` để tránh mở CORS tràn lan.
     fn origins(&self, key: &'static str) -> Result<Vec<String>, ConfigError> {
         let Some(raw) = self.get(key) else {
             return Ok(Vec::new());

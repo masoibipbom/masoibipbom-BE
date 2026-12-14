@@ -1,5 +1,3 @@
-//! Phòng chơi Ma Sói — module mẫu thể hiện đủ các lớp domain → repository → route.
-
 use std::{fmt, str::FromStr};
 
 use chrono::{DateTime, Utc};
@@ -7,12 +5,10 @@ use uuid::Uuid;
 
 use super::ValidationError;
 
-/// Tên phòng đã được chuẩn hóa (trim) và kiểm tra độ dài.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoomName(String);
 
 impl RoomName {
-    /// Giới hạn tính theo ký tự Unicode, khớp với `char_length` ở PostgreSQL.
     pub const MAX_CHARS: usize = 50;
 
     pub fn parse(raw: &str) -> Result<Self, ValidationError> {
@@ -33,7 +29,6 @@ impl RoomName {
     }
 }
 
-/// Số người chơi tối đa của một phòng.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MaxPlayers(u8);
 
@@ -57,7 +52,6 @@ impl MaxPlayers {
     }
 }
 
-/// Trạng thái vòng đời của phòng.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoomStatus {
     Waiting,
@@ -98,7 +92,6 @@ impl FromStr for RoomStatus {
     }
 }
 
-/// Dữ liệu hợp lệ để tạo phòng mới.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewRoom {
     pub name: RoomName,
@@ -114,7 +107,6 @@ impl NewRoom {
     }
 }
 
-/// Phòng đã được lưu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Room {
     pub id: Uuid,
@@ -141,7 +133,6 @@ mod tests {
 
     #[test]
     fn room_name_length_counts_unicode_chars_not_bytes() {
-        // "ố" chiếm nhiều byte nhưng chỉ là 1 ký tự.
         let at_limit = "ố".repeat(RoomName::MAX_CHARS);
         assert!(RoomName::parse(&at_limit).is_ok());
 

@@ -20,6 +20,10 @@
 │   ├── error.rs               # AppError → JSON lỗi chuẩn + mã HTTP
 │   ├── domain/                # quy tắc nghiệp vụ thuần, không biết HTTP/SQL
 │   │   ├── mod.rs             #   ValidationError
+│   │   ├── game/              #   bộ máy luật chơi (đang làm, M1), xem docs/game-rules.md
+│   │   │   ├── mod.rs         #     GameError
+│   │   │   ├── role.rs        #     Role, Alignment, RoleToggles
+│   │   │   └── settings.rs    #     RoomSettings, bộ vai gợi ý, RoleSetup
 │   │   ├── pagination.rs      #   Page (limit/offset có giới hạn)
 │   │   └── room.rs            #   RoomName, MaxPlayers, RoomStatus, NewRoom, Room
 │   ├── repository/            # truy cập PostgreSQL (SQLx, query có tham số)

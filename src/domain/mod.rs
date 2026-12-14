@@ -1,12 +1,7 @@
-//! Kiểu dữ liệu và quy tắc nghiệp vụ thuần.
-//!
-//! Module này không phụ thuộc HTTP hay SQL: giá trị chỉ được tạo qua constructor
-//! có kiểm tra, nên mọi nơi nhận được kiểu domain đều có thể tin bất biến của nó.
-
+pub mod game;
 pub mod pagination;
 pub mod room;
 
-/// Lỗi dữ liệu đầu vào vi phạm quy tắc nghiệp vụ.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ValidationError {
     #[error("tên phòng không được để trống")]

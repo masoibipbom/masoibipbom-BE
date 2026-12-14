@@ -1,11 +1,3 @@
-//! API phòng chơi.
-//!
-//! | Method | Path                 | Mô tả                         |
-//! |--------|----------------------|-------------------------------|
-//! | POST   | `/api/v1/rooms`      | Tạo phòng → `201` + `Location` |
-//! | GET    | `/api/v1/rooms`      | Danh sách (`?limit=&offset=`) |
-//! | GET    | `/api/v1/rooms/{id}` | Chi tiết phòng                |
-
 use axum::{
     Json, Router,
     extract::{
@@ -35,8 +27,6 @@ pub fn router() -> Router<AppState> {
         .route("/rooms", post(create_room).get(list_rooms))
         .route("/rooms/{id}", get(get_room))
 }
-
-// ---------- DTO ----------
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -79,8 +69,6 @@ pub struct ListRoomsResponse {
     pub limit: u32,
     pub offset: u32,
 }
-
-// ---------- Handler ----------
 
 async fn create_room(
     State(state): State<AppState>,

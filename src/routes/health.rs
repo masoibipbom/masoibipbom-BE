@@ -1,8 +1,3 @@
-//! Health check cho orchestrator / load balancer.
-//!
-//! - `GET /health/live`: tiến trình còn sống (không chạm DB).
-//! - `GET /health/ready`: sẵn sàng nhận traffic (DB phản hồi).
-
 use axum::{
     Json, Router,
     extract::State,

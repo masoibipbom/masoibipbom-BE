@@ -1,5 +1,4 @@
-//! Tiện ích dùng chung cho integration test.
-#![allow(dead_code)] // Mỗi file test chỉ dùng một phần các helper.
+#![allow(dead_code)]
 
 use std::time::Duration;
 
@@ -19,7 +18,6 @@ use serde_json::Value;
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-/// URL trỏ tới cổng không có PostgreSQL: pool lazy sẽ không bao giờ kết nối được.
 const UNREACHABLE_DB: &str = "postgres://test:test@127.0.0.1:1/test";
 
 pub fn http_config() -> HttpConfig {
@@ -29,7 +27,6 @@ pub fn http_config() -> HttpConfig {
     }
 }
 
-/// App không có DB thật — dùng cho test không chạm tới database.
 pub fn app_without_db() -> Router {
     let config = DatabaseConfig {
         url: Secret::new(UNREACHABLE_DB),
@@ -45,9 +42,6 @@ pub fn app_with_pool(pool: PgPool) -> Router {
     build_router(AppState::new(pool), &http_config()).expect("router hợp lệ")
 }
 
-/// Kết nối DB test từ `TEST_DATABASE_URL` và chạy migration.
-///
-/// Cố ý dùng biến riêng (không phải `DATABASE_URL`) để test không vô tình ghi vào DB của app.
 pub async fn test_pool() -> PgPool {
     let _ = dotenvy::dotenv();
     let url = std::env::var("TEST_DATABASE_URL")
@@ -115,7 +109,6 @@ pub fn json(method: Method, uri: &str, body: &Value) -> Request<Body> {
         .expect("request hợp lệ")
 }
 
-/// Lấy `error.code` từ body lỗi chuẩn.
 pub fn error_code(response: &TestResponse) -> &str {
     response.body["error"]["code"].as_str().unwrap_or_default()
 }

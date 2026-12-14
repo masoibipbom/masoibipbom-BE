@@ -1,6 +1,6 @@
 # Luật chơi Ma Sói Bịp Bợm
 
-> **Trạng thái: đặc tả, CHƯA triển khai.** Anh trai đã chốt các luật dưới đây ngày 2026-12-14. Mã nguồn hiện mới có API phòng ([features/rooms.md](features/rooms.md)), chưa có bộ máy luật chơi. Khi triển khai, cập nhật tài liệu này và ghi nơi kiểm tra trong mã.
+> **Trạng thái: đang triển khai.** Anh trai đã chốt các luật dưới đây ngày 2026-12-14. Phần nào đã có trong mã xem mục [Trạng thái triển khai](#trạng-thái-triển-khai); phần còn lại vẫn là đặc tả.
 
 ## Bối cảnh
 
@@ -35,10 +35,12 @@ Bộ vai: Sói, Dân, Tiên tri, Bảo vệ, Phù thủy, Thợ săn, Cupid.
 
 - Số Sói: 5–6 người có 1 Sói, 7–10 người có 2 Sói, 11–15 người có 3 Sói.
 - Hệ thống gợi ý bộ vai theo số người (bảng dưới). Chủ phòng bật/tắt từng vai đặc biệt. Chỗ còn thiếu tự điền Dân.
-- Chủ phòng được **bật thêm** vai ngoài bộ gợi ý, nhưng phải **còn ít nhất 1 Dân**: số Sói + số vai đặc biệt ≤ số người − 1. Vi phạm thì báo lỗi `invalid_settings`.
+- Chủ phòng được **bật thêm** vai ngoài bộ gợi ý, nhưng phải **còn ít nhất 1 Dân**: số Sói + số vai đặc biệt ≤ số người − 1. Vi phạm thì báo lỗi `invalid_settings` **lúc bấm bắt đầu**. Lúc bật/tắt vai thì luôn được nhận, vì số người còn thay đổi.
 - Ở lobby, khi số người thay đổi:
   - Chủ phòng **chưa chỉnh tay** bộ vai thì bộ vai tự cập nhật theo gợi ý.
   - Chủ phòng **đã chỉnh tay** thì giữ nguyên lựa chọn, chỉ kiểm tra hợp lệ lúc bấm bắt đầu.
+  - Chủ phòng bấm **"Dùng bộ gợi ý"** thì quay lại chế độ tự cập nhật.
+- Lobby chưa đủ 5 người chơi thì hiển thị bộ gợi ý của 5 người.
 
 Bộ vai gợi ý:
 
@@ -108,3 +110,33 @@ Thời gian mặc định (chủ phòng chỉnh được): mỗi bước đêm 2
 
 - **Máy nào cũng phát đầy đủ** lời dẫn, nhạc và tiếng video. Mỗi người tự chỉnh âm lượng.
 - Cutscene là video MP4 (H.264 + AAC), dọc 720×1280, 30fps, dài 5–10 giây, bật faststart, dưới 4 MB/file. Anh trai tự tạo video. Video không được lộ thông tin bí mật, ví dụ không có video riêng cho "chết vì độc".
+
+## Trạng thái triển khai
+
+Lộ trình anh trai chốt ngày 2026-12-14:
+
+| Mốc | Nội dung | Trạng thái |
+| --- | --- | --- |
+| M1 | Bộ máy luật thuần trong [src/domain/game/](../src/domain/game/), chỉ có unit test | Đang làm |
+| M2 | Phòng trong RAM, HTTP, WebSocket lobby; gỡ API rooms cũ | Chưa làm |
+| M3 | Vòng lặp ván qua WebSocket: pha, đồng hồ, cutscene, tạm dừng | Chưa làm |
+| M4 | Lưu lịch sử ván vào Postgres | Chưa làm |
+
+Đã có trong mã (M1.1):
+
+- Cài đặt phòng và giới hạn từng trường: `RoomSettings::apply` trong [settings.rs](../src/domain/game/settings.rs).
+  - Nhận `members` là số người trong phòng, **tính cả chủ phòng**. Số người chơi do `player_count` tính, bỏ quản trò đứng ngoài.
+  - Kiểm tra toàn bộ thay đổi rồi mới ghi. Có lỗi thì cài đặt giữ nguyên, không ghi một nửa.
+  - Đổi chế độ quản trò có thể làm đổi số người chơi, nên giới hạn `max_players` được kiểm tra theo chế độ mới.
+  - Bộ vai không bị kiểm tra lúc chỉnh.
+- Bảng số Sói và bộ vai gợi ý: `wolves_for`, `suggested_roles`. Dưới 5 người dùng mức của 5 người.
+- Kiểm tra bộ vai lúc bắt đầu (đủ 5 người, không vượt `max_players`, còn ít nhất 1 Dân): `RoomSettings::role_setup`. Kết quả `RoleSetup::deck()` là danh sách vai chưa xáo, đủ cho mọi người chơi.
+- Vai và phe Tốt/Xấu: [role.rs](../src/domain/game/role.rs).
+- Lỗi của bộ máy luật: `GameError` trong [mod.rs](../src/domain/game/mod.rs). Lớp realtime (M2) sẽ đổi sang `code` lỗi như sau:
+
+| `GameError` | `code` |
+| --- | --- |
+| `SettingOutOfRange`, `MaxPlayersBelowPlayerCount`, `NoVillagerLeft` | `invalid_settings` |
+| `NotEnoughPlayers` | `not_enough_players` |
+
+Chưa có: chia vai, xử lý đêm, bỏ phiếu, Thợ săn, người yêu, điều kiện thắng.

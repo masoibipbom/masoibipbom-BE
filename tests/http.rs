@@ -1,5 +1,3 @@
-//! Test lớp HTTP không cần database: middleware, định dạng lỗi, validation.
-
 mod common;
 
 use axum::{
@@ -68,7 +66,6 @@ async fn create_room_rejects_invalid_domain_values() {
 async fn create_room_rejects_malformed_payloads() {
     let app = app_without_db();
 
-    // JSON hỏng cú pháp.
     let request = Request::post("/api/v1/rooms")
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from("{ not json"))
@@ -77,7 +74,6 @@ async fn create_room_rejects_malformed_payloads() {
     assert_eq!(res.status, StatusCode::BAD_REQUEST);
     assert_eq!(error_code(&res), "bad_request");
 
-    // Sai kiểu / thừa field.
     for body in [
         json!({ "name": "Làng Sói", "max_players": "mười" }),
         json!({ "name": "Làng Sói", "max_players": 10, "is_admin": true }),
@@ -87,7 +83,6 @@ async fn create_room_rejects_malformed_payloads() {
         assert_eq!(error_code(&res), "bad_request", "body: {body}");
     }
 
-    // Thiếu Content-Type.
     let request = Request::post("/api/v1/rooms")
         .body(Body::from(r#"{"name":"a","max_players":5}"#))
         .unwrap();

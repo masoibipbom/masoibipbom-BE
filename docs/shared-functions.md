@@ -1,6 +1,6 @@
 # Thành phần dùng chung
 
-Mục tra cứu nhanh. Chi tiết và bất biến xem Rustdoc ngay cạnh mã (`cargo doc --open`).
+Mục tra cứu các thành phần dùng chung. Mã `.rs` không có comment hay Rustdoc, nên bất biến và giới hạn quan trọng được ghi tại đây.
 
 ## Cấu hình — [src/config.rs](../src/config.rs)
 

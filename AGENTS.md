@@ -72,7 +72,8 @@ cargo test -- --include-ignored    # tất cả, giống CI
 - **SQL:** chỉ dùng literal `&'static str`, ghép cột bằng `concat!`, giá trị truyền qua `.bind`. Không dùng `format!` hay `AssertSqlSafe` với dữ liệu từ client.
 - **Migration:** tạo file mới `migrations/<YYYYMMDDHHMMSS>_<ten>.sql`. **Không sửa hay xóa migration đã được áp dụng**: SQLx kiểm checksum và app sẽ không khởi động được. Thêm ràng buộc `CHECK` trong DB khớp với quy tắc domain.
 - **Hợp đồng lỗi API:** `{"error":{"code","message"}}`, ánh xạ trong [src/error.rs](src/error.rs). `code` là hợp đồng ổn định, dạng tiếng Anh `snake_case`. Lỗi 5xx chỉ được ghi log, không trả chi tiết cho client. Handler nhận extractor dạng `Result<Json<T>, JsonRejection>` (tương tự cho `Path`, `Query`) rồi dùng `?` để lỗi parse cũng theo đúng định dạng này.
-- **Ngôn ngữ:** thông điệp lỗi, log, comment và tài liệu viết tiếng Việt. Tên định danh trong code, field JSON, route và `code` lỗi viết tiếng Anh.
+- **Không comment trong code** (anh trai chốt ngày 2026-12-14): file `.rs` không được chứa bất kỳ comment nào, kể cả Rustdoc `///`, `//!` và `/* */`. Mã tự giải thích bằng tên rõ ràng; lý do, bất biến, hợp đồng và giới hạn ghi trong `docs/`. Rule chỉ áp dụng cho `.rs`: `Cargo.toml`, `.env.example`, Dockerfile, CI và SQL migration giữ comment như cũ.
+- **Ngôn ngữ:** thông điệp lỗi, log và tài liệu viết tiếng Việt. Tên định danh trong code, field JSON, route và `code` lỗi viết tiếng Anh.
 - **API mới** đặt dưới `/api/v1`. Đổi hợp đồng API thì cập nhật tài liệu tính năng tương ứng.
 
 ### Git
@@ -118,9 +119,9 @@ cargo test -- --include-ignored    # tất cả, giống CI
 ### Hàm, kiểu và module dùng chung
 
 - Duy trì tài liệu chung tại `docs/shared-functions.md` cho các hàm, kiểu, module hoặc tiện ích được thiết kế để nhiều phần của dự án tái sử dụng. Không bắt buộc liệt kê từng hàm nội bộ chỉ phục vụ một nơi.
-- Với mỗi thành phần quan trọng, ghi mục đích, vị trí trong mã, cách sử dụng hoặc ví dụ ngắn, đầu vào/đầu ra, lỗi và các giới hạn hoặc tác dụng phụ cần biết. Liên kết tới mã hoặc Rustdoc khi phù hợp.
+- Với mỗi thành phần quan trọng, ghi mục đích, vị trí trong mã, cách sử dụng hoặc ví dụ ngắn, đầu vào/đầu ra, lỗi và các giới hạn hoặc tác dụng phụ cần biết. Liên kết tới mã khi phù hợp.
 - Khi thêm, sửa tên, thay đổi hợp đồng hoặc loại bỏ thành phần dùng chung, cập nhật tài liệu này và các nơi sử dụng bị ảnh hưởng. Trước khi tạo tiện ích mới, tìm chức năng sẵn có để tránh trùng lặp; chỉ trừu tượng hóa khi có nhu cầu tái sử dụng thực tế.
-- Dùng Rustdoc (`///`, `//!`) cho API công khai hoặc các bất biến, lỗi và hành vi không hiển nhiên cần được giải thích ngay cạnh mã. Tài liệu chung là mục tra cứu, không cần chép lại toàn bộ Rustdoc.
+- Mã không có Rustdoc hay comment (xem quy ước *Không comment trong code*), nên bất biến, lỗi và hành vi không hiển nhiên của thành phần dùng chung phải được ghi trong tài liệu này hoặc tài liệu tính năng tương ứng.
 
 ### Cấu trúc và kiến trúc dự án
 
@@ -136,7 +137,7 @@ cargo test -- --include-ignored    # tất cả, giống CI
 ## Thiết kế và thay đổi mã
 
 - Phân tách trách nhiệm theo cấu trúc đang có: xử lý giao thức, quy tắc nghiệp vụ, truy cập dữ liệu và cấu hình nên có ranh giới rõ ràng. Tránh đưa logic nghiệp vụ vào handler hoặc lặp lại giữa các route khi việc tách ra thực sự hữu ích.
-- Giữ tên module, kiểu, hàm và biến phản ánh ý nghĩa; tuân theo quy ước Rust và repository. Viết comment để giải thích lý do hoặc bất biến khó thấy, không thuật lại điều mã đã thể hiện rõ.
+- Giữ tên module, kiểu, hàm và biến phản ánh ý nghĩa; tuân theo quy ước Rust và repository. Không viết comment; lý do hoặc bất biến khó thấy ghi vào `docs/`.
 - Giữ hợp đồng công khai ổn định khi có thể. Khi thay đổi API, cấu hình hoặc định dạng dữ liệu, kiểm tra nơi sử dụng, cân nhắc tương thích ngược và cập nhật tài liệu, ví dụ, test liên quan.
 - Trước khi thêm dependency, kiểm tra giải pháp và thư viện hiện có, mức độ phù hợp với toolchain và ảnh hưởng đến workspace. Không tự nâng cấp hàng loạt hoặc thay đổi lockfile ngoài nhu cầu công việc.
 - Không để mã thử nghiệm, đoạn code chết, `todo!()` hoặc `unimplemented!()` trên luồng được yêu cầu hoàn thành. Nếu có phần chưa thể hoàn tất vì thiếu điều kiện, nêu rõ trong kết quả và không mô tả như đã hoạt động.

@@ -1,14 +1,3 @@
-//! Lỗi ở ranh giới HTTP và cách chuyển chúng thành response JSON ổn định.
-//!
-//! Định dạng lỗi trả cho client:
-//!
-//! ```json
-//! { "error": { "code": "validation_error", "message": "tên phòng không được để trống" } }
-//! ```
-//!
-//! `code` là hợp đồng ổn định cho client; `message` để hiển thị/debug và có thể đổi.
-//! Lỗi nội bộ chỉ được log, không bao giờ trả chi tiết (SQL, stack trace...) cho client.
-
 use axum::{
     Json,
     extract::rejection::{JsonRejection, PathRejection, QueryRejection},
@@ -23,11 +12,9 @@ pub type AppResult<T> = Result<T, AppError>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
-    /// Dữ liệu vi phạm quy tắc nghiệp vụ.
     #[error(transparent)]
     Validation(#[from] ValidationError),
 
-    /// Request không parse được (JSON sai, path/query sai kiểu, body quá lớn...).
     #[error("{message}")]
     BadRequest { status: StatusCode, message: String },
 
@@ -70,7 +57,6 @@ impl IntoResponse for AppError {
         let (status, code) = self.status_and_code();
 
         let message = if status.is_server_error() {
-            // Ghi đầy đủ chuỗi nguyên nhân vào log, chỉ trả thông điệp chung cho client.
             tracing::error!(error = ?self, "lỗi nội bộ khi xử lý request");
             "đã xảy ra lỗi nội bộ".to_owned()
         } else {

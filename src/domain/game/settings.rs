@@ -1,0 +1,520 @@
+use std::ops::RangeInclusive;
+
+use super::{
+    GameError,
+    role::{Role, RoleToggles, RoleTogglesPatch},
+};
+
+pub const MIN_PLAYERS: u8 = 5;
+pub const MAX_PLAYERS: u8 = 15;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ModeratorMode {
+    HostPlays,
+    HostSpectates,
+    #[default]
+    Auto,
+}
+
+impl ModeratorMode {
+    pub fn host_is_player(self) -> bool {
+        self != Self::HostSpectates
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoleSelection {
+    Suggested,
+    Custom(RoleToggles),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RolesPatch {
+    Suggested,
+    Custom(RoleTogglesPatch),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SettingsPatch {
+    pub max_players: Option<u8>,
+    pub moderator_mode: Option<ModeratorMode>,
+    pub roles: Option<RolesPatch>,
+    pub night_step_secs: Option<u16>,
+    pub discussion_secs: Option<u16>,
+    pub vote_secs: Option<u16>,
+    pub reveal_role_on_death: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RoomSettings {
+    max_players: u8,
+    moderator_mode: ModeratorMode,
+    roles: RoleSelection,
+    night_step_secs: u16,
+    discussion_secs: u16,
+    vote_secs: u16,
+    reveal_role_on_death: bool,
+}
+
+impl Default for RoomSettings {
+    fn default() -> Self {
+        Self {
+            max_players: MAX_PLAYERS,
+            moderator_mode: ModeratorMode::default(),
+            roles: RoleSelection::Suggested,
+            night_step_secs: 25,
+            discussion_secs: 180,
+            vote_secs: 30,
+            reveal_role_on_death: false,
+        }
+    }
+}
+
+impl RoomSettings {
+    pub const MAX_PLAYERS_RANGE: RangeInclusive<u8> = MIN_PLAYERS..=MAX_PLAYERS;
+    pub const NIGHT_STEP_SECS_RANGE: RangeInclusive<u16> = 10..=120;
+    pub const DISCUSSION_SECS_RANGE: RangeInclusive<u16> = 30..=900;
+    pub const VOTE_SECS_RANGE: RangeInclusive<u16> = 10..=120;
+
+    pub fn max_players(&self) -> u8 {
+        self.max_players
+    }
+
+    pub fn moderator_mode(&self) -> ModeratorMode {
+        self.moderator_mode
+    }
+
+    pub fn role_selection(&self) -> RoleSelection {
+        self.roles
+    }
+
+    pub fn roles_customized(&self) -> bool {
+        matches!(self.roles, RoleSelection::Custom(_))
+    }
+
+    pub fn night_step_secs(&self) -> u16 {
+        self.night_step_secs
+    }
+
+    pub fn discussion_secs(&self) -> u16 {
+        self.discussion_secs
+    }
+
+    pub fn vote_secs(&self) -> u16 {
+        self.vote_secs
+    }
+
+    pub fn reveal_role_on_death(&self) -> bool {
+        self.reveal_role_on_death
+    }
+
+    pub fn player_count(&self, members: u8) -> u8 {
+        if self.moderator_mode.host_is_player() {
+            members
+        } else {
+            members.saturating_sub(1)
+        }
+    }
+
+    pub fn roles_for(&self, players: u8) -> RoleToggles {
+        match self.roles {
+            RoleSelection::Suggested => suggested_roles(players),
+            RoleSelection::Custom(toggles) => toggles,
+        }
+    }
+
+    pub fn apply(&mut self, patch: SettingsPatch, members: u8) -> Result<(), GameError> {
+        let mut next = *self;
+
+        if let Some(value) = patch.max_players {
+            next.max_players = in_range("max_players", value, Self::MAX_PLAYERS_RANGE)?;
+        }
+        if let Some(mode) = patch.moderator_mode {
+            next.moderator_mode = mode;
+        }
+        if let Some(value) = patch.night_step_secs {
+            next.night_step_secs = in_range("night_step_secs", value, Self::NIGHT_STEP_SECS_RANGE)?;
+        }
+        if let Some(value) = patch.discussion_secs {
+            next.discussion_secs = in_range("discussion_secs", value, Self::DISCUSSION_SECS_RANGE)?;
+        }
+        if let Some(value) = patch.vote_secs {
+            next.vote_secs = in_range("vote_secs", value, Self::VOTE_SECS_RANGE)?;
+        }
+        if let Some(value) = patch.reveal_role_on_death {
+            next.reveal_role_on_death = value;
+        }
+
+        let players = next.player_count(members);
+        if let Some(roles) = patch.roles {
+            next.roles = match roles {
+                RolesPatch::Suggested => RoleSelection::Suggested,
+                RolesPatch::Custom(partial) => {
+                    RoleSelection::Custom(partial.apply_to(self.roles_for(players)))
+                }
+            };
+        }
+        if players > next.max_players {
+            return Err(GameError::MaxPlayersBelowPlayerCount {
+                max_players: next.max_players,
+                players,
+            });
+        }
+
+        *self = next;
+        Ok(())
+    }
+
+    pub fn role_setup(&self, players: u8) -> Result<RoleSetup, GameError> {
+        if players < MIN_PLAYERS {
+            return Err(GameError::NotEnoughPlayers {
+                min: MIN_PLAYERS,
+                players,
+            });
+        }
+        if players > self.max_players {
+            return Err(GameError::MaxPlayersBelowPlayerCount {
+                max_players: self.max_players,
+                players,
+            });
+        }
+
+        let wolves = wolves_for(players);
+        let specials = self.roles_for(players);
+        if wolves + specials.count() > players - 1 {
+            return Err(GameError::NoVillagerLeft {
+                wolves,
+                specials: specials.count(),
+                players,
+            });
+        }
+
+        Ok(RoleSetup {
+            wolves,
+            specials,
+            villagers: players - wolves - specials.count(),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RoleSetup {
+    pub wolves: u8,
+    pub specials: RoleToggles,
+    pub villagers: u8,
+}
+
+impl RoleSetup {
+    pub fn player_count(&self) -> u8 {
+        self.wolves + self.specials.count() + self.villagers
+    }
+
+    pub fn deck(&self) -> Vec<Role> {
+        let mut deck = Vec::with_capacity(usize::from(self.player_count()));
+        deck.extend(std::iter::repeat_n(
+            Role::Werewolf,
+            usize::from(self.wolves),
+        ));
+        deck.extend(self.specials.enabled());
+        deck.extend(std::iter::repeat_n(
+            Role::Villager,
+            usize::from(self.villagers),
+        ));
+        deck
+    }
+}
+
+pub fn wolves_for(players: u8) -> u8 {
+    match players {
+        ..=6 => 1,
+        7..=10 => 2,
+        _ => 3,
+    }
+}
+
+pub fn suggested_roles(players: u8) -> RoleToggles {
+    RoleToggles {
+        seer: true,
+        guard: true,
+        witch: players >= 6,
+        hunter: players >= 8,
+        cupid: players >= 9,
+    }
+}
+
+fn in_range<T>(field: &'static str, value: T, range: RangeInclusive<T>) -> Result<T, GameError>
+where
+    T: PartialOrd + Copy + Into<u32>,
+{
+    if range.contains(&value) {
+        Ok(value)
+    } else {
+        Err(GameError::SettingOutOfRange {
+            field,
+            min: (*range.start()).into(),
+            max: (*range.end()).into(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn toggles(seer: bool, guard: bool, witch: bool, hunter: bool, cupid: bool) -> RoleToggles {
+        RoleToggles {
+            seer,
+            guard,
+            witch,
+            hunter,
+            cupid,
+        }
+    }
+
+    #[test]
+    fn suggested_setup_matches_rules_table() {
+        let table = [
+            (5, 1, toggles(true, true, false, false, false), 2),
+            (6, 1, toggles(true, true, true, false, false), 2),
+            (7, 2, toggles(true, true, true, false, false), 2),
+            (8, 2, toggles(true, true, true, true, false), 2),
+            (9, 2, toggles(true, true, true, true, true), 2),
+            (10, 2, toggles(true, true, true, true, true), 3),
+            (11, 3, toggles(true, true, true, true, true), 3),
+            (15, 3, toggles(true, true, true, true, true), 7),
+        ];
+        let settings = RoomSettings::default();
+        for (players, wolves, specials, villagers) in table {
+            let setup = settings.role_setup(players).expect("bộ gợi ý luôn hợp lệ");
+            assert_eq!(
+                setup,
+                RoleSetup {
+                    wolves,
+                    specials,
+                    villagers
+                },
+                "{players} người"
+            );
+            assert_eq!(setup.deck().len(), usize::from(players));
+        }
+    }
+
+    #[test]
+    fn suggested_setup_is_valid_for_every_player_count() {
+        let settings = RoomSettings::default();
+        for players in MIN_PLAYERS..=MAX_PLAYERS {
+            let setup = settings.role_setup(players).expect("hợp lệ");
+            assert!(setup.villagers >= 1, "{players} người");
+            assert_eq!(setup.player_count(), players);
+        }
+    }
+
+    #[test]
+    fn below_five_players_shows_five_player_setup() {
+        assert_eq!(wolves_for(3), wolves_for(5));
+        assert_eq!(suggested_roles(3), suggested_roles(5));
+    }
+
+    #[test]
+    fn deck_contains_each_role_once_per_slot() {
+        let setup = RoomSettings::default().role_setup(9).expect("hợp lệ");
+        let deck = setup.deck();
+        let count = |role| deck.iter().filter(|&&r| r == role).count();
+        assert_eq!(count(Role::Werewolf), 2);
+        assert_eq!(count(Role::Villager), 2);
+        for role in [
+            Role::Seer,
+            Role::Guard,
+            Role::Witch,
+            Role::Hunter,
+            Role::Cupid,
+        ] {
+            assert_eq!(count(role), 1, "{role:?}");
+        }
+    }
+
+    #[test]
+    fn start_needs_five_players() {
+        assert_eq!(
+            RoomSettings::default().role_setup(4),
+            Err(GameError::NotEnoughPlayers { min: 5, players: 4 })
+        );
+    }
+
+    #[test]
+    fn custom_roles_must_leave_one_villager() {
+        let mut settings = RoomSettings::default();
+        let patch = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                witch: Some(true),
+                hunter: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        settings
+            .apply(patch, 5)
+            .expect("không kiểm tra bộ vai lúc chỉnh");
+        assert_eq!(
+            settings.role_setup(5),
+            Err(GameError::NoVillagerLeft {
+                wolves: 1,
+                specials: 4,
+                players: 5
+            })
+        );
+        let setup = settings.role_setup(6).expect("hợp lệ");
+        assert_eq!(setup.villagers, 1);
+    }
+
+    #[test]
+    fn suggested_roles_follow_player_count_until_customized() {
+        let mut settings = RoomSettings::default();
+        assert!(!settings.roles_customized());
+        assert!(!settings.roles_for(5).cupid);
+        assert!(settings.roles_for(9).cupid);
+
+        let patch = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                guard: Some(false),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        settings.apply(patch, 5).expect("hợp lệ");
+        assert!(settings.roles_customized());
+        let custom = toggles(true, false, false, false, false);
+        assert_eq!(settings.roles_for(5), custom);
+        assert_eq!(settings.roles_for(9), custom, "không tự cập nhật nữa");
+
+        let reset = SettingsPatch {
+            roles: Some(RolesPatch::Suggested),
+            ..SettingsPatch::default()
+        };
+        settings.apply(reset, 5).expect("hợp lệ");
+        assert!(!settings.roles_customized());
+        assert_eq!(settings.roles_for(9), suggested_roles(9));
+    }
+
+    #[test]
+    fn rejects_out_of_range_values_without_changing_anything() {
+        let cases = [
+            (
+                SettingsPatch {
+                    max_players: Some(4),
+                    ..SettingsPatch::default()
+                },
+                "max_players",
+            ),
+            (
+                SettingsPatch {
+                    max_players: Some(16),
+                    ..SettingsPatch::default()
+                },
+                "max_players",
+            ),
+            (
+                SettingsPatch {
+                    night_step_secs: Some(9),
+                    ..SettingsPatch::default()
+                },
+                "night_step_secs",
+            ),
+            (
+                SettingsPatch {
+                    discussion_secs: Some(901),
+                    ..SettingsPatch::default()
+                },
+                "discussion_secs",
+            ),
+            (
+                SettingsPatch {
+                    vote_secs: Some(121),
+                    ..SettingsPatch::default()
+                },
+                "vote_secs",
+            ),
+        ];
+        for (patch, expected_field) in cases {
+            let mut settings = RoomSettings::default();
+            let patch = SettingsPatch {
+                reveal_role_on_death: Some(true),
+                ..patch
+            };
+            match settings.apply(patch, 5) {
+                Err(GameError::SettingOutOfRange { field, .. }) => {
+                    assert_eq!(field, expected_field);
+                }
+                other => panic!("{expected_field}: kết quả không mong đợi {other:?}"),
+            }
+            assert_eq!(settings, RoomSettings::default());
+        }
+    }
+
+    #[test]
+    fn accepts_boundary_values() {
+        let mut settings = RoomSettings::default();
+        let patch = SettingsPatch {
+            max_players: Some(5),
+            moderator_mode: Some(ModeratorMode::HostPlays),
+            night_step_secs: Some(10),
+            discussion_secs: Some(900),
+            vote_secs: Some(120),
+            reveal_role_on_death: Some(true),
+            roles: None,
+        };
+        settings.apply(patch, 5).expect("hợp lệ");
+        assert_eq!(settings.max_players(), 5);
+        assert_eq!(settings.moderator_mode(), ModeratorMode::HostPlays);
+        assert_eq!(settings.night_step_secs(), 10);
+        assert_eq!(settings.discussion_secs(), 900);
+        assert_eq!(settings.vote_secs(), 120);
+        assert!(settings.reveal_role_on_death());
+    }
+
+    #[test]
+    fn max_players_cannot_go_below_current_players() {
+        let mut settings = RoomSettings::default();
+        let patch = SettingsPatch {
+            max_players: Some(8),
+            ..SettingsPatch::default()
+        };
+        assert_eq!(
+            settings.apply(patch, 10),
+            Err(GameError::MaxPlayersBelowPlayerCount {
+                max_players: 8,
+                players: 10
+            })
+        );
+        assert_eq!(settings.max_players(), MAX_PLAYERS);
+        settings
+            .apply(patch, 8)
+            .expect("bằng số người hiện có thì được");
+    }
+
+    #[test]
+    fn spectating_host_is_not_counted_as_player() {
+        let mut settings = RoomSettings::default();
+        let spectate = SettingsPatch {
+            moderator_mode: Some(ModeratorMode::HostSpectates),
+            ..SettingsPatch::default()
+        };
+        settings
+            .apply(spectate, 16)
+            .expect("15 người chơi + quản trò đứng ngoài");
+        assert_eq!(settings.player_count(16), 15);
+
+        let play = SettingsPatch {
+            moderator_mode: Some(ModeratorMode::HostPlays),
+            ..SettingsPatch::default()
+        };
+        assert_eq!(
+            settings.apply(play, 16),
+            Err(GameError::MaxPlayersBelowPlayerCount {
+                max_players: 15,
+                players: 16
+            })
+        );
+        assert_eq!(settings.moderator_mode(), ModeratorMode::HostSpectates);
+    }
+}

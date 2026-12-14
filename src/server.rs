@@ -1,5 +1,3 @@
-//! Lắp router + middleware và vòng đời HTTP server (khởi động, graceful shutdown).
-
 use std::any::Any;
 
 use anyhow::Context;
@@ -30,7 +28,6 @@ use crate::{
     state::AppState,
 };
 
-/// Chạy server cho tới khi nhận tín hiệu dừng.
 pub async fn run(config: Config) -> anyhow::Result<()> {
     let pool = db::connect(&config.database)
         .await
@@ -61,11 +58,9 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Router đầy đủ middleware. Được export để integration test dùng chung cấu hình thật.
 pub fn build_router(state: AppState, http: &HttpConfig) -> anyhow::Result<Router> {
     let x_request_id = HeaderName::from_static("x-request-id");
 
-    // ServiceBuilder: lớp khai báo trước bọc ngoài cùng (chạy trước với request).
     let middleware = ServiceBuilder::new()
         .layer(SetRequestIdLayer::new(
             x_request_id.clone(),
@@ -87,7 +82,6 @@ pub fn build_router(state: AppState, http: &HttpConfig) -> anyhow::Result<Router
 
     Ok(routes::router()
         .with_state(state)
-        // Giới hạn body do RequestBodyLimitLayer quản lý thống nhất cho mọi route.
         .layer(DefaultBodyLimit::disable())
         .layer(middleware))
 }
@@ -101,7 +95,6 @@ fn cors_layer(origins: &[String]) -> anyhow::Result<CorsLayer> {
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
 
-    // Danh sách rỗng => không cho phép cross-origin nào.
     Ok(CorsLayer::new()
         .allow_origin(origins)
         .allow_methods([
@@ -114,7 +107,6 @@ fn cors_layer(origins: &[String]) -> anyhow::Result<CorsLayer> {
         .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION]))
 }
 
-/// Span cho mỗi request: chỉ ghi method, path và request id (không ghi query/body/header nhạy cảm).
 fn make_span(request: &Request<Body>) -> Span {
     let request_id = request
         .extensions()
