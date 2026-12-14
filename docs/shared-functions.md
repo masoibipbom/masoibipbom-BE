@@ -18,13 +18,14 @@ Mục tra cứu các thành phần dùng chung. Mã `.rs` không có comment hay
 | `Validation(ValidationError)` | 422 | `validation_error` |
 | `BadRequest { status, message }` | theo rejection (400/413/415/422) | `bad_request` |
 | `NotFound(&'static str)` | 404 | `not_found` |
+| `OriginNotAllowed` | 403 | `origin_not_allowed` |
 | `Conflict(LobbyError)` | 409 | `room_full` \| `nickname_taken` \| `game_in_progress` |
 | `Database(sqlx::Error)` | 500 | `internal_error` |
 | `Internal(anyhow::Error)` | 500 | `internal_error` |
 
 - Lỗi 5xx được log đầy đủ ở mức ERROR, client chỉ nhận thông điệp chung.
 - `From<RegistryError>`: `NotFound` → 404 `not_found`, `Lobby(_)` → 409, `NoCodeAvailable` → 500.
-- `From<JsonRejection | PathRejection | QueryRejection>` có sẵn. Trong handler, khai báo extractor dạng `Result<Json<T>, JsonRejection>` rồi dùng `?`.
+- `From<JsonRejection | PathRejection | QueryRejection | WebSocketUpgradeRejection>` có sẵn. Trong handler, khai báo extractor dạng `Result<Json<T>, JsonRejection>` rồi dùng `?`.
 - Thêm biến thể mới thì cập nhật `status_and_code`, test `maps_variants_to_status_codes` và bảng trên.
 
 ## Domain — [src/domain/](../src/domain/)
@@ -33,13 +34,23 @@ Mục tra cứu các thành phần dùng chung. Mã `.rs` không có comment hay
 - **`GameError`**: lỗi của bộ máy luật; bảng ánh xạ sang `code` nằm trong [game-rules.md](game-rules.md#trạng-thái-triển-khai).
 - **`lobby::PlayerToken`**: token bí mật của người chơi. `Debug` in `PlayerToken(***)`; chỉ gọi `expose()` khi trả response hoặc so khớp lúc xác thực.
 - **`game::player::PlayerId`**: định danh người chơi (UUID v7), dùng chung giữa lobby và ván.
+- **`lobby::Lobby`**: trạng thái phòng chờ. Thứ tự `members()` chính là `seat`. Các thao tác `update_settings`, `kick`, `transfer_host`, `leave` trả `LobbyActionError` (`NotHost`, `InvalidPhase`, `InvalidTarget`, `InvalidSettings(GameError)`) và không đổi gì khi lỗi. `leave` trả `LeaveOutcome::RoomEmpty` khi người cuối cùng rời; chủ phòng rời thì người vào sớm nhất còn lại thành chủ phòng. `transfer_host` ở domain không biết ai đang kết nối: luật "chỉ nhượng cho người đang kết nối" do task phòng kiểm tra.
+- **`RoomSettings::preview(players)`**: bộ vai xem trước cho lobby (`wolves`, `specials`, `villagers`, `valid`). Dưới 5 người thì tính như 5 người. `valid = false` khi bộ vai không đủ chỗ cho ít nhất 1 Dân; khi đó `villagers` là 0.
 
-## Phòng trong RAM — [src/realtime/mod.rs](../src/realtime/mod.rs)
+## Phòng trong RAM — [src/realtime/](../src/realtime/)
 
-- **`RoomRegistry::new(idle_timeout)`**: tạo registry rỗng. App thật dùng `ROOM_IDLE_TIMEOUT` (15 phút); test có thể truyền thời gian ngắn hơn.
+- **`RealtimeTimeouts`**: `room_idle` (mặc định 15 phút), `auth` (10 giây), `heartbeat` (60 giây). App thật dùng `RealtimeTimeouts::default()`; test truyền thời gian ngắn hơn.
+- **`RoomRegistry::new(timeouts)`**: tạo registry rỗng.
 - **`create(nickname)`**: sinh mã phòng không trùng, mở task phòng, trả `(RoomCode, Credentials)`. Hàm đồng bộ nhưng phải gọi bên trong tokio runtime vì có `tokio::spawn`.
 - **`join(&code, nickname)`**, **`info(&code)`**: gửi lệnh tới task phòng và chờ trả lời. Phòng không tồn tại hoặc vừa đóng thì trả `RegistryError::NotFound`.
-- **`room_count()`**: số phòng đang mở.
+- **`contains(&code)`**, **`room_count()`**: kiểm tra phòng còn mở và đếm số phòng; đọc trực tiếp bảng phòng, không đi qua task phòng.
+- **`connection::serve(socket, registry, code)`**: chạy toàn bộ vòng đời một kết nối WebSocket (chờ `auth`, heartbeat, giới hạn kích thước và tần suất). Route gọi sau khi đã kiểm tra Origin và phòng tồn tại. Hằng `connection::MAX_FRAME_BYTES` (64 KiB) là giới hạn cứng của frame. Chi tiết hành vi: [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m22).
+- **`protocol`**: parse lệnh client (`protocol::parse`) và dựng message gửi xuống (`ServerMessage`). Hằng `PROTOCOL_VERSION = 1`, `MAX_TEXT_BYTES = 4096`, `MAX_REQ_ID_CHARS = 32`.
+
+## Trạng thái app — [src/state.rs](../src/state.rs)
+
+- **`AppState::new(db, rooms)`**: state dùng chung cho handler.
+- **`with_ws_allowed_origins(&origins)`** / **`ws_origin_allowed(origin)`**: danh sách Origin được mở WebSocket. `build_router` tự nạp từ `HttpConfig::cors_allowed_origins`, nên không cần gọi tay. So khớp chính xác từng chuỗi; thiếu header `Origin` thì không được phép.
 
 ## Database — [src/db.rs](../src/db.rs)
 
@@ -57,5 +68,7 @@ Mục tra cứu các thành phần dùng chung. Mã `.rs` không có comment hay
 
 - **`app_without_db()`**: app với pool lazy trỏ tới cổng không có DB và một `RoomRegistry` mới. Readiness trả 503 sau khoảng 0,5 s. API phòng chạy được vì không cần DB.
 - **`app_with_pool(pool)`**, **`test_pool()`**: `test_pool` đọc `TEST_DATABASE_URL` (không dùng `DATABASE_URL`) và chạy migration.
+- **`app_with_registry(rooms)`**: app không cần DB, dùng `RoomRegistry` do test tạo (để chỉnh timeout và gọi `create`/`join` trực tiếp).
+- **`spawn_server(app) -> SocketAddr`**: chạy app trên `127.0.0.1` với cổng ngẫu nhiên. Test WebSocket cần server thật vì `oneshot` không upgrade được kết nối.
 - **`send(&app, request) -> TestResponse`**: gửi request qua `oneshot`, trả về status, headers và body JSON.
 - **`get(uri)`**, **`json(method, uri, &body)`**, **`error_code(&res)`**: helper dựng request và đọc `error.code`.

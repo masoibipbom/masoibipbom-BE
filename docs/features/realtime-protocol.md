@@ -1,6 +1,6 @@
 # Giao thức realtime (WebSocket)
 
-> **Trạng thái: đang triển khai.** Phần HTTP đã có (M2.1); WebSocket chưa có (M2.2, M3). Các quyết định nghiệp vụ đã được anh trai chốt ngày 2026-12-14. Luật chơi nằm ở [game-rules.md](../game-rules.md). Những chỗ ghi "Claude chọn" là chi tiết kỹ thuật. Khi triển khai, cập nhật tài liệu này cho khớp với mã.
+> **Trạng thái: đang triển khai.** Đã có phần HTTP (M2.1), kết nối WebSocket và các lệnh lobby `update_settings`, `kick`, `transfer_host`, `leave` (M2.2); xem [Hành vi đã triển khai](#hành-vi-đã-triển-khai-m22). Chưa có vòng lặp ván (`start_game`, `return_to_lobby`, lệnh trong ván, quyền quản trò, cutscene, tạm dừng): thuộc M3. Các quyết định nghiệp vụ đã được anh trai chốt ngày 2026-12-14. Luật chơi nằm ở [game-rules.md](../game-rules.md). Những chỗ ghi "Claude chọn" là chi tiết kỹ thuật. Khi triển khai, cập nhật tài liệu này cho khớp với mã.
 
 ## Mục đích và phạm vi
 
@@ -36,7 +36,7 @@ sequenceDiagram
 
 ## Phần HTTP
 
-Định dạng lỗi giữ hợp đồng chung `{"error":{"code","message"}}`. 3 endpoint đầu **đã triển khai ở M2.1**; chi tiết, ví dụ và mã lỗi đầy đủ nằm ở [rooms.md](rooms.md). Endpoint `/ws` thuộc M2.2. API `rooms` cũ (lưu DB) đã bị gỡ, bảng `rooms` bị xóa bằng migration `20261214150000_drop_rooms.sql` (anh trai đã đồng ý).
+Định dạng lỗi giữ hợp đồng chung `{"error":{"code","message"}}`. 3 endpoint đầu **đã triển khai ở M2.1**; chi tiết, ví dụ và mã lỗi đầy đủ nằm ở [rooms.md](rooms.md). Endpoint `/ws` đã triển khai ở M2.2. API `rooms` cũ (lưu DB) đã bị gỡ, bảng `rooms` bị xóa bằng migration `20261214150000_drop_rooms.sql` (anh trai đã đồng ý).
 
 | Method | Path | Body | Kết quả |
 | --- | --- | --- | --- |
@@ -52,8 +52,9 @@ sequenceDiagram
 | Nickname đã có người dùng trong phòng | 409 | `nickname_taken` |
 | Phòng đang chơi; người mới không vào được, người cũ vào lại bằng token | 409 | `game_in_progress` |
 | Nickname sai quy tắc | 422 | `validation_error` |
-
-Cần thêm một biến thể lỗi 409 (`Conflict`) vào `AppError`.
+| Upgrade `/ws` thiếu header `Origin` hoặc Origin không nằm trong `CORS_ALLOWED_ORIGINS` (anh trai chốt ngày 2026-12-14) | 403 | `origin_not_allowed` |
+| Upgrade `/ws` tới phòng không tồn tại hoặc mã sai định dạng | 404 | `not_found` |
+| Gọi `/ws` mà không phải request upgrade WebSocket | 400 (hoặc mã của rejection) | `bad_request` |
 
 **Quy tắc:**
 
@@ -65,7 +66,7 @@ Cần thêm một biến thể lỗi 409 (`Conflict`) vào `AppError`.
 ## Kết nối WebSocket
 
 - Mỗi thiết bị mở 1 kết nối cho 1 phòng. Chỉ dùng **text frame chứa JSON**, mỗi frame tối đa **4 KiB**.
-- **Kiểm tra `Origin`** khi upgrade, so với `CORS_ALLOWED_ORIGINS`. CORS của trình duyệt không bảo vệ WebSocket nên server phải tự kiểm tra.
+- **Kiểm tra `Origin`** khi upgrade, so khớp chính xác với `CORS_ALLOWED_ORIGINS`. CORS của trình duyệt không bảo vệ WebSocket nên server phải tự kiểm tra. Thiếu header `Origin` cũng bị từ chối 403.
 - **Xác thực bằng message đầu tiên**, không đưa token lên URL để tránh lọt vào log của proxy. Sau khi upgrade, client có **10 giây** để gửi `auth`, quá hạn thì server đóng kết nối với mã 4001.
 - Có kết nối mới dùng cùng token thì kết nối cũ bị đóng với mã 4003 `session_replaced`.
 - **Heartbeat:** client gửi `ping` mỗi **25 giây**, server trả `pong`. Server không nhận được message nào trong **60 giây** thì coi người đó đã rớt mạng. Heartbeat cũng giúp server trên Render Free không bị ngủ giữa ván.
@@ -110,6 +111,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
     "status": "in_game",             // lobby | in_game | game_over
     "host_id": "…",
     "settings": { … },               // xem mục Cài đặt phòng
+    "role_setup": { "wolves": 2, "villagers": 3, "valid": true },  // chỉ đọc, xem mục Cài đặt phòng
     "paused": null                   // hoặc {"disconnected":["…"],"resume_votes":["…"]}
   },
   "players": [
@@ -170,7 +172,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | --- | --- | --- | --- |
 | `auth` | `{token, protocol_version}` | Mọi người | Phải là message đầu tiên |
 | `ping` | — | Mọi người | Server trả `pong` |
-| `leave` | — | Mọi người | Rời phòng. Chỉ dùng được ở lobby. Đang chơi thì đóng app sẽ được tính là rớt mạng |
+| `leave` | — | Mọi người | Rời phòng. Chỉ dùng được ở lobby. Server trả `ack` rồi đóng kết nối với mã 4006. Đang chơi thì đóng app sẽ được tính là rớt mạng |
 
 ### Lobby
 
@@ -178,7 +180,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | --- | --- | --- |
 | `update_settings` | object cài đặt (một phần hoặc đủ) | Chủ phòng |
 | `kick` | `{player_id}` | Chủ phòng. Chỉ dùng được ở lobby |
-| `transfer_host` | `{player_id}` | Chủ phòng, dùng được mọi lúc |
+| `transfer_host` | `{player_id}` | Chủ phòng, dùng được mọi lúc. Chỉ nhượng được cho người khác **đang kết nối**; người đang rớt mạng trả `invalid_target` (anh trai chốt ngày 2026-12-14) |
 | `start_game` | — | Chủ phòng. Cần ít nhất 5 người chơi, không tính quản trò đứng ngoài, và bộ vai phải hợp lệ |
 | `return_to_lobby` | — | Chủ phòng, sau khi ván kết thúc, để chơi ván mới |
 
@@ -239,12 +241,22 @@ Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Th�
 | `max_players` | số | 15 | 5..=15. Chỉ đếm người chơi, không tính quản trò đứng ngoài. Không được nhỏ hơn số người chơi đang trong phòng; vi phạm thì trả `invalid_settings`, chủ phòng phải kick bớt người trước |
 | `moderator_mode` | `host_plays` \| `host_spectates` \| `auto` | `auto` | — |
 | `roles` | `{seer, guard, witch, hunter, cupid}` kiểu bool | theo gợi ý | Số Sói tự tính theo số người ([game-rules.md](../game-rules.md)). Khi gửi lên được bỏ bớt trường; trường không gửi giữ theo bộ đang hiển thị. Gửi chuỗi `"suggested"` để quay lại bộ gợi ý. Bộ vai chỉ bị kiểm tra lúc `start_game` |
-| `roles_customized` | bool, chỉ đọc | false | `true` khi chủ phòng đã chỉnh tay bộ vai |
+| `roles_customized` | bool, chỉ đọc | false | `true` khi chủ phòng đã chỉnh tay bộ vai. Gửi trường này lên thì bị `bad_message` |
 | `night_step_secs` | số | 25 | 10..=120 |
 | `discussion_secs` | số | 180 | 30..=900 |
 | `vote_secs` | số | 30 | 10..=120 |
 | `reveal_role_on_death` | bool | false | — |
 | `witch_sees_bite_after_save` | bool | true | `false` thì Phù thủy đã dùng bình cứu sẽ không còn thấy `bitten_id` ở các đêm sau |
+
+`settings.roles` trong `state` là bộ vai đặc biệt đang áp dụng cho số người chơi hiện tại (dưới 5 người thì theo bộ của 5 người). Server gửi kèm `room.role_setup` chỉ đọc (anh trai chốt ngày 2026-12-14) để FE không phải tự chép bảng số Sói:
+
+| Trường | Ý nghĩa |
+| --- | --- |
+| `wolves` | Số Sói theo số người chơi hiện tại (dưới 5 người thì tính như 5) |
+| `villagers` | Số Dân còn lại sau Sói và vai đặc biệt; 0 khi bộ vai không hợp lệ |
+| `valid` | `false` khi Sói + vai đặc biệt không chừa được ít nhất 1 Dân. Không xét điều kiện đủ 5 người: thiếu người thì `start_game` báo `not_enough_players` |
+
+Các số trong `update_settings` vượt quá kiểu dữ liệu (ví dụ `max_players: 300`) vẫn trả `invalid_settings` như số ngoài giới hạn; số âm hoặc sai kiểu thì trả `bad_message`. Trường có giá trị `null` được coi như không gửi.
 
 ## Mã lỗi
 
@@ -273,8 +285,9 @@ Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Th�
 | 4003 | `session_replaced` | Báo "đang mở ở thiết bị khác", **không** tự kết nối lại |
 | 4004 | `room_closed` | Về màn hình chính |
 | 4005 | `unsupported_protocol_version` | Yêu cầu tải lại trang |
+| 4006 | `left`: chính người này vừa gửi `leave` (anh trai chốt ngày 2026-12-14) | Xóa token, về màn hình chính, **không** tự kết nối lại |
 
-Các trường hợp đóng khác (mất mạng, server khởi động lại): client tự kết nối lại theo backoff (1s, 2s, 4s… tối đa 15s) rồi gửi lại `auth` bằng token cũ.
+Các trường hợp đóng khác (mất mạng, server khởi động lại, mã 1000 `heartbeat_timeout`, mã 1013 `try_again_later`): client tự kết nối lại theo backoff (1s, 2s, 4s… tối đa 15s) rồi gửi lại `auth` bằng token cũ. Nếu upgrade trả 404 thì phòng không còn (ví dụ server đã khởi động lại, phòng trong RAM bị mất): client về màn hình chính.
 
 ## Rớt mạng và vào lại
 
@@ -287,6 +300,41 @@ Các trường hợp đóng khác (mất mạng, server khởi động lại): c
 - Quản trò đứng ngoài rớt mạng thì ván **không** tạm dừng; máy tạm thời làm quản trò. Khi chủ phòng vào lại thì lấy lại quyền ngay.
 - Vào lại phòng chỉ cần gửi `auth` với token cũ, server trả `welcome` và `state` đầy đủ.
 
+## Hành vi đã triển khai (M2.2)
+
+Phần này mô tả đúng mã hiện tại: [src/realtime/](../../src/realtime/) và route `/ws` trong [src/routes/rooms.rs](../../src/routes/rooms.rs). Chỗ ghi "Claude chọn" là chi tiết kỹ thuật chưa có trong đặc tả gốc.
+
+**Upgrade.** Thứ tự kiểm tra: Origin (403), mã phòng và phòng còn mở (404), rồi mới upgrade. Phòng đóng trong lúc đang upgrade thì kết nối bị đóng với 4004 sau `auth`.
+
+**Trước `auth`:**
+
+- Mọi lệnh khác `auth`, kể cả `ping`, đều nhận `error` mã `not_authenticated` và kết nối vẫn giữ tới hết 10 giây.
+- Token sai hoặc của người đã bị kick/đã rời thì đóng 4001. `protocol_version` khác 1 thì đóng 4005.
+- `auth` thành công: server gửi `welcome`, rồi `state` cho người này, đồng thời gửi `state` mới cho mọi người khác (trường `connected` đổi).
+- Gửi `auth` lần nữa trên kết nối đã xác thực thì nhận `bad_message`.
+
+**Thứ tự phản hồi.** Lệnh hợp lệ: `ack` trước, sau đó `state` mới cho mọi người đang kết nối. Lệnh bị từ chối: chỉ người gửi nhận `error`, không ai nhận `state`. `ack` không có `req_id` khi client không gửi `req_id` (`{"type":"ack","data":{}}`). `pong` không kèm `req_id`.
+
+**`state` ở lobby.** `phase.kind = "lobby"`; `night`, `step`, `deadline_at`, `votes`, `result` là `null`; `last_deaths` là `[]`. `prompt`, `room.paused`, `you.role`, `you.lover_id`, `you.knowledge` và `players[].role` là `null`; `alive` luôn `true`. `players[].is_spectator` là `true` với chủ phòng khi `moderator_mode = host_spectates`. Mọi thay đổi (người vào phòng qua HTTP, kết nối, mất kết nối, lệnh lobby) đều tăng `version` một đơn vị cho cả phòng. Token không bao giờ xuất hiện trong `state`.
+
+**Lệnh chưa hỗ trợ.** Các lệnh của M3 (`start_game`, `return_to_lobby`, `ready`, lệnh đêm, `vote`, quyền quản trò…) hiện trả `bad_message` "không hỗ trợ lệnh". Sang M3 sẽ đổi thành xử lý thật.
+
+**Kick và rời phòng.**
+
+- `kick`: chủ phòng nhận `ack`; người bị kick bị đóng 4002, token mất hiệu lực, có thể vào lại bằng `POST /rooms/{code}/players`. Kick chính mình hoặc người không có trong phòng trả `invalid_target`.
+- `leave`: người rời nhận `ack` rồi bị đóng 4006. Chủ phòng rời thì người vào sớm nhất còn lại thành chủ phòng. Người cuối cùng rời thì phòng bị xóa ngay.
+
+**Giới hạn (Claude chọn phần chi tiết):**
+
+- Text frame tối đa 4 KiB. Lớn hơn thì trả `bad_message`, kết nối vẫn giữ. Frame vượt **64 KiB** thì thư viện ngắt kết nối luôn.
+- Binary frame trả `bad_message`. Frame ping/pong cấp giao thức WebSocket được chấp nhận và tính là có hoạt động, nhưng không thay cho `ping` JSON của client.
+- Giới hạn tần suất đếm theo cửa sổ cố định 1 giây, tính mọi text/binary frame (kể cả trước `auth` và `ping`). Message thứ 11 trở đi trong cửa sổ nhận `rate_limited`, kèm `req_id` nếu message parse được.
+- 60 giây không nhận frame nào thì server đóng với mã **1000** `heartbeat_timeout`. Client nên kết nối lại như trường hợp mất mạng.
+- Mỗi kết nối có hàng đợi gửi 64 message. Client nhận không kịp làm đầy hàng đợi thì bị đóng với mã **1013** `try_again_later` và được coi là mất kết nối.
+- Server khởi động lại thì mọi phòng trong RAM mất; kết nối bị ngắt không có close frame và lần upgrade sau trả 404.
+
+**Đồng hồ xóa phòng.** Chỉ chạy khi phòng không còn kết nối nào, tính lại từ đầu mỗi lần người cuối cùng ngắt. Phòng vừa tạo qua HTTP mà chưa ai kết nối cũng bị xóa sau 15 phút.
+
 ## Bảo mật và giới hạn
 
 - Token là bí mật. Không ghi token vào log, không đưa lên URL.
@@ -294,10 +342,14 @@ Các trường hợp đóng khác (mất mạng, server khởi động lại): c
 - Mọi hành động đều được kiểm tra ở server: đúng pha, đúng vai, mục tiêu hợp lệ. Client có sửa JS cũng không gian lận được.
 - Kết quả của thao tác giả không bao giờ ảnh hưởng tới ván.
 
-## Kiểm thử dự kiến
+## Kiểm thử
 
-- Unit test bộ máy luật: mọi vai, tương tác giữa các vai, điều kiện thắng, thao tác giả, ẩn thông tin trong `state` của từng người.
-- Integration test qua WebSocket bằng `tokio-tungstenite`, với nhiều client giả chơi trọn một ván: auth, vào lại, `session_replaced`, tạm dừng và chơi tiếp, `rate_limited`, frame quá lớn, `Origin` sai.
+Đã có:
+
+- Unit test bộ máy luật (M1), thao tác lobby ([src/domain/lobby.rs](../../src/domain/lobby.rs)), parse lệnh và mã đóng ([src/realtime/protocol.rs](../../src/realtime/protocol.rs)), hình dạng `state` ở lobby ([src/realtime/view.rs](../../src/realtime/view.rs)) và bộ giới hạn tần suất.
+- Integration test [tests/ws.rs](../../tests/ws.rs) chạy server thật trên cổng ngẫu nhiên, client là `tokio-tungstenite`. Các ca: Origin thiếu/sai, phòng không tồn tại, `welcome` + `state`, token hoặc phiên bản sai, quá hạn `auth`, lệnh trước `auth`, `session_replaced`, message hỏng/quá lớn/binary, `rate_limited`, `update_settings`, `kick`, `transfer_host`, `leave`, heartbeat và đồng hồ xóa phòng. Chạy bằng `cargo test --test ws`, không cần DB.
+
+Còn chờ M3: nhiều client giả chơi trọn một ván, ẩn thông tin trong ván, vào lại giữa ván, tạm dừng và chơi tiếp.
 
 ## Còn chờ quyết định
 
