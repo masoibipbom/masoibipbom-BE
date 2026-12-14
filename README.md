@@ -86,6 +86,8 @@ docker run --rm -p 8080:8080 -e DATABASE_URL=... masoibipbom
 
 Image runtime dùng `distroless/cc`: không có shell, chạy bằng user `nonroot`, log mặc định dạng JSON.
 
+Trên Render, đặt `APP_HOST=0.0.0.0` trong **Environment** nếu service đang ghi đè địa chỉ bind của Dockerfile. Nếu log vẫn hiện `addr=127.0.0.1:8080`, Render sẽ không phát hiện được cổng. Khi chỉ đổi biến runtime và đã có bản build, chọn **Save and deploy** để dùng lại bản build. [Cấu hình cổng trên Render](https://render.com/docs/web-services#port-binding) · [Lưu biến môi trường](https://render.com/docs/configure-environment-variables#in-the-render-dashboard)
+
 ## 5. Thêm tính năng mới
 
 Quy trình từng bước (migration → domain → repository hoặc realtime → routes → test → tài liệu) và quy ước code nằm trong [docs/project-structure.md](docs/project-structure.md#thêm-một-tính-năng-mới-ví-dụ-players) và [AGENTS.md](AGENTS.md). Mỗi tính năng cần có file tài liệu riêng trong `docs/features/`.
