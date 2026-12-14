@@ -10,11 +10,69 @@
 - Nếu không biết chính xác tên mô hình, nói rõ điều đó; không tự đoán hoặc giả nhận tên mô hình.
 - Mặc định trả lời bằng tiếng Việt; giữ nguyên thuật ngữ kỹ thuật khi cần để tránh hiểu sai.
 
+## Tổng quan dự án
+
+Backend cho game **Ma Sói Bịp Bợm**. Các lựa chọn dưới đây **đã được chốt**. Không đổi framework, database, runtime hay thư viện lõi nếu anh trai chưa đồng ý.
+
+| Thành phần | Lựa chọn |
+| --- | --- |
+| Ngôn ngữ | Rust 1.100, edition 2024, cố định qua `rust-toolchain.toml` |
+| Web | Axum 0.8 + tower-http 0.7 trên Tokio |
+| Database | PostgreSQL qua SQLx 0.9 (query runtime `query_as` + `.bind`, chưa dùng macro `query!`), TLS bằng rustls |
+| Lỗi | `thiserror` cho lỗi có kiểu (`AppError`, `ValidationError`), `anyhow` cho lỗi khởi động |
+| Log | `tracing`. Định dạng `pretty`/`json` qua `LOG_FORMAT`, mức log qua `RUST_LOG` |
+
+- Cấu trúc thư mục và luồng xử lý: [docs/project-structure.md](docs/project-structure.md).
+- Thành phần dùng chung: [docs/shared-functions.md](docs/shared-functions.md).
+- Tài liệu tính năng: [docs/features/](docs/features/).
+- Hướng dẫn cài đặt và chạy: [README.md](README.md).
+
+### Lệnh thường dùng
+
+```bash
+cargo run                          # chạy server, đọc cấu hình từ .env
+cargo fmt --all -- --check         # kiểm tra định dạng
+cargo clippy --all-targets         # lint
+cargo test                         # unit + integration KHÔNG cần DB
+cargo test -- --ignored            # chỉ test cần DB (đọc TEST_DATABASE_URL)
+cargo test -- --include-ignored    # tất cả, giống CI
+```
+
+- Test cần DB được đánh dấu `#[ignore = "cần PostgreSQL: đặt TEST_DATABASE_URL"]`. Mỗi test tự xóa các dòng nó tạo. Không chạy test này nếu anh trai chưa cho phép ghi vào DB mà `TEST_DATABASE_URL` đang trỏ tới.
+- CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) chạy fmt, clippy và `cargo test --locked -- --include-ignored` với một Postgres service.
+
+### Môi trường Windows
+
+- Máy dev dùng toolchain **`x86_64-pc-windows-gnu`** và **WinLibs GCC** (cung cấp `gcc`, `dlltool`, `as` cho `ring`/`windows-sys`), không có MSVC.
+- Lỗi `gcc.exe not found` hoặc `dlltool.exe not found` nghĩa là WinLibs chưa có trong PATH của shell hiện tại. Mở terminal mới hoặc thêm thư mục `mingw64\bin` của WinLibs vào PATH; **đừng** đổi TLS backend hay bỏ dependency để né lỗi này.
+- Trong Git Bash của agent, `~` có thể không trỏ đúng thư mục user. Dùng đường dẫn tuyệt đối tới `.cargo\bin`.
+
+### Cấu hình, secrets và database thật
+
+- Cấu hình đọc từ biến môi trường qua [src/config.rs](src/config.rs). Danh sách biến nằm trong [.env.example](.env.example). Thêm biến mới thì cập nhật cả `Config::from_lookup`, test cấu hình và `.env.example`.
+- `.env` chứa thông tin đăng nhập thật và đã được git ignore. **Không** đọc giá trị của nó ra câu trả lời, log, tài liệu hay commit. Giá trị nhạy cảm trong code được bọc bằng `config::Secret`.
+- `DATABASE_URL` và `TEST_DATABASE_URL` trong `.env` có thể trỏ tới **DB cloud thật (Neon)**. Mọi lệnh ghi, xóa hoặc đổi schema trên DB đó đều cần anh trai cho phép trong phiên hiện tại. Lệnh chỉ đọc như `SELECT 1` hay health check thì được phép chạy.
+- Neon: chạy migration bằng host **không** có `-pooler`, vì SQLx cần advisory lock theo session. Giữ `sslmode=verify-full`. SQLx chưa hỗ trợ `channel_binding`, nên đừng thêm tham số này vào URL.
+
+### Quy ước riêng của dự án
+
+- **Phân lớp:** `routes` → `domain` ← `repository`. `domain` không import `axum`/`sqlx`. Kiểu domain chỉ được tạo qua constructor có kiểm tra. Repository nhận `impl PgExecutor`, đọc dữ liệu vào struct `*Row` rồi chuyển sang domain bằng `TryFrom`. Chỉ thêm `src/service/` khi logic nghiệp vụ thực sự cần, ví dụ transaction nhiều bước.
+- **SQL:** chỉ dùng literal `&'static str`, ghép cột bằng `concat!`, giá trị truyền qua `.bind`. Không dùng `format!` hay `AssertSqlSafe` với dữ liệu từ client.
+- **Migration:** tạo file mới `migrations/<YYYYMMDDHHMMSS>_<ten>.sql`. **Không sửa hay xóa migration đã được áp dụng**: SQLx kiểm checksum và app sẽ không khởi động được. Thêm ràng buộc `CHECK` trong DB khớp với quy tắc domain.
+- **Hợp đồng lỗi API:** `{"error":{"code","message"}}`, ánh xạ trong [src/error.rs](src/error.rs). `code` là hợp đồng ổn định, dạng tiếng Anh `snake_case`. Lỗi 5xx chỉ được ghi log, không trả chi tiết cho client. Handler nhận extractor dạng `Result<Json<T>, JsonRejection>` (tương tự cho `Path`, `Query`) rồi dùng `?` để lỗi parse cũng theo đúng định dạng này.
+- **Ngôn ngữ:** thông điệp lỗi, log, comment và tài liệu viết tiếng Việt. Tên định danh trong code, field JSON, route và `code` lỗi viết tiếng Anh.
+- **API mới** đặt dưới `/api/v1`. Đổi hợp đồng API thì cập nhật tài liệu tính năng tương ứng.
+
+### Git
+
+- Chỉ commit hoặc push khi anh trai yêu cầu. Khi đang ở `main`, tạo nhánh mới trước khi commit.
+- Không commit `.env`, `target/` hoặc file chứa secrets. Commit `Cargo.lock`, vì đây là ứng dụng.
+
 ## Phạm vi và thứ tự ưu tiên
 
 - Tuân theo chỉ dẫn hệ thống, nhà phát triển và yêu cầu trực tiếp của anh trai; áp dụng hướng dẫn trong tệp này cho toàn bộ repository, cùng hướng dẫn cụ thể hơn tại thư mục con nếu có.
 - Khi làm việc với Rust backend, đọc và áp dụng [skill rust-backend](.agents/skills/rust-backend/SKILL.md). Đọc thêm các tài liệu tham chiếu được skill chỉ định theo nội dung công việc.
-- Kiểm tra mã nguồn, `Cargo.toml`, lockfile, công cụ CI và quy ước sẵn có trước khi thay đổi. Dự án mới hoặc thiếu cấu hình không mặc nhiên đồng nghĩa với một framework, cơ sở dữ liệu hay kiến trúc cụ thể.
+- Kiểm tra mã nguồn, `Cargo.toml`, lockfile, công cụ CI và quy ước sẵn có trước khi thay đổi. Stack đã chốt nằm ở mục [Tổng quan dự án](#tổng-quan-dự-án). Với phần mới chưa có tiền lệ, ví dụ WebSocket, xác thực hay cache, không tự mặc định thư viện hay kiến trúc khi chưa trao đổi với anh trai.
 - Giữ thay đổi tập trung vào yêu cầu; không ghi đè hoặc xóa thay đổi của người khác. Không tự ý thực hiện thao tác phá hủy dữ liệu, triển khai hoặc gửi thông tin ra bên ngoài khi chưa có phạm vi cho phép.
 
 ## Cách thực hiện
@@ -56,7 +114,12 @@
 
 - Duy trì sơ đồ cấu trúc tại `docs/project-structure.md`. Thể hiện cây thư mục có chú thích cho các thư mục và tệp chính; mô tả trách nhiệm của từng phần, điểm khởi động và luồng xử lý chính khi có thể xác định từ mã.
 - Nếu tương tác giữa các thành phần phức tạp, bổ sung sơ đồ Mermaid ngắn hoặc mô tả luồng dữ liệu; chỉ vẽ các thành phần và quan hệ thực sự tồn tại. Không liệt kê `target/`, file sinh tự động hoặc từng tệp nhỏ nếu không giúp hiểu kiến trúc.
-- Cập nhật sơ đồ khi thêm, xóa, di chuyển hoặc thay đổi vai trò đáng kể của module, thư mục hoặc thành phần. Không xem một kiến trúc mẫu là bắt buộc khi dự án chưa triển khai.
+- Cập nhật sơ đồ khi thêm, xóa, di chuyển hoặc thay đổi vai trò đáng kể của module, thư mục hoặc thành phần.
+
+### Phân vai README và `docs/`
+
+- `README.md` là cửa vào. Chỉ chứa giới thiệu, cài đặt, cách chạy, lệnh kiểm tra, Docker và liên kết sang `docs/`. Không chép lại chi tiết API hay cấu trúc vào README.
+- `docs/` là nguồn chi tiết duy nhất về cấu trúc, thành phần dùng chung và từng tính năng.
 
 ## Thiết kế và thay đổi mã
 
@@ -78,6 +141,11 @@
 - Kiểm thử hành vi quan trọng, bao gồm trường hợp thành công, lỗi và biên phù hợp; ưu tiên test kiểm chứng kết quả có thể quan sát thay vì sao chép cách triển khai. Với API, database hoặc phân quyền, kiểm tra các ranh giới và bất biến bị ảnh hưởng.
 - Chọn phạm vi kiểm tra theo thay đổi và cấu hình dự án. Xem xét `cargo fmt --all -- --check`, `cargo clippy` và `cargo test`; dùng package, target và feature phù hợp, không giả định mọi tổ hợp feature đều hợp lệ.
 - Trước khi báo hoàn tất, xem lại diff, tài liệu bắt buộc, liên kết, secrets và kết quả kiểm tra. Nếu không thể chạy bước nào, ghi rõ lý do và ảnh hưởng; không tự ý chỉnh sửa hoặc xóa thay đổi của người khác.
+- Checklist hoàn tất cho thay đổi mã:
+  1. `cargo fmt --all -- --check`, `cargo clippy --all-targets` và `cargo test` đều qua.
+  2. Nếu thay đổi chạm tới repository, SQL hoặc migration và có quyền dùng DB, chạy thêm `cargo test -- --ignored`. Nếu không chạy, ghi rõ.
+  3. Tài liệu trong `docs/` và `.env.example` đã được cập nhật nếu thay đổi có liên quan.
+  4. Không file nào sắp commit chứa secrets.
 
 ## Quy tắc Rust
 

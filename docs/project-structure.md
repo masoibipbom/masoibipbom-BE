@@ -1,0 +1,89 @@
+# Cấu trúc dự án
+
+## Cây thư mục
+
+```text
+.
+├── Cargo.toml / Cargo.lock    # dependency; lockfile được commit vì đây là ứng dụng
+├── rust-toolchain.toml        # cố định Rust 1.100 + rustfmt/clippy
+├── build.rs                   # rebuild khi migrations/ đổi (migration được nhúng vào binary)
+├── .env.example               # mẫu biến môi trường; .env thật bị git ignore
+├── migrations/                # SQL migration của SQLx: <YYYYMMDDHHMMSS>_<ten>.sql
+├── src/
+│   ├── main.rs                # entrypoint: nạp .env → Config → telemetry → server::run
+│   ├── lib.rs                 # khai báo module để integration test dùng lại
+│   ├── config.rs              # đọc + kiểm tra biến môi trường; Secret che giá trị nhạy cảm
+│   ├── telemetry.rs           # khởi tạo tracing (pretty / json, RUST_LOG)
+│   ├── server.rs              # lắp router + middleware, bind, graceful shutdown
+│   ├── state.rs               # AppState dùng chung (PgPool)
+│   ├── db.rs                  # tạo pool, MIGRATOR, chạy migration
+│   ├── error.rs               # AppError → JSON lỗi chuẩn + mã HTTP
+│   ├── domain/                # quy tắc nghiệp vụ thuần, không biết HTTP/SQL
+│   │   ├── mod.rs             #   ValidationError
+│   │   ├── pagination.rs      #   Page (limit/offset có giới hạn)
+│   │   └── room.rs            #   RoomName, MaxPlayers, RoomStatus, NewRoom, Room
+│   ├── repository/            # truy cập PostgreSQL (SQLx, query có tham số)
+│   │   ├── mod.rs             #   quy ước + decode_error
+│   │   └── room.rs            #   insert / find_by_id / list
+│   └── routes/                # lớp HTTP: route, DTO, handler
+│       ├── mod.rs             #   ghép router, nest /api/v1, fallback 404
+│       ├── health.rs          #   /health/live, /health/ready
+│       └── rooms.rs           #   /api/v1/rooms
+├── tests/
+│   ├── common/mod.rs          # helper: dựng app, gửi request, đọc JSON
+│   ├── http.rs                # test HTTP không cần DB
+│   └── rooms_db.rs            # test với PostgreSQL thật (#[ignore] mặc định)
+├── docs/                      # tài liệu chi tiết (file này, shared-functions, features/)
+├── Dockerfile                 # multi-stage → distroless/cc, user nonroot
+├── docker-compose.yml         # Postgres local (+ API)
+└── .github/workflows/ci.yml   # fmt + clippy + test (kèm Postgres service)
+```
+
+## Phân lớp
+
+```mermaid
+flowchart LR
+    routes["routes (HTTP)"] --> domain["domain (nghiệp vụ)"]
+    routes --> repository["repository (SQLx)"]
+    repository --> domain
+    repository --> db[(PostgreSQL)]
+```
+
+- **`domain`**: không import `axum`, `sqlx` hay các lớp khác. Giá trị chỉ được tạo qua constructor có kiểm tra, nên nhận được kiểu domain là tin được bất biến.
+- **`repository`**: nhận `impl PgExecutor` (pool hoặc transaction), đọc vào `*Row` rồi `TryFrom` sang domain. Dữ liệu sai bất biến trả về `sqlx::Error::Decode`.
+- **`routes`**: parse input → tạo kiểu domain → gọi repository → trả DTO. DTO (`*Request`, `*Response`) tách khỏi kiểu domain.
+- Chưa có lớp `service/`. Chỉ thêm khi một tính năng cần logic nhiều bước hoặc transaction trải trên nhiều repository.
+
+## Luồng khởi động
+
+1. `main` nạp `.env` (nếu có), gọi `Config::from_env()`. Thiếu hoặc sai biến thì dừng với thông báo, không in giá trị.
+2. `telemetry::init` đăng ký subscriber theo `LOG_FORMAT` và `RUST_LOG`.
+3. `server::run` kết nối DB (fail fast), chạy migration nếu `DATABASE_RUN_MIGRATIONS=true`, dựng router, bind `APP_HOST:APP_PORT`.
+4. Khi nhận Ctrl+C hoặc SIGTERM: ngừng nhận kết nối mới, chờ request đang chạy, đóng pool.
+
+## Luồng một request
+
+Middleware xếp từ ngoài vào trong, xem `build_router` trong [src/server.rs](../src/server.rs):
+
+1. `SetRequestId`: sinh `x-request-id` (UUID) nếu client không gửi.
+2. `Trace`: mở span `http_request` gồm method, path, request_id; log response ở mức INFO.
+3. `PropagateRequestId`: trả `x-request-id` về client.
+4. `CatchPanic`: panic trong handler thành 500 JSON `internal_error`.
+5. `Cors`: chỉ các origin trong `CORS_ALLOWED_ORIGINS`.
+6. `Timeout`: quá `HTTP_REQUEST_TIMEOUT_SECS` thì trả 408.
+7. `RequestBodyLimit`: body vượt `HTTP_BODY_LIMIT_BYTES` thì trả 413.
+8. Router → handler → `AppResult<T>`. Lỗi được đổi sang JSON bởi `AppError::into_response`.
+
+## Thêm một tính năng mới (ví dụ `players`)
+
+1. **Migration**: tạo file mới `migrations/<YYYYMMDDHHMMSS>_create_players.sql`. Thêm ràng buộc `CHECK` khớp quy tắc domain. Không sửa migration đã áp dụng.
+2. **Domain**: viết `src/domain/player.rs` gồm kiểu có kiểm tra và unit test. Thêm biến thể vào `ValidationError` nếu cần.
+3. **Repository**: viết `src/repository/player.rs` gồm `PlayerRow`, `TryFrom<PlayerRow> for Player` và các hàm query. SQL viết dạng literal, ghép cột bằng `concat!`, giá trị truyền qua `.bind`.
+4. **Routes**: viết `src/routes/players.rs` gồm DTO, handler và `pub fn router()`. Sau đó gọi `.merge(players::router())` trong `api_v1()`.
+5. **Test**:
+   - Case không cần DB: thêm vào `tests/http.rs` hoặc một file mới.
+   - Case cần DB: đặt trong file `tests/*_db.rs`, đánh dấu `#[ignore = "cần PostgreSQL: đặt TEST_DATABASE_URL"]` và tự dọn dữ liệu.
+6. **Tài liệu**:
+   - Viết `docs/features/players.md`.
+   - Cập nhật cây thư mục ở trên và [shared-functions.md](shared-functions.md) nếu có thành phần dùng chung mới.
+   - Thêm link vào README.
