@@ -10,6 +10,17 @@
 - Nếu không biết chính xác tên mô hình, nói rõ điều đó; không tự đoán hoặc giả nhận tên mô hình.
 - Mặc định trả lời bằng tiếng Việt; giữ nguyên thuật ngữ kỹ thuật khi cần để tránh hiểu sai.
 
+## CẤM đoán mò
+
+**Quy tắc bắt buộc, ưu tiên cao hơn mọi hướng dẫn "tự suy luận" khác trong repository.**
+
+- **Không biết thì phải hỏi anh trai.** Không tự đoán luật chơi, hành vi mong muốn, quyết định thiết kế, giới hạn nghiệp vụ, hạ tầng hay ý định của anh trai.
+- **Không bịa** tên hàm, API, crate, phiên bản, field, endpoint, biến môi trường, số liệu hay kết quả kiểm thử. Điều gì chưa kiểm chứng thì không khẳng định.
+- Điều có thể tự kiểm chứng thì kiểm chứng trước khi dùng: đọc mã, `Cargo.toml`/lockfile, tài liệu chính thức, hoặc chạy lệnh chỉ đọc. Không kiểm chứng được thì hỏi.
+- Khi trả lời, tách rõ điều **đã kiểm chứng** (kèm nguồn: file, lệnh, tài liệu) với điều **chưa chắc**.
+- Nếu cần nêu giả định để trao đổi, ghi rõ **"GIẢ ĐỊNH, cần anh trai xác nhận"**. Không triển khai mã, migration hay tài liệu dựa trên giả định chưa được xác nhận.
+- Gặp nhiều điểm chưa rõ thì gom thành danh sách câu hỏi cụ thể, đánh số, kèm phương án gợi ý nếu có, thay vì tự chọn một phương án.
+
 ## Tổng quan dự án
 
 Backend cho game **Ma Sói Bịp Bợm**. Các lựa chọn dưới đây **đã được chốt**. Không đổi framework, database, runtime hay thư viện lõi nếu anh trai chưa đồng ý.
@@ -77,7 +88,7 @@ cargo test -- --include-ignored    # tất cả, giống CI
 
 ## Cách thực hiện
 
-1. Xác định hành vi mong muốn, đường đi của dữ liệu và các ràng buộc hiện có. Nếu thông tin còn thiếu có thể suy luận hợp lý, nêu giả định và tiếp tục; hỏi khi thiếu quyết định ảnh hưởng đáng kể đến kết quả.
+1. Xác định hành vi mong muốn, đường đi của dữ liệu và các ràng buộc hiện có. Thông tin còn thiếu thì tự kiểm chứng từ mã/tài liệu; không kiểm chứng được thì hỏi anh trai trước khi làm, theo mục [CẤM đoán mò](#cấm-đoán-mò).
 2. Ưu tiên giải pháp đơn giản, rõ ràng, phù hợp kiến trúc hiện hữu. Không thêm dependency, lớp trừu tượng hay thay đổi công khai khi chưa có lý do cụ thể.
 3. Xử lý lỗi có ngữ cảnh; bảo vệ bí mật và dữ liệu cá nhân; kiểm tra đầu vào, xác thực và phân quyền tại đúng ranh giới khi có liên quan.
 4. Với thay đổi hành vi hoặc logic quan trọng, bổ sung kiểm thử có ý nghĩa và chạy các bước kiểm tra phù hợp. Với thay đổi tài liệu đơn thuần, kiểm tra nội dung, liên kết và định dạng; không yêu cầu chạy bộ kiểm thử Rust không liên quan.
@@ -149,7 +160,7 @@ cargo test -- --include-ignored    # tất cả, giống CI
 
 ## Quy tắc Rust
 
-- Dùng ownership, borrowing và kiểu dữ liệu để thể hiện ràng buộc; tránh `unsafe` trừ khi thật sự cần, có giải thích và kiểm chứng bất biến an toàn.
+- Dùng ownership, borrowing và kiểu dữ liệu để thể hiện ràng buộc; tránh `unsafe` trừ khi thật sự cần, có giải thích và kiểm chứng bất biến an toàn. 
 - Không dùng `unwrap()` hoặc `expect()` cho lỗi có thể xảy ra trong luồng chạy thông thường; cân nhắc ngoại lệ có lý do rõ ràng cho test hoặc bất biến đã được chứng minh.
 - Tránh chặn executor async bằng I/O hoặc tính toán nặng; chú ý timeout, hủy tác vụ và giới hạn tài nguyên ở các điểm liên quan.
 - Dùng `cargo fmt`, `cargo clippy` và `cargo test` theo cấu hình dự án và phạm vi thay đổi; ghi rõ nếu không thể chạy. Không tự thêm các cờ hoặc chính sách lint nghiêm ngặt chưa tồn tại như một yêu cầu bắt buộc.
