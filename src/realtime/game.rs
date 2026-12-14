@@ -39,15 +39,15 @@ pub enum Cutscene {
 impl Cutscene {
     pub fn secs(self) -> u32 {
         match self {
-            Cutscene::NightFalls => 9,
-            Cutscene::DawnNoDeath => 5,
+            Cutscene::NightFalls => 11,
+            Cutscene::DawnNoDeath => 11,
             Cutscene::DawnDeaths => 11,
             Cutscene::Lynch => 13,
-            Cutscene::NoLynch => 5,
+            Cutscene::NoLynch => 13,
             Cutscene::HunterShot => 13,
             Cutscene::CupidPair => 16,
             Cutscene::LoverDied => 9,
-            Cutscene::WinWerewolves => 9,
+            Cutscene::WinWerewolves => 11,
             Cutscene::WinVillage => 9,
             Cutscene::WinLovers => 9,
             Cutscene::NoWinner => 7,
@@ -673,9 +673,12 @@ mod tests {
 
     #[test]
     fn cutscene_secs_cover_the_real_videos() {
-        assert_eq!(Cutscene::NightFalls.secs(), 9);
+        assert_eq!(Cutscene::NightFalls.secs(), 11);
         assert_eq!(Cutscene::CupidPair.secs(), 16);
-        assert_eq!(Cutscene::DawnNoDeath.secs(), 5);
+        assert_eq!(Cutscene::DawnNoDeath.secs(), 11);
+        assert_eq!(Cutscene::NoLynch.secs(), 13);
+        assert_eq!(Cutscene::WinWerewolves.secs(), 11);
+        assert_eq!(Cutscene::WinVillage.secs(), 9);
         assert_eq!(Cutscene::NoWinner.secs(), 7);
     }
 

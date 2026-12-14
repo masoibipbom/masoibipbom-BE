@@ -370,19 +370,20 @@ Mã: [src/realtime/game.rs](../../src/realtime/game.rs) (đồng hồ ván, ánh
 - Thời lượng pha: `role_reveal` 30 giây; mỗi bước đêm `night_step_secs`; `dawn` **5 giây sau video** (`DAWN_HOLD_SECS`, anh trai chốt); `hunter_shot` 20 giây; `discussion` `discussion_secs`; `vote` `vote_secs`.
 - Chuyển giữa các bước trong cùng một đêm không có cutscene.
 
-Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh trai giao ngày 2026-12-14 (nằm ở repo FE, `public/cutscenes/`) rồi làm tròn lên theo giây để video chắc chắn chiếu xong trước khi đồng hồ pha chạy. Đổi video thì cập nhật bảng này và mã:
+Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh trai giao ngày 2026-12-14 (nằm ở repo FE, `public/cutscenes/`; `dawn_no_death`, `lynch`, `night_falls`, `no_lynch`, `win_werewolves` được thay bản mới cùng ngày và đo lại) rồi làm tròn lên theo giây để video chắc chắn chiếu xong trước khi đồng hồ pha chạy. Đổi video thì cập nhật bảng này và mã:
 
 | `cutscene` | Video thật | Server chờ |
 | --- | --- | --- |
-| `night_falls` | 8,04 s | 9 s |
-| `dawn_no_death` | 4,03 s | 5 s |
+| `night_falls` | 10,03 s | 11 s |
+| `dawn_no_death` | 10,03 s | 11 s |
 | `dawn_deaths` | 10,03 s | 11 s |
 | `lynch` | 12,03 s | 13 s |
-| `no_lynch` | 4,03 s | 5 s |
+| `no_lynch` | 12,03 s | 13 s |
 | `hunter_shot` | 12,03 s | 13 s |
 | `cupid_pair` | 15,04 s | 16 s |
 | `lover_died` | 8,04 s | 9 s |
-| `win_werewolves`, `win_village`, `win_lovers` | 8,04 s | 9 s |
+| `win_werewolves` | 10,03 s | 11 s |
+| `win_village`, `win_lovers` | 8,04 s | 9 s |
 | `no_winner` | 6,04 s | 7 s |
 
 | Khi | `cutscene` |
@@ -509,4 +510,4 @@ Chưa có integration test cho trường hợp Thợ săn đã chết rớt mạ
 
 ## Còn chờ quyết định
 
-- Một số video thật lệch quy cách trong [cutscene-prompt.md](../cutscene-prompt.md): `cupid_pair`, `lynch`, `hunter_shot` dài hơn 10 giây, `dawn_no_death`, `no_lynch` ngắn hơn 5 giây, và 8/12 file vượt 4 MB. Server vẫn chờ đúng thời lượng thật ở bảng M3.1.
+- Một số video thật lệch quy cách trong [cutscene-prompt.md](../cutscene-prompt.md): `cupid_pair`, `lynch`, `no_lynch`, `hunter_shot` dài hơn 10 giây, và 10/12 file vượt 4 MB (lớn nhất `dawn_no_death` 7,9 MB, tổng khoảng 69 MB). Server vẫn chờ đúng thời lượng thật ở bảng M3.1.
