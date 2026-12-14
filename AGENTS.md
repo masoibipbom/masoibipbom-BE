@@ -33,7 +33,7 @@ Backend cho game **Ma Sói Bịp Bợm**. Các lựa chọn dưới đây **đã
 | Lỗi | `thiserror` cho lỗi có kiểu (`AppError`, `ValidationError`), `anyhow` cho lỗi khởi động |
 | Ngẫu nhiên | `rand` 0.10 cho mã phòng, token và chia vai (anh trai chốt ngày 2026-12-14) |
 | Log | `tracing`. Định dạng `pretty`/`json` qua `LOG_FORMAT`, mức log qua `RUST_LOG` |
-| Realtime | WebSocket qua tính năng `ws` của Axum (anh trai chốt ngày 2026-12-14). **Đang triển khai** (M2): phòng trong RAM, mỗi phòng một tokio task (anh trai chốt ngày 2026-12-14). Đặc tả: [docs/features/realtime-protocol.md](docs/features/realtime-protocol.md) |
+| Realtime | WebSocket qua tính năng `ws` của Axum (anh trai chốt ngày 2026-12-14). Đã có lobby qua HTTP + WebSocket (M2); vòng lặp ván là M3. Phòng trong RAM, mỗi phòng một tokio task (anh trai chốt ngày 2026-12-14). Đặc tả: [docs/features/realtime-protocol.md](docs/features/realtime-protocol.md) |
 
 - Cấu trúc thư mục và luồng xử lý: [docs/project-structure.md](docs/project-structure.md).
 - Thành phần dùng chung: [docs/shared-functions.md](docs/shared-functions.md).
