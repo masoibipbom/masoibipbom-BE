@@ -22,8 +22,11 @@
 │   │   ├── mod.rs             #   ValidationError
 │   │   ├── game/              #   bộ máy luật chơi (đang làm, M1), xem docs/game-rules.md
 │   │   │   ├── mod.rs         #     GameError
+│   │   │   ├── player.rs      #     PlayerId
 │   │   │   ├── role.rs        #     Role, Alignment, RoleToggles
-│   │   │   └── settings.rs    #     RoomSettings, bộ vai gợi ý, RoleSetup
+│   │   │   ├── settings.rs    #     RoomSettings, bộ vai gợi ý, RoleSetup
+│   │   │   ├── state.rs       #     Game: chia vai, trạng thái người chơi
+│   │   │   └── night.rs       #     các bước đêm, prompt, thao tác giả, tổng kết đêm
 │   │   ├── pagination.rs      #   Page (limit/offset có giới hạn)
 │   │   └── room.rs            #   RoomName, MaxPlayers, RoomStatus, NewRoom, Room
 │   ├── repository/            # truy cập PostgreSQL (SQLx, query có tham số)

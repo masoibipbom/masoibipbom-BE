@@ -43,6 +43,7 @@ pub struct SettingsPatch {
     pub discussion_secs: Option<u16>,
     pub vote_secs: Option<u16>,
     pub reveal_role_on_death: Option<bool>,
+    pub witch_sees_bite_after_save: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +55,7 @@ pub struct RoomSettings {
     discussion_secs: u16,
     vote_secs: u16,
     reveal_role_on_death: bool,
+    witch_sees_bite_after_save: bool,
 }
 
 impl Default for RoomSettings {
@@ -66,6 +68,7 @@ impl Default for RoomSettings {
             discussion_secs: 180,
             vote_secs: 30,
             reveal_role_on_death: false,
+            witch_sees_bite_after_save: true,
         }
     }
 }
@@ -108,6 +111,10 @@ impl RoomSettings {
         self.reveal_role_on_death
     }
 
+    pub fn witch_sees_bite_after_save(&self) -> bool {
+        self.witch_sees_bite_after_save
+    }
+
     pub fn player_count(&self, members: u8) -> u8 {
         if self.moderator_mode.host_is_player() {
             members
@@ -143,6 +150,9 @@ impl RoomSettings {
         }
         if let Some(value) = patch.reveal_role_on_death {
             next.reveal_role_on_death = value;
+        }
+        if let Some(value) = patch.witch_sees_bite_after_save {
+            next.witch_sees_bite_after_save = value;
         }
 
         let players = next.player_count(members);
@@ -461,6 +471,7 @@ mod tests {
             discussion_secs: Some(900),
             vote_secs: Some(120),
             reveal_role_on_death: Some(true),
+            witch_sees_bite_after_save: Some(false),
             roles: None,
         };
         settings.apply(patch, 5).expect("hợp lệ");
@@ -470,6 +481,12 @@ mod tests {
         assert_eq!(settings.discussion_secs(), 900);
         assert_eq!(settings.vote_secs(), 120);
         assert!(settings.reveal_role_on_death());
+        assert!(!settings.witch_sees_bite_after_save());
+    }
+
+    #[test]
+    fn witch_sees_bite_after_save_by_default() {
+        assert!(RoomSettings::default().witch_sees_bite_after_save());
     }
 
     #[test]

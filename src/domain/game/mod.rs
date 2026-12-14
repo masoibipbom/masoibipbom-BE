@@ -1,5 +1,8 @@
+pub mod night;
+pub mod player;
 pub mod role;
 pub mod settings;
+pub mod state;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GameError {
@@ -21,4 +24,22 @@ pub enum GameError {
     },
     #[error("cần ít nhất {min} người chơi, hiện có {players}")]
     NotEnoughPlayers { min: u8, players: u8 },
+    #[error("lệnh không hợp lệ ở pha hiện tại")]
+    InvalidPhase,
+    #[error("bạn không có lượt hành động này")]
+    NotYourTurn,
+    #[error("bạn đã gửi hành động ở bước này")]
+    AlreadySubmitted,
+    #[error("mục tiêu không còn sống hoặc không có trong ván")]
+    TargetNotAlive,
+    #[error("không được chọn chính mình")]
+    TargetIsSelf,
+    #[error("không được bảo vệ cùng một người 2 đêm liền")]
+    GuardRepeatTarget,
+    #[error("bình thuốc này đã được dùng")]
+    PotionUsed,
+    #[error("đêm nay không ai bị Sói cắn để cứu")]
+    NothingToSave,
+    #[error("phải ghép 2 người khác nhau")]
+    LoversMustDiffer,
 }

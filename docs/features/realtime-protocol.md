@@ -187,12 +187,14 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | `type` | `data` | Khi nào |
 | --- | --- | --- |
 | `ready` | — | Ở `role_reveal`: đã xem vai xong |
-| `cupid_pair` | `{a, b}` | Bước `cupid` (đêm 1). Hai người khác nhau, được chọn chính mình |
-| `guard_protect` | `{target}` | Bước `guard`. Không được trùng người đã bảo vệ đêm trước |
-| `wolf_choose` | `{target}` | Bước `wolves`. Được đổi lựa chọn. Tất cả Sói còn sống chọn trùng một người thì chốt mục tiêu |
-| `witch_act` | `{save: bool, poison: id \| null}` | Bước `witch`. Gửi một lần. Prompt kèm `bitten_id` (có thể null) |
-| `seer_check` | `{target}` | Bước `seer`. Kết quả xuất hiện trong `you.knowledge.seer_results` |
-| `decoy` | `{target}` | Mọi bước đêm, với người nhận prompt giả |
+| `cupid_pair` | `{a, b}` | Bước `cupid` (đêm 1). Gửi một lần. Hai người khác nhau, được chọn chính mình. Hết giờ chưa gửi thì máy ghép ngẫu nhiên |
+| `guard_protect` | `{target}` | Bước `guard`. Gửi một lần. Không được trùng người đã bảo vệ đêm ngay trước |
+| `wolf_choose` | `{target}` | Bước `wolves`. Được đổi lựa chọn. Được chọn Sói, kể cả chính mình. Tất cả Sói còn sống chọn trùng một người thì chốt mục tiêu |
+| `witch_act` | `{save: bool, poison: id \| null}` | Bước `witch`. Gửi một lần. Prompt kèm `bitten_id` (có thể null). Không được đầu độc chính mình |
+| `seer_check` | `{target}` | Bước `seer`. Gửi một lần. Không được soi chính mình. Kết quả xuất hiện ngay trong `you.knowledge.seer_results` |
+| `decoy` | `{target}` | Mọi bước đêm, với người nhận prompt giả. Gửi một lần |
+
+`prompt.targets` ở mọi bước đêm đều là tất cả người còn sống, kể cả chính mình, để danh sách trên màn hình không làm lộ vai. Chọn sai luật thì server trả `invalid_target`.
 | `hunter_shoot` | `{target}` | Pha `hunter_shot`. Bắt buộc. Hết 20 giây thì server chọn ngẫu nhiên |
 | `vote` | `{target: id \| null}` | Pha `vote`. `null` là bỏ phiếu trắng. Được đổi phiếu tới khi hết giờ |
 | `vote_resume` | — | Khi ván tạm dừng **và chủ phòng đang rớt mạng**. Quá bán số người đang kết nối gửi lệnh này thì ván chạy tiếp |
@@ -242,6 +244,7 @@ Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Th�
 | `discussion_secs` | số | 180 | 30..=900 |
 | `vote_secs` | số | 30 | 10..=120 |
 | `reveal_role_on_death` | bool | false | — |
+| `witch_sees_bite_after_save` | bool | true | `false` thì Phù thủy đã dùng bình cứu sẽ không còn thấy `bitten_id` ở các đêm sau |
 
 ## Mã lỗi
 

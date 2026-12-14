@@ -1,0 +1,364 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use rand::{Rng, seq::SliceRandom};
+
+use super::{
+    GameError,
+    night::Night,
+    player::PlayerId,
+    role::{Alignment, Role},
+    settings::RoomSettings,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Seat {
+    pub id: PlayerId,
+    pub role: Role,
+    pub alive: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeerResult {
+    pub target: PlayerId,
+    pub alignment: Alignment,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WitchPotions {
+    pub save_used: bool,
+    pub poison_used: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeathCause {
+    Bitten,
+    Poisoned,
+    Heartbreak,
+    Shot,
+    Lynched,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Death {
+    pub player: PlayerId,
+    pub cause: DeathCause,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Winner {
+    Village,
+    Werewolves,
+    Lovers,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameResult {
+    pub winner: Option<Winner>,
+    pub winners: Vec<PlayerId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AfterShot {
+    Discussion,
+    Night,
+}
+
+#[derive(Debug, Clone)]
+pub enum Phase {
+    RoleReveal {
+        ready: BTreeSet<PlayerId>,
+    },
+    Night(Night),
+    Dawn {
+        deaths: Vec<PlayerId>,
+        pending_hunter: Option<PlayerId>,
+    },
+    HunterShot {
+        hunter: PlayerId,
+        then: AfterShot,
+    },
+    Discussion,
+    Vote {
+        votes: BTreeMap<PlayerId, Option<PlayerId>>,
+    },
+    GameOver(GameResult),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhaseKind {
+    RoleReveal,
+    Night,
+    Dawn,
+    HunterShot,
+    Discussion,
+    Vote,
+    GameOver,
+}
+
+impl Phase {
+    pub fn kind(&self) -> PhaseKind {
+        match self {
+            Self::RoleReveal { .. } => PhaseKind::RoleReveal,
+            Self::Night(_) => PhaseKind::Night,
+            Self::Dawn { .. } => PhaseKind::Dawn,
+            Self::HunterShot { .. } => PhaseKind::HunterShot,
+            Self::Discussion => PhaseKind::Discussion,
+            Self::Vote { .. } => PhaseKind::Vote,
+            Self::GameOver(_) => PhaseKind::GameOver,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Game {
+    pub(super) settings: RoomSettings,
+    pub(super) seats: Vec<Seat>,
+    pub(super) lovers: Option<[PlayerId; 2]>,
+    pub(super) witch: WitchPotions,
+    pub(super) guard_last_target: Option<PlayerId>,
+    pub(super) seer_results: Vec<SeerResult>,
+    pub(super) nights_started: u16,
+    pub(super) last_deaths: Vec<PlayerId>,
+    pub(super) phase: Phase,
+}
+
+impl Game {
+    pub fn start<R>(
+        players: &[PlayerId],
+        settings: RoomSettings,
+        rng: &mut R,
+    ) -> Result<Self, GameError>
+    where
+        R: Rng + ?Sized,
+    {
+        let count = u8::try_from(players.len()).unwrap_or(u8::MAX);
+        let mut deck = settings.role_setup(count)?.deck();
+        deck.shuffle(rng);
+        let seats = players
+            .iter()
+            .zip(deck)
+            .map(|(&id, role)| Seat {
+                id,
+                role,
+                alive: true,
+            })
+            .collect();
+        Ok(Self::with_seats(settings, seats))
+    }
+
+    pub(super) fn with_seats(settings: RoomSettings, seats: Vec<Seat>) -> Self {
+        Self {
+            settings,
+            seats,
+            lovers: None,
+            witch: WitchPotions::default(),
+            guard_last_target: None,
+            seer_results: Vec::new(),
+            nights_started: 0,
+            last_deaths: Vec::new(),
+            phase: Phase::RoleReveal {
+                ready: BTreeSet::new(),
+            },
+        }
+    }
+
+    pub fn settings(&self) -> &RoomSettings {
+        &self.settings
+    }
+
+    pub fn phase(&self) -> &Phase {
+        &self.phase
+    }
+
+    pub fn last_deaths(&self) -> &[PlayerId] {
+        &self.last_deaths
+    }
+
+    pub fn seats(&self) -> &[Seat] {
+        &self.seats
+    }
+
+    pub fn seat(&self, id: PlayerId) -> Option<&Seat> {
+        self.seats.iter().find(|seat| seat.id == id)
+    }
+
+    pub fn role_of(&self, id: PlayerId) -> Option<Role> {
+        self.seat(id).map(|seat| seat.role)
+    }
+
+    pub fn is_alive(&self, id: PlayerId) -> bool {
+        self.seat(id).is_some_and(|seat| seat.alive)
+    }
+
+    pub fn alive_ids(&self) -> impl Iterator<Item = PlayerId> + '_ {
+        self.seats
+            .iter()
+            .filter(|seat| seat.alive)
+            .map(|seat| seat.id)
+    }
+
+    pub fn has_role(&self, role: Role) -> bool {
+        self.seats.iter().any(|seat| seat.role == role)
+    }
+
+    pub fn lovers(&self) -> Option<[PlayerId; 2]> {
+        self.lovers
+    }
+
+    pub fn lover_of(&self, id: PlayerId) -> Option<PlayerId> {
+        match self.lovers {
+            Some([a, b]) if a == id => Some(b),
+            Some([a, b]) if b == id => Some(a),
+            _ => None,
+        }
+    }
+
+    pub fn witch_potions(&self) -> WitchPotions {
+        self.witch
+    }
+
+    pub fn guard_last_target(&self) -> Option<PlayerId> {
+        self.guard_last_target
+    }
+
+    pub fn seer_results(&self) -> &[SeerResult] {
+        &self.seer_results
+    }
+
+    pub(super) fn require_alive(&self, id: PlayerId) -> Result<(), GameError> {
+        if self.is_alive(id) {
+            Ok(())
+        } else {
+            Err(GameError::TargetNotAlive)
+        }
+    }
+
+    pub(super) fn mark_dead(&mut self, id: PlayerId) {
+        if let Some(seat) = self.seats.iter_mut().find(|seat| seat.id == id) {
+            seat.alive = false;
+        }
+    }
+
+    pub(super) fn seat_order(&self, ids: &mut [PlayerId]) {
+        ids.sort_by_key(|id| self.seats.iter().position(|seat| seat.id == *id));
+    }
+
+    #[cfg(test)]
+    pub(super) fn for_test(roles: &[Role], settings: RoomSettings) -> (Self, Vec<PlayerId>) {
+        let ids: Vec<PlayerId> = roles.iter().map(|_| PlayerId::generate()).collect();
+        let seats = ids
+            .iter()
+            .zip(roles)
+            .map(|(&id, &role)| Seat {
+                id,
+                role,
+                alive: true,
+            })
+            .collect();
+        let mut game = Self::with_seats(settings, seats);
+        game.begin_night().expect("đêm đầu tiên luôn bắt đầu được");
+        (game, ids)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rand::{SeedableRng, rngs::StdRng};
+
+    use super::*;
+
+    fn ids(count: usize) -> Vec<PlayerId> {
+        (0..count).map(|_| PlayerId::generate()).collect()
+    }
+
+    #[test]
+    fn start_deals_exactly_the_role_setup() {
+        let settings = RoomSettings::default();
+        let players = ids(9);
+        let mut rng = StdRng::seed_from_u64(7);
+        let game = Game::start(&players, settings, &mut rng).expect("9 người hợp lệ");
+
+        let mut dealt: Vec<Role> = game.seats().iter().map(|seat| seat.role).collect();
+        let mut expected = settings.role_setup(9).expect("hợp lệ").deck();
+        dealt.sort();
+        expected.sort();
+        assert_eq!(dealt, expected);
+
+        let seated: Vec<PlayerId> = game.seats().iter().map(|seat| seat.id).collect();
+        assert_eq!(seated, players, "giữ thứ tự ghế");
+        assert!(game.seats().iter().all(|seat| seat.alive));
+    }
+
+    #[test]
+    fn start_shuffles_roles() {
+        let players = ids(15);
+        let deal = |seed| {
+            let mut rng = StdRng::seed_from_u64(seed);
+            Game::start(&players, RoomSettings::default(), &mut rng)
+                .expect("hợp lệ")
+                .seats()
+                .iter()
+                .map(|seat| seat.role)
+                .collect::<Vec<_>>()
+        };
+        let first = deal(1);
+        assert!(
+            (2..20).any(|seed| deal(seed) != first),
+            "các seed khác nhau phải cho cách chia khác nhau"
+        );
+    }
+
+    #[test]
+    fn start_rejects_invalid_setup() {
+        let mut rng = StdRng::seed_from_u64(1);
+        assert_eq!(
+            Game::start(&ids(4), RoomSettings::default(), &mut rng).map(|_| ()),
+            Err(GameError::NotEnoughPlayers {
+                min: 5,
+                players: 4
+            })
+        );
+    }
+
+    #[test]
+    fn start_begins_with_role_reveal() {
+        let mut rng = StdRng::seed_from_u64(3);
+        let game = Game::start(&ids(9), RoomSettings::default(), &mut rng).expect("hợp lệ");
+        assert_eq!(game.phase().kind(), PhaseKind::RoleReveal);
+    }
+
+    #[test]
+    fn lover_of_returns_partner() {
+        let (mut game, ids) = Game::for_test(
+            &[
+                Role::Werewolf,
+                Role::Villager,
+                Role::Villager,
+                Role::Villager,
+                Role::Seer,
+            ],
+            RoomSettings::default(),
+        );
+        game.lovers = Some([ids[0], ids[1]]);
+        assert_eq!(game.lover_of(ids[0]), Some(ids[1]));
+        assert_eq!(game.lover_of(ids[1]), Some(ids[0]));
+        assert_eq!(game.lover_of(ids[2]), None);
+    }
+
+    #[test]
+    fn seat_order_sorts_by_seat() {
+        let (game, ids) = Game::for_test(
+            &[
+                Role::Werewolf,
+                Role::Villager,
+                Role::Villager,
+                Role::Villager,
+                Role::Seer,
+            ],
+            RoomSettings::default(),
+        );
+        let mut list = vec![ids[3], ids[0], ids[2]];
+        game.seat_order(&mut list);
+        assert_eq!(list, [ids[0], ids[2], ids[3]]);
+    }
+}

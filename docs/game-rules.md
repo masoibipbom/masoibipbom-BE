@@ -56,12 +56,12 @@ Bộ vai gợi ý:
 
 | Vai | Luật |
 | --- | --- |
-| Sói | Các Sói thấy lựa chọn của nhau và **phải thống nhất** cùng một mục tiêu mới được xác nhận. Tất cả Sói còn sống chọn trùng một người thì mục tiêu được chốt ngay, không cần bấm xác nhận thêm. Hết giờ mà chưa thống nhất thì đêm đó không ai bị cắn |
-| Tiên tri | Mỗi đêm soi 1 người, chỉ biết người đó **Tốt** hay **Xấu** (Sói là Xấu) |
-| Bảo vệ | Mỗi đêm bảo vệ 1 người, được tự bảo vệ, **không** được bảo vệ cùng một người 2 đêm liền. Chỉ chặn Sói cắn, **không chặn độc** |
-| Phù thủy | Có 1 bình cứu và 1 bình độc cho cả ván. Được biết ai vừa bị Sói cắn, **kể cả khi Bảo vệ đã đỡ đúng người đó** (nên có thể dùng phí bình cứu). Được dùng cả 2 bình trong cùng 1 đêm. Được tự cứu |
+| Sói | Các Sói thấy lựa chọn của nhau và **phải thống nhất** cùng một mục tiêu mới được xác nhận. Tất cả Sói còn sống chọn trùng một người thì mục tiêu được chốt ngay, không cần bấm xác nhận thêm. Hết giờ mà chưa thống nhất thì đêm đó không ai bị cắn. Sói **được** cắn một Sói, kể cả chính mình |
+| Tiên tri | Mỗi đêm soi 1 người, chỉ biết người đó **Tốt** hay **Xấu** (Sói là Xấu). Biết kết quả **ngay khi gửi**. **Không** được soi chính mình |
+| Bảo vệ | Mỗi đêm bảo vệ 1 người, được tự bảo vệ, **không** được bảo vệ cùng một người 2 đêm liền. Chỉ so với đêm ngay trước: đêm trước không bảo vệ ai thì đêm nay chọn ai cũng được. Chỉ chặn Sói cắn, **không chặn độc** |
+| Phù thủy | Có 1 bình cứu và 1 bình độc cho cả ván. Được biết ai vừa bị Sói cắn, **kể cả khi Bảo vệ đã đỡ đúng người đó** (nên có thể dùng phí bình cứu). Mặc định vẫn biết ai bị cắn sau khi đã dùng bình cứu; phòng có tùy chọn tắt điều này. Được dùng cả 2 bình trong cùng 1 đêm. Được tự cứu, **không** được tự đầu độc |
 | Thợ săn | Chết vì **bất kỳ lý do gì** thì **bắt buộc** bắn 1 người, có 20 giây. Hết giờ mà chưa chọn thì hệ thống chọn ngẫu nhiên |
-| Cupid | Đêm 1 ghép 2 người yêu, được ghép chính mình. Hai người yêu biết nhau là ai nhưng không biết vai của nhau. Một người chết thì người kia chết theo |
+| Cupid | Đêm 1 ghép 2 người yêu, được ghép chính mình. Hết giờ mà chưa ghép thì máy ghép ngẫu nhiên 2 người khác nhau trong số người còn sống, có thể gồm Cupid. Hai người yêu biết nhau là ai nhưng không biết vai của nhau. Một người chết thì người kia chết theo |
 | Dân | Không có hành động |
 
 ## Luồng một ván
@@ -69,6 +69,9 @@ Bộ vai gợi ý:
 1. **Chia vai**: mỗi người xem vai của mình.
 2. **Đêm**: gọi lần lượt Cupid (chỉ đêm 1) → Bảo vệ → Sói → Phù thủy → Tiên tri.
    - Ban đêm **ai cũng phải bấm** trên điện thoại. Người không có hành động thật thì nhận một thao tác giả, để không ai đoán được vai qua việc người khác đang cầm máy.
+   - Danh sách mục tiêu trên màn hình **giống nhau cho mọi người**: tất cả người còn sống, kể cả chính mình. Chọn sai luật thì bị từ chối.
+   - Mỗi người chỉ gửi **1 lần** mỗi bước. Riêng Sói được đổi lựa chọn tới khi hết giờ.
+   - Hết giờ mà chưa gửi thì coi như bỏ qua, trừ Cupid (máy tự ghép).
 3. **Sáng**: công bố ai chết, **không** nói nguyên nhân. Thợ săn chết thì bắn ngay lúc này.
 4. **Thảo luận**: mọi người nói chuyện trực tiếp với nhau.
 5. **Bỏ phiếu**:
@@ -138,5 +141,23 @@ Lộ trình anh trai chốt ngày 2026-12-14:
 | --- | --- |
 | `SettingOutOfRange`, `MaxPlayersBelowPlayerCount`, `NoVillagerLeft` | `invalid_settings` |
 | `NotEnoughPlayers` | `not_enough_players` |
+| `InvalidPhase` | `invalid_phase` |
+| `NotYourTurn` | `not_your_turn` |
+| `AlreadySubmitted` | `already_submitted` |
+| `TargetNotAlive`, `TargetIsSelf`, `GuardRepeatTarget`, `PotionUsed`, `NothingToSave`, `LoversMustDiffer` | `invalid_target` |
 
-Chưa có: chia vai, xử lý đêm, bỏ phiếu, Thợ săn, người yêu, điều kiện thắng.
+Đã có trong mã (M1.2):
+
+- `PlayerId` bọc UUID: [player.rs](../src/domain/game/player.rs).
+- Trạng thái ván `Game` trong [state.rs](../src/domain/game/state.rs):
+  - `Game::start(players, settings, rng)` kiểm tra bộ vai bằng `role_setup`, xáo vai bằng `rand` rồi bắt đầu đêm 1. `players` chỉ gồm người chơi (không có quản trò đứng ngoài), theo thứ tự ghế, không trùng nhau; bên gọi phải bảo đảm điều này.
+  - Đọc trạng thái: vai, còn sống, người yêu, bình thuốc Phù thủy, người Bảo vệ đêm trước, kết quả soi.
+- Ban đêm trong [night.rs](../src/domain/game/night.rs):
+  - `begin_night`: bước đầu tiên của đêm. Bước của vai có trong ván **luôn chạy**, kể cả khi người giữ vai đã chết; Cupid chỉ chạy đêm 1. Gọi khi đêm khác đang diễn ra thì trả `InvalidPhase`.
+  - `night_prompt(player)`: prompt của từng người còn sống. Người không giữ vai của bước đó nhận `Decoy`. `targets` luôn là mọi người còn sống. `bitten` chỉ có ở prompt Phù thủy, `wolf_choices` chỉ có ở prompt Sói.
+  - `submit_night_action`: kiểm tra đúng pha, đúng lượt, mục tiêu hợp lệ. Kết quả soi được ghi ngay. Bình thuốc bị đánh dấu đã dùng ngay khi Phù thủy gửi.
+  - `night_step_complete`: mọi người còn sống đã gửi; với bước Sói thì mọi Sói còn sống phải chọn trùng một người. Lớp realtime dùng hàm này để kết thúc bước sớm.
+  - `advance_night(rng)`: kết thúc bước hiện tại (khi xong sớm hoặc hết giờ). Cupid chưa ghép thì máy ghép ngẫu nhiên; Sói chưa thống nhất thì không ai bị cắn. Sau bước cuối, tổng kết đêm và trả `NightOutcome` gồm danh sách người chết theo thứ tự ghế.
+  - Tổng kết đêm: người bị cắn chết nếu không được Bảo vệ đỡ và không được Phù thủy cứu; người bị đầu độc luôn chết. `DeathCause` chỉ dùng nội bộ, không được gửi cho client.
+
+Chưa có: người yêu chết theo, Thợ săn, ban ngày, bỏ phiếu, điều kiện thắng (M1.3).
