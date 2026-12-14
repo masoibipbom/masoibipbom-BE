@@ -1,0 +1,301 @@
+# Giao thức realtime (WebSocket)
+
+> **Trạng thái: đặc tả, CHƯA triển khai.** Các quyết định nghiệp vụ đã được anh trai chốt ngày 2026-12-14. Luật chơi nằm ở [game-rules.md](../game-rules.md). Những chỗ ghi "Claude chọn" là chi tiết kỹ thuật. Khi triển khai, cập nhật tài liệu này cho khớp với mã.
+
+## Mục đích và phạm vi
+
+- Kết nối các điện thoại trong cùng một phòng: lobby, chia vai, hành động ban đêm, bỏ phiếu, cutscene, vào lại sau khi rớt mạng.
+- **Server quyết định mọi thứ.** Mỗi client chỉ nhận đúng thông tin người đó được phép biết. Client không bao giờ nhận vai của người khác, trừ khi luật cho phép: người chết bị lộ vai khi bật tùy chọn, quản trò đứng ngoài, hoặc ván đã kết thúc.
+
+Các quyết định đã chốt với anh trai ngày 2026-12-14:
+
+- Phòng và ván chỉ nằm trong RAM. Postgres chỉ lưu lịch sử ván đã xong.
+- Token theo phòng, giữ trong RAM. Không cần bảng sessions.
+- Bỏ phiếu công khai theo thời gian thực.
+- Kết nối mới thay thế kết nối cũ có cùng token.
+
+## Tổng quan luồng
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant H as HTTP /api/v1
+    participant W as WebSocket
+    C->>H: POST /rooms {nickname} (tạo phòng)
+    H-->>C: {code, player_id, token}
+    Note over C: Người khác: POST /rooms/{code}/players {nickname}
+    C->>W: GET /rooms/{code}/ws (upgrade)
+    C->>W: auth {token, protocol_version}
+    W-->>C: welcome + state (góc nhìn riêng)
+    loop Mỗi thay đổi trạng thái
+        C->>W: lệnh (vote, night_action...)
+        W-->>C: ack | error
+        W-->>C: state mới (+ cutscene nếu có)
+    end
+```
+
+## Phần HTTP (thay cho API phòng hiện tại)
+
+Định dạng lỗi giữ hợp đồng chung `{"error":{"code","message"}}`. Khi triển khai, API `rooms` hiện có (lưu DB, có danh sách phòng) sẽ được thay bằng các endpoint dưới đây. Bảng `rooms` trong DB sẽ bị xóa bằng một migration mới. **Đây là thay đổi phá hủy, phải hỏi anh trai trước khi áp dụng.**
+
+| Method | Path | Body | Kết quả |
+| --- | --- | --- | --- |
+| POST | `/api/v1/rooms` | `{"nickname":"An"}` | `201 {"code":"482915","player_id":"…","token":"…"}`. Người tạo tự vào phòng và là chủ phòng |
+| POST | `/api/v1/rooms/{code}/players` | `{"nickname":"Bình"}` | `201 {"player_id":"…","token":"…"}` |
+| GET | `/api/v1/rooms/{code}` | — | `200 {"code","status","player_count","max_players"}`. FE dùng để kiểm tra mã phòng trước khi nhập nickname |
+| GET | `/api/v1/rooms/{code}/ws` | — | Upgrade lên WebSocket |
+
+| Tình huống | HTTP | `code` |
+| --- | --- | --- |
+| Mã phòng không tồn tại | 404 | `not_found` |
+| Phòng đủ người | 409 | `room_full` |
+| Nickname đã có người dùng trong phòng | 409 | `nickname_taken` |
+| Phòng đang chơi; người mới không vào được, người cũ vào lại bằng token | 409 | `game_in_progress` |
+| Nickname sai quy tắc | 422 | `validation_error` |
+
+Cần thêm một biến thể lỗi 409 (`Conflict`) vào `AppError`.
+
+**Quy tắc:**
+
+- Nickname được trim, dài 1..=10 ký tự Unicode, không được trùng trong phòng (không phân biệt hoa thường).
+- Mã phòng gồm **6 chữ số** (000000–999999), xử lý dạng chuỗi để giữ số 0 ở đầu, không trùng với phòng đang tồn tại. QR chứa link `<FE_ORIGIN>/join/{CODE}`.
+- Phòng bị xóa khỏi RAM khi **15 phút** không còn ai kết nối.
+- Chi tiết kỹ thuật (Claude chọn): token là 32 byte ngẫu nhiên từ CSPRNG, mã hóa base64url, chỉ có hiệu lực trong phòng đó. Client lưu token trong `localStorage` theo mã phòng.
+
+## Kết nối WebSocket
+
+- Mỗi thiết bị mở 1 kết nối cho 1 phòng. Chỉ dùng **text frame chứa JSON**, mỗi frame tối đa **4 KiB**.
+- **Kiểm tra `Origin`** khi upgrade, so với `CORS_ALLOWED_ORIGINS`. CORS của trình duyệt không bảo vệ WebSocket nên server phải tự kiểm tra.
+- **Xác thực bằng message đầu tiên**, không đưa token lên URL để tránh lọt vào log của proxy. Sau khi upgrade, client có **10 giây** để gửi `auth`, quá hạn thì server đóng kết nối với mã 4001.
+- Có kết nối mới dùng cùng token thì kết nối cũ bị đóng với mã 4003 `session_replaced`.
+- **Heartbeat:** client gửi `ping` mỗi **25 giây**, server trả `pong`. Server không nhận được message nào trong **60 giây** thì coi người đó đã rớt mạng. Heartbeat cũng giúp server trên Render Free không bị ngủ giữa ván.
+- **Giới hạn tần suất (đã chốt):** tối đa 10 message/giây cho mỗi kết nối. Đây là lưới an toàn chặn bug FE hoặc spam, chơi bình thường không chạm tới. Vượt thì server trả lỗi `rate_limited` cho message đó và **không** ngắt kết nối.
+
+### Định dạng message
+
+Client gửi lên:
+
+```json
+{ "type": "vote", "req_id": "c-42", "data": { "target": "019b…" } }
+```
+
+- `req_id` là chuỗi tùy chọn do client tự đặt, tối đa 32 ký tự. Server gửi lại `req_id` trong `ack` hoặc `error` để client biết lệnh nào thành công.
+- `data` có thể bỏ nếu lệnh không có tham số.
+
+Server gửi xuống:
+
+```json
+{ "type": "state", "data": { … } }
+```
+
+`PROTOCOL_VERSION = 1`. Client gửi kèm trong `auth`. Nếu không khớp, server đóng kết nối với mã 4005.
+
+## Mô hình đồng bộ: gửi lại toàn bộ trạng thái
+
+Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người** một message `state` chứa **toàn bộ góc nhìn của người đó**, không gửi phần thay đổi (diff).
+
+- Phòng tối đa 15 người nên mỗi message chỉ vài KB. Đổi lại, client không bao giờ bị lệch trạng thái, và vào lại phòng chỉ cần nhận một `state`.
+- `state.version` tăng dần. Client bỏ qua message có `version` nhỏ hơn bản đang có.
+- Mốc thời gian gửi dạng `deadline_at` (UTC, ISO 8601), kèm `server_time` để client tự bù lệch đồng hồ.
+- Hiệu ứng tức thời (cutscene) gửi bằng message riêng `cutscene`. Message này không cần gửi lại cho người vào lại phòng.
+
+### Cấu trúc `state.data`
+
+```jsonc
+{
+  "version": 57,
+  "server_time": "2026-12-14T13:00:00.000Z",
+  "room": {
+    "code": "482915",
+    "status": "in_game",             // lobby | in_game | game_over
+    "host_id": "…",
+    "settings": { … },               // xem mục Cài đặt phòng
+    "paused": null                   // hoặc {"disconnected":["…"],"resume_votes":["…"]}
+  },
+  "players": [
+    {
+      "id": "…", "nickname": "An", "seat": 0,
+      "connected": true, "alive": true,
+      "is_host": true, "is_spectator": false,
+      "role": null                    // chỉ có giá trị khi người xem được phép biết
+    }
+  ],
+  "you": {
+    "player_id": "…",
+    "role": "seer",                   // null khi đang ở lobby
+    "alive": true,
+    "lover_id": null,                 // chỉ 2 người yêu thấy nhau
+    "knowledge": {
+      "seer_results": [ { "target": "…", "alignment": "evil" } ],   // good | evil
+      "wolf_team": [],                // Sói thấy đồng đội
+      "witch": { "save_used": false, "poison_used": false },
+      "guard_last_target": null
+    }
+  },
+  "phase": {
+    "kind": "night",                  // lobby | role_reveal | night | dawn | hunter_shot | discussion | vote | game_over
+    "night": 2,
+    "step": "seer",                   // cupid | guard | wolves | witch | seer, chỉ có khi kind = night
+    "deadline_at": "2026-12-14T13:00:25.000Z",
+    "last_deaths": [],                // ai chết ở lần công bố gần nhất
+    "votes": {},                      // chỉ có khi kind = vote: {voter_id: target_id | null}, công khai
+    "result": null                    // chỉ có khi game_over: {"winner":"village|werewolves|lovers","winners":[…]}
+  },
+  "prompt": {                         // việc người này cần làm lúc này, null nếu không có
+    "action": "seer_check",
+    "targets": ["…", "…"],
+    "submitted": false
+  }
+}
+```
+
+**Quy tắc ẩn thông tin:**
+
+- `players[].role` chỉ có giá trị khi thuộc một trong các trường hợp sau:
+  - Đó là chính mình.
+  - Người đó đã chết và phòng bật `reveal_role_on_death`.
+  - Người xem là quản trò đứng ngoài.
+  - Ván đã kết thúc.
+- `lover_id` không bao giờ bị lộ khi người đó chết, kể cả khi bật lộ vai.
+- **Thao tác giả:** ở mỗi bước đêm, mọi người còn sống đều nhận `prompt` có cùng cấu trúc. Người không có vai thực hiện bước đó nhận `"action": "decoy"`, với nội dung "chọn người bạn nghi ngờ". Kết quả thao tác giả bị bỏ qua.
+- **Không lộ thông tin qua thời gian:** một vai có trong ván thì bước đêm của vai đó **luôn chạy**, kể cả khi người giữ vai đã chết. Bước đêm chỉ kết thúc sớm khi **mọi người còn sống** đã gửi xong. Bước của vai bị tắt trong cài đặt thì bỏ qua hẳn, vì cài đặt là công khai.
+  - Ở bước `wolves`, Sói được coi là đã gửi xong khi **tất cả Sói còn sống** chọn trùng một người. Nếu một Sói đổi lựa chọn làm mất sự thống nhất thì cả nhóm Sói trở lại trạng thái chưa gửi xong.
+- `players[].seat` là số thứ tự theo lúc vào phòng, bắt đầu từ 0. Ở lobby, khi có người rời hoặc bị kick, số của những người vào sau được dồn lên để dãy số luôn liền mạch. Trong ván không ai rời phòng nên `seat` không đổi.
+
+## Lệnh client gửi lên
+
+### Chung
+
+| `type` | `data` | Ai gửi | Ghi chú |
+| --- | --- | --- | --- |
+| `auth` | `{token, protocol_version}` | Mọi người | Phải là message đầu tiên |
+| `ping` | — | Mọi người | Server trả `pong` |
+| `leave` | — | Mọi người | Rời phòng. Chỉ dùng được ở lobby. Đang chơi thì đóng app sẽ được tính là rớt mạng |
+
+### Lobby
+
+| `type` | `data` | Ai gửi |
+| --- | --- | --- |
+| `update_settings` | object cài đặt (một phần hoặc đủ) | Chủ phòng |
+| `kick` | `{player_id}` | Chủ phòng. Chỉ dùng được ở lobby |
+| `transfer_host` | `{player_id}` | Chủ phòng, dùng được mọi lúc |
+| `start_game` | — | Chủ phòng. Cần ít nhất 5 người chơi, không tính quản trò đứng ngoài, và bộ vai phải hợp lệ |
+| `return_to_lobby` | — | Chủ phòng, sau khi ván kết thúc, để chơi ván mới |
+
+### Trong ván
+
+| `type` | `data` | Khi nào |
+| --- | --- | --- |
+| `ready` | — | Ở `role_reveal`: đã xem vai xong |
+| `cupid_pair` | `{a, b}` | Bước `cupid` (đêm 1). Hai người khác nhau, được chọn chính mình |
+| `guard_protect` | `{target}` | Bước `guard`. Không được trùng người đã bảo vệ đêm trước |
+| `wolf_choose` | `{target}` | Bước `wolves`. Được đổi lựa chọn. Tất cả Sói còn sống chọn trùng một người thì chốt mục tiêu |
+| `witch_act` | `{save: bool, poison: id \| null}` | Bước `witch`. Gửi một lần. Prompt kèm `bitten_id` (có thể null) |
+| `seer_check` | `{target}` | Bước `seer`. Kết quả xuất hiện trong `you.knowledge.seer_results` |
+| `decoy` | `{target}` | Mọi bước đêm, với người nhận prompt giả |
+| `hunter_shoot` | `{target}` | Pha `hunter_shot`. Bắt buộc. Hết 20 giây thì server chọn ngẫu nhiên |
+| `vote` | `{target: id \| null}` | Pha `vote`. `null` là bỏ phiếu trắng. Được đổi phiếu tới khi hết giờ |
+| `vote_resume` | — | Khi ván tạm dừng **và chủ phòng đang rớt mạng**. Quá bán số người đang kết nối gửi lệnh này thì ván chạy tiếp |
+
+Ở bước `wolves`, các Sói thấy lựa chọn hiện tại của nhau qua `prompt.wolf_choices` (`{wolf_id: target_id}`). Người không phải Sói không nhận trường này.
+
+### Quyền quản trò
+
+| `type` | `data` | Ghi chú |
+| --- | --- | --- |
+| `mod_skip` | — | Kết thúc ngay bước hoặc pha hiện tại |
+| `mod_extend` | `{seconds}` | Cộng thêm thời gian, 1..=300 giây mỗi lần |
+| `mod_pause` / `mod_resume` | — | Tạm dừng hoặc tiếp tục. `mod_resume` cũng là nút "chơi tiếp" khi có người rớt mạng |
+| `end_game` | — | Kết thúc ván ngay, không ai thắng |
+
+Ở `host_plays` và `host_spectates`, chủ phòng có đủ các lệnh trên. Ở chế độ `auto` (máy làm quản trò), trong ván chủ phòng chỉ có:
+
+- `mod_skip` và `mod_extend`, **chỉ trong pha `discussion` và `vote`**. Dùng ở pha khác thì bị lỗi `invalid_phase`.
+- `mod_resume` (chơi tiếp khi có người rớt mạng) và `end_game`.
+- Không có `mod_pause`.
+ Đồng hồ **luôn chạy** ở mọi chế độ. Quản trò người chỉ có thêm quyền can thiệp.
+
+## Sự kiện server gửi xuống
+
+| `type` | `data` | Ghi chú |
+| --- | --- | --- |
+| `welcome` | `{protocol_version, player_id}` | Sau khi `auth` thành công. Ngay sau đó là một `state` |
+| `state` | xem trên | Mỗi khi có thay đổi |
+| `cutscene` | `{id}` | Client phát video tương ứng. Không gửi lại khi vào lại phòng |
+| `ack` | `{req_id}` | Lệnh hợp lệ đã được nhận |
+| `error` | `{req_id?, code, message}` | Lệnh bị từ chối, kết nối vẫn giữ |
+| `pong` | — | Trả lời `ping` |
+
+**Danh sách `cutscene.id`:** `night_falls`, `dawn_no_death`, `dawn_deaths`, `lynch`, `no_lynch`, `hunter_shot`, `cupid_pair`, `lover_died`, `win_werewolves`, `win_village`, `win_lovers`.
+
+Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Thời lượng từng video là hằng số phía server, tạm đặt **10 giây** cho đến khi anh trai giao video thật.
+
+## Cài đặt phòng
+
+| Trường | Kiểu | Mặc định | Giới hạn |
+| --- | --- | --- | --- |
+| `max_players` | số | 15 | 5..=15. Chỉ đếm người chơi, không tính quản trò đứng ngoài. Không được nhỏ hơn số người chơi đang trong phòng; vi phạm thì trả `invalid_settings`, chủ phòng phải kick bớt người trước |
+| `moderator_mode` | `host_plays` \| `host_spectates` \| `auto` | `auto` | — |
+| `roles` | `{seer, guard, witch, hunter, cupid}` kiểu bool | theo gợi ý | Số Sói tự tính theo số người ([game-rules.md](../game-rules.md)) |
+| `night_step_secs` | số | 25 | 10..=120 |
+| `discussion_secs` | số | 180 | 30..=900 |
+| `vote_secs` | số | 30 | 10..=120 |
+| `reveal_role_on_death` | bool | false | — |
+
+## Mã lỗi
+
+**Trong message `error`** (kết nối vẫn giữ):
+
+| `code` | Ý nghĩa |
+| --- | --- |
+| `bad_message` | JSON sai cú pháp, sai `type`, sai `data`, hoặc frame quá 4 KiB |
+| `not_authenticated` | Gửi lệnh trước `auth` |
+| `not_host` | Lệnh chỉ dành cho chủ phòng hoặc quản trò |
+| `invalid_phase` | Lệnh không hợp lệ ở pha hiện tại |
+| `not_your_turn` | Không có prompt tương ứng cho người này |
+| `invalid_target` | Mục tiêu không hợp lệ: đã chết, trùng người bảo vệ đêm trước, chọn chính mình khi luật cấm… |
+| `already_submitted` | Đã gửi hành động một lần ở bước chỉ cho gửi một lần |
+| `invalid_settings` | Cài đặt ngoài giới hạn, hoặc bộ vai không hợp lệ với số người |
+| `not_enough_players` | Bắt đầu ván khi chưa đủ 5 người chơi |
+| `rate_limited` | Gửi quá nhanh |
+| `internal_error` | Lỗi phía server. Chi tiết chỉ ghi vào log |
+
+**Mã đóng kết nối** (dải 4000–4999 dành cho ứng dụng):
+
+| Mã | Lý do | Client nên |
+| --- | --- | --- |
+| 4001 | `auth_failed`: token sai hoặc quá 10 giây không gửi `auth` | Xóa token, về màn hình vào phòng |
+| 4002 | `kicked` | Báo bị kick, về màn hình chính |
+| 4003 | `session_replaced` | Báo "đang mở ở thiết bị khác", **không** tự kết nối lại |
+| 4004 | `room_closed` | Về màn hình chính |
+| 4005 | `unsupported_protocol_version` | Yêu cầu tải lại trang |
+
+Các trường hợp đóng khác (mất mạng, server khởi động lại): client tự kết nối lại theo backoff (1s, 2s, 4s… tối đa 15s) rồi gửi lại `auth` bằng token cũ.
+
+## Rớt mạng và vào lại
+
+- Đang ở lobby: người rớt mạng vẫn giữ chỗ cho tới khi chủ phòng kick hoặc phòng bị xóa.
+- Đang trong ván: theo [game-rules.md](../game-rules.md#mất-kết-nối-và-sự-cố).
+  - Ván **tạm dừng**. Đồng hồ đứng yên và `room.paused` liệt kê những người đang mất kết nối.
+  - Tất cả vào lại thì ván tự chạy tiếp.
+  - Chủ phòng có thể `mod_resume`.
+  - Nếu chủ phòng cũng đang rớt mạng thì dùng `vote_resume`.
+- Quản trò đứng ngoài rớt mạng thì ván **không** tạm dừng; máy tạm thời làm quản trò. Khi chủ phòng vào lại thì lấy lại quyền ngay.
+- Vào lại phòng chỉ cần gửi `auth` với token cũ, server trả `welcome` và `state` đầy đủ.
+
+## Bảo mật và giới hạn
+
+- Token là bí mật. Không ghi token vào log, không đưa lên URL.
+- Kiểm tra `Origin` khi upgrade. Giới hạn kích thước frame và tần suất gửi.
+- Mọi hành động đều được kiểm tra ở server: đúng pha, đúng vai, mục tiêu hợp lệ. Client có sửa JS cũng không gian lận được.
+- Kết quả của thao tác giả không bao giờ ảnh hưởng tới ván.
+
+## Kiểm thử dự kiến
+
+- Unit test bộ máy luật: mọi vai, tương tác giữa các vai, điều kiện thắng, thao tác giả, ẩn thông tin trong `state` của từng người.
+- Integration test qua WebSocket bằng `tokio-tungstenite`, với nhiều client giả chơi trọn một ván: auth, vào lại, `session_replaced`, tạm dừng và chơi tiếp, `rate_limited`, frame quá lớn, `Origin` sai.
+
+## Còn chờ quyết định
+
+- Thời lượng thật của từng cutscene, có khi anh trai giao video.
+- Schema bảng lịch sử ván, chốt ở mốc M4.

@@ -1,0 +1,110 @@
+# Luật chơi Ma Sói Bịp Bợm
+
+> **Trạng thái: đặc tả, CHƯA triển khai.** Anh trai đã chốt các luật dưới đây ngày 2026-12-14. Mã nguồn hiện mới có API phòng ([features/rooms.md](features/rooms.md)), chưa có bộ máy luật chơi. Khi triển khai, cập nhật tài liệu này và ghi nơi kiểm tra trong mã.
+
+## Bối cảnh
+
+- Một nhóm bạn **ngồi chung một chỗ**, nói chuyện trực tiếp. Mỗi người dùng một điện thoại (iOS hoặc Android) để nhận vai, hành động ban đêm và bỏ phiếu. Game không có chat hay voice.
+- "Bịp Bợm" chỉ là tên game, không có cơ chế riêng.
+
+## Phòng
+
+| Quy tắc | Giá trị |
+| --- | --- |
+| Số người chơi | 5..=15, không tính quản trò đứng ngoài. Đặc tả cũ ghi 5..=20, sẽ đổi bằng migration mới khi triển khai |
+| Vào phòng | Mã phòng 6 chữ số hoặc quét QR. Không có danh sách phòng công khai |
+| Danh tính | Chỉ cần nhập nickname (1..=10 ký tự), không cần đăng nhập |
+
+## Quản trò
+
+Người tạo phòng là **chủ phòng** và chọn một trong các chế độ sau:
+
+| Chế độ | Có chơi không | Thấy thông tin bí mật | Quyền |
+| --- | --- | --- | --- |
+| Quản trò chơi cùng | Có | Không | Toàn quyền điều khiển luồng chơi: chuyển pha, gia hạn hoặc bỏ qua đồng hồ, kick (chỉ ở lobby), kết thúc ván, đổi cài đặt, tạm dừng hoặc tiếp tục |
+| Quản trò đứng ngoài | Không | Thấy tất cả | Như trên |
+| Máy làm quản trò (**mặc định**) | Chủ phòng vẫn chơi | Không | Hệ thống tự chuyển pha theo đồng hồ. Chủ phòng chỉ được bỏ qua hoặc gia hạn pha thảo luận và bỏ phiếu, bấm chơi tiếp khi có người rớt mạng, và kết thúc ván |
+
+- Quyền quản trò có thể nhượng cho người khác.
+- Đồng hồ luôn chạy ở mọi chế độ. Giới hạn chỉnh giờ: bước đêm 10–120 giây, thảo luận 30 giây–15 phút, bỏ phiếu 10–120 giây; mỗi lần gia hạn 1–300 giây.
+- Quản trò là người mà rớt mạng thì **máy tự lên làm quản trò**. Khi người đó vào lại thì lấy lại quyền ngay.
+
+## Vai và chia vai
+
+Bộ vai: Sói, Dân, Tiên tri, Bảo vệ, Phù thủy, Thợ săn, Cupid.
+
+- Số Sói: 5–6 người có 1 Sói, 7–10 người có 2 Sói, 11–15 người có 3 Sói.
+- Hệ thống gợi ý bộ vai theo số người (bảng dưới). Chủ phòng bật/tắt từng vai đặc biệt. Chỗ còn thiếu tự điền Dân.
+- Chủ phòng được **bật thêm** vai ngoài bộ gợi ý, nhưng phải **còn ít nhất 1 Dân**: số Sói + số vai đặc biệt ≤ số người − 1. Vi phạm thì báo lỗi `invalid_settings`.
+- Ở lobby, khi số người thay đổi:
+  - Chủ phòng **chưa chỉnh tay** bộ vai thì bộ vai tự cập nhật theo gợi ý.
+  - Chủ phòng **đã chỉnh tay** thì giữ nguyên lựa chọn, chỉ kiểm tra hợp lệ lúc bấm bắt đầu.
+
+Bộ vai gợi ý:
+
+| Số người | Sói | Vai đặc biệt | Dân |
+| --- | --- | --- | --- |
+| 5 | 1 | Tiên tri, Bảo vệ | 2 |
+| 6 | 1 | Tiên tri, Bảo vệ, Phù thủy | 2 |
+| 7 | 2 | Tiên tri, Bảo vệ, Phù thủy | 2 |
+| 8 | 2 | Tiên tri, Bảo vệ, Phù thủy, Thợ săn | 2 |
+| 9 | 2 | Đủ 5 vai (thêm Cupid) | 2 |
+| 10 | 2 | Đủ 5 vai | 3 |
+| 11–15 | 3 | Đủ 5 vai | 3–7 |
+
+| Vai | Luật |
+| --- | --- |
+| Sói | Các Sói thấy lựa chọn của nhau và **phải thống nhất** cùng một mục tiêu mới được xác nhận. Tất cả Sói còn sống chọn trùng một người thì mục tiêu được chốt ngay, không cần bấm xác nhận thêm. Hết giờ mà chưa thống nhất thì đêm đó không ai bị cắn |
+| Tiên tri | Mỗi đêm soi 1 người, chỉ biết người đó **Tốt** hay **Xấu** (Sói là Xấu) |
+| Bảo vệ | Mỗi đêm bảo vệ 1 người, được tự bảo vệ, **không** được bảo vệ cùng một người 2 đêm liền. Chỉ chặn Sói cắn, **không chặn độc** |
+| Phù thủy | Có 1 bình cứu và 1 bình độc cho cả ván. Được biết ai vừa bị Sói cắn, **kể cả khi Bảo vệ đã đỡ đúng người đó** (nên có thể dùng phí bình cứu). Được dùng cả 2 bình trong cùng 1 đêm. Được tự cứu |
+| Thợ săn | Chết vì **bất kỳ lý do gì** thì **bắt buộc** bắn 1 người, có 20 giây. Hết giờ mà chưa chọn thì hệ thống chọn ngẫu nhiên |
+| Cupid | Đêm 1 ghép 2 người yêu, được ghép chính mình. Hai người yêu biết nhau là ai nhưng không biết vai của nhau. Một người chết thì người kia chết theo |
+| Dân | Không có hành động |
+
+## Luồng một ván
+
+1. **Chia vai**: mỗi người xem vai của mình.
+2. **Đêm**: gọi lần lượt Cupid (chỉ đêm 1) → Bảo vệ → Sói → Phù thủy → Tiên tri.
+   - Ban đêm **ai cũng phải bấm** trên điện thoại. Người không có hành động thật thì nhận một thao tác giả, để không ai đoán được vai qua việc người khác đang cầm máy.
+3. **Sáng**: công bố ai chết, **không** nói nguyên nhân. Thợ săn chết thì bắn ngay lúc này.
+4. **Thảo luận**: mọi người nói chuyện trực tiếp với nhau.
+5. **Bỏ phiếu**:
+   - Phiếu **công khai theo thời gian thực**: ai cũng thấy ai đang vote ai và đổi phiếu.
+   - Được quyền không vote.
+   - Người có **nhiều phiếu nhất, tối thiểu 1 phiếu**, bị treo.
+   - **Hòa phiếu thì không ai bị treo.**
+6. Kiểm tra điều kiện thắng sau mỗi lần có người chết. Nếu chưa ai thắng thì quay lại bước 2.
+
+Thời gian mặc định (chủ phòng chỉnh được): mỗi bước đêm 25 giây, thảo luận 3 phút, bỏ phiếu 30 giây.
+
+## Lộ vai và thông tin
+
+- Có tùy chọn phòng **lộ vai người chết**, mặc định **không lộ**. Khi bật, chỉ lộ **vai** của người chết, ngay lúc công bố. Không lộ người đó có phải người yêu hay không.
+- Người chết **không** được xem vai của người khác. Hết ván thì mọi người thấy hết vai.
+
+## Điều kiện thắng
+
+| Phe | Thắng khi |
+| --- | --- |
+| Dân | Hết Sói, kể cả Sói đang là người yêu |
+| Sói | Số Sói còn sống ≥ số người **không phải Sói** còn sống |
+| Cặp đôi khác phe (1 Sói + 1 người không phải Sói) | Chỉ còn 2 người họ sống. **Cupid thắng cùng**, kể cả khi Cupid đã chết |
+
+- **Cặp đôi cùng phe** (2 người không phải Sói, hoặc 2 Sói): vẫn thuộc phe gốc và thắng cùng phe gốc, chỉ thêm luật một người chết thì người kia chết theo. Cupid vẫn thuộc phe Dân.
+- **Cặp đôi khác phe** là phe thứ ba, gồm 2 người yêu và Cupid.
+  - Khi đếm để kiểm tra Dân thắng hay Sói thắng, vẫn tính theo **vai gốc**: người yêu là Sói vẫn thức dậy cùng Sói và vẫn được tính là Sói.
+  - Dân thắng hay Sói thắng thì 2 người yêu và Cupid đều **thua**, không nằm trong danh sách người thắng.
+- Chỉ kiểm tra điều kiện thắng **sau khi đã xử lý hết các cái chết dây chuyền**: người yêu chết theo, Thợ săn bắn.
+- Nếu nhiều phe cùng thỏa điều kiện thì ưu tiên: **Cặp đôi > Sói > Dân**.
+
+## Mất kết nối và sự cố
+
+- Một người chơi rớt mạng giữa ván thì **ván tạm dừng** chờ người đó vào lại. Chủ phòng có nút **chơi tiếp**, kể cả khi máy đang làm quản trò. Người rớt mạng tới lượt mà chưa hành động thì coi như bỏ qua.
+- Nếu chính chủ phòng rớt mạng, máy lên làm quản trò. Khi ván đang tạm dừng, **quá bán số người đang kết nối** bấm "chơi tiếp" thì ván chạy tiếp.
+- Trạng thái ván nằm trong RAM. Server khởi động lại thì **mất ván đang chơi**; anh trai đã chấp nhận điều này.
+
+## Âm thanh và cutscene
+
+- **Máy nào cũng phát đầy đủ** lời dẫn, nhạc và tiếng video. Mỗi người tự chỉnh âm lượng.
+- Cutscene là video MP4 (H.264 + AAC), dọc 720×1280, 30fps, dài 5–10 giây, bật faststart, dưới 4 MB/file. Anh trai tự tạo video. Video không được lộ thông tin bí mật, ví dụ không có video riêng cho "chết vì độc".

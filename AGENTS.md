@@ -32,7 +32,7 @@ Backend cho game **Ma Sói Bịp Bợm**. Các lựa chọn dưới đây **đã
 | Database | PostgreSQL qua SQLx 0.9 (query runtime `query_as` + `.bind`, chưa dùng macro `query!`), TLS bằng rustls |
 | Lỗi | `thiserror` cho lỗi có kiểu (`AppError`, `ValidationError`), `anyhow` cho lỗi khởi động |
 | Log | `tracing`. Định dạng `pretty`/`json` qua `LOG_FORMAT`, mức log qua `RUST_LOG` |
-| Realtime | WebSocket (anh trai chốt ngày 2026-12-14). **Chưa triển khai**: thư viện, định dạng message và giao thức cụ thể chưa chốt, phải hỏi trước khi làm |
+| Realtime | WebSocket qua tính năng `ws` của Axum (anh trai chốt ngày 2026-12-14). **Chưa triển khai.** Đặc tả đang chờ duyệt: [docs/features/realtime-protocol.md](docs/features/realtime-protocol.md) |
 
 - Cấu trúc thư mục và luồng xử lý: [docs/project-structure.md](docs/project-structure.md).
 - Thành phần dùng chung: [docs/shared-functions.md](docs/shared-functions.md).
