@@ -11,6 +11,7 @@ use http_body_util::BodyExt;
 use masoibipbom::{
     config::{DatabaseConfig, HttpConfig, Secret},
     db,
+    realtime::{ROOM_IDLE_TIMEOUT, RoomRegistry},
     server::build_router,
     state::AppState,
 };
@@ -39,7 +40,8 @@ pub fn app_without_db() -> Router {
 }
 
 pub fn app_with_pool(pool: PgPool) -> Router {
-    build_router(AppState::new(pool), &http_config()).expect("router hợp lệ")
+    let rooms = RoomRegistry::new(ROOM_IDLE_TIMEOUT);
+    build_router(AppState::new(pool, rooms), &http_config()).expect("router hợp lệ")
 }
 
 pub async fn test_pool() -> PgPool {

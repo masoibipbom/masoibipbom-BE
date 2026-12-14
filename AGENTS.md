@@ -33,7 +33,7 @@ Backend cho game **Ma Sói Bịp Bợm**. Các lựa chọn dưới đây **đã
 | Lỗi | `thiserror` cho lỗi có kiểu (`AppError`, `ValidationError`), `anyhow` cho lỗi khởi động |
 | Ngẫu nhiên | `rand` 0.10 cho mã phòng, token và chia vai (anh trai chốt ngày 2026-12-14) |
 | Log | `tracing`. Định dạng `pretty`/`json` qua `LOG_FORMAT`, mức log qua `RUST_LOG` |
-| Realtime | WebSocket qua tính năng `ws` của Axum (anh trai chốt ngày 2026-12-14). **Chưa triển khai.** Đặc tả đang chờ duyệt: [docs/features/realtime-protocol.md](docs/features/realtime-protocol.md) |
+| Realtime | WebSocket qua tính năng `ws` của Axum (anh trai chốt ngày 2026-12-14). **Đang triển khai** (M2): phòng trong RAM, mỗi phòng một tokio task (anh trai chốt ngày 2026-12-14). Đặc tả: [docs/features/realtime-protocol.md](docs/features/realtime-protocol.md) |
 
 - Cấu trúc thư mục và luồng xử lý: [docs/project-structure.md](docs/project-structure.md).
 - Thành phần dùng chung: [docs/shared-functions.md](docs/shared-functions.md).
@@ -69,7 +69,7 @@ cargo test -- --include-ignored    # tất cả, giống CI
 
 ### Quy ước riêng của dự án
 
-- **Phân lớp:** `routes` → `domain` ← `repository`. `domain` không import `axum`/`sqlx`. Kiểu domain chỉ được tạo qua constructor có kiểm tra. Repository nhận `impl PgExecutor`, đọc dữ liệu vào struct `*Row` rồi chuyển sang domain bằng `TryFrom`. Chỉ thêm `src/service/` khi logic nghiệp vụ thực sự cần, ví dụ transaction nhiều bước.
+- **Phân lớp:** `routes` → `realtime` → `domain` ← `repository` (lớp `repository` hiện chưa có, thêm lại ở M4). `domain` không import `axum`/`sqlx`. Kiểu domain chỉ được tạo qua constructor có kiểm tra. Repository nhận `impl PgExecutor`, đọc dữ liệu vào struct `*Row` rồi chuyển sang domain bằng `TryFrom`. Chỉ thêm `src/service/` khi logic nghiệp vụ thực sự cần, ví dụ transaction nhiều bước.
 - **SQL:** chỉ dùng literal `&'static str`, ghép cột bằng `concat!`, giá trị truyền qua `.bind`. Không dùng `format!` hay `AssertSqlSafe` với dữ liệu từ client.
 - **Migration:** tạo file mới `migrations/<YYYYMMDDHHMMSS>_<ten>.sql`. **Không sửa hay xóa migration đã được áp dụng**: SQLx kiểm checksum và app sẽ không khởi động được. Thêm ràng buộc `CHECK` trong DB khớp với quy tắc domain.
 - **Hợp đồng lỗi API:** `{"error":{"code","message"}}`, ánh xạ trong [src/error.rs](src/error.rs). `code` là hợp đồng ổn định, dạng tiếng Anh `snake_case`. Lỗi 5xx chỉ được ghi log, không trả chi tiết cho client. Handler nhận extractor dạng `Result<Json<T>, JsonRejection>` (tương tự cho `Path`, `Query`) rồi dùng `?` để lỗi parse cũng theo đúng định dạng này.

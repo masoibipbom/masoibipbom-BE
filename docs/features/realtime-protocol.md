@@ -1,6 +1,6 @@
 # Giao thức realtime (WebSocket)
 
-> **Trạng thái: đặc tả, CHƯA triển khai.** Các quyết định nghiệp vụ đã được anh trai chốt ngày 2026-12-14. Luật chơi nằm ở [game-rules.md](../game-rules.md). Những chỗ ghi "Claude chọn" là chi tiết kỹ thuật. Khi triển khai, cập nhật tài liệu này cho khớp với mã.
+> **Trạng thái: đang triển khai.** Phần HTTP đã có (M2.1); WebSocket chưa có (M2.2, M3). Các quyết định nghiệp vụ đã được anh trai chốt ngày 2026-12-14. Luật chơi nằm ở [game-rules.md](../game-rules.md). Những chỗ ghi "Claude chọn" là chi tiết kỹ thuật. Khi triển khai, cập nhật tài liệu này cho khớp với mã.
 
 ## Mục đích và phạm vi
 
@@ -34,9 +34,9 @@ sequenceDiagram
     end
 ```
 
-## Phần HTTP (thay cho API phòng hiện tại)
+## Phần HTTP
 
-Định dạng lỗi giữ hợp đồng chung `{"error":{"code","message"}}`. Khi triển khai, API `rooms` hiện có (lưu DB, có danh sách phòng) sẽ được thay bằng các endpoint dưới đây. Bảng `rooms` trong DB sẽ bị xóa bằng một migration mới. **Đây là thay đổi phá hủy, phải hỏi anh trai trước khi áp dụng.**
+Định dạng lỗi giữ hợp đồng chung `{"error":{"code","message"}}`. 3 endpoint đầu **đã triển khai ở M2.1**; chi tiết, ví dụ và mã lỗi đầy đủ nằm ở [rooms.md](rooms.md). Endpoint `/ws` thuộc M2.2. API `rooms` cũ (lưu DB) đã bị gỡ, bảng `rooms` bị xóa bằng migration `20261214150000_drop_rooms.sql` (anh trai đã đồng ý).
 
 | Method | Path | Body | Kết quả |
 | --- | --- | --- | --- |
@@ -139,7 +139,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
     "deadline_at": "2026-12-14T13:00:25.000Z",
     "last_deaths": [],                // ai chết ở lần công bố gần nhất
     "votes": {},                      // chỉ có khi kind = vote: {voter_id: target_id | null}, công khai
-    "result": null                    // chỉ có khi game_over: {"winner":"village|werewolves|lovers","winners":[…]}
+    "result": null                    // chỉ có khi game_over: {"winner":"village|werewolves|lovers"|null,"winners":[…]}; winner null là không ai thắng
   },
   "prompt": {                         // việc người này cần làm lúc này, null nếu không có
     "action": "seer_check",
@@ -186,7 +186,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 
 | `type` | `data` | Khi nào |
 | --- | --- | --- |
-| `ready` | — | Ở `role_reveal`: đã xem vai xong |
+| `ready` | — | Ở `role_reveal`: đã xem vai xong. Đủ người sẵn sàng thì sang đêm ngay; tối đa 30 giây |
 | `cupid_pair` | `{a, b}` | Bước `cupid` (đêm 1). Gửi một lần. Hai người khác nhau, được chọn chính mình. Hết giờ chưa gửi thì máy ghép ngẫu nhiên |
 | `guard_protect` | `{target}` | Bước `guard`. Gửi một lần. Không được trùng người đã bảo vệ đêm ngay trước |
 | `wolf_choose` | `{target}` | Bước `wolves`. Được đổi lựa chọn. Được chọn Sói, kể cả chính mình. Tất cả Sói còn sống chọn trùng một người thì chốt mục tiêu |
@@ -196,7 +196,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 
 `prompt.targets` ở mọi bước đêm đều là tất cả người còn sống, kể cả chính mình, để danh sách trên màn hình không làm lộ vai. Chọn sai luật thì server trả `invalid_target`.
 | `hunter_shoot` | `{target}` | Pha `hunter_shot`. Bắt buộc. Hết 20 giây thì server chọn ngẫu nhiên |
-| `vote` | `{target: id \| null}` | Pha `vote`. `null` là bỏ phiếu trắng. Được đổi phiếu tới khi hết giờ |
+| `vote` | `{target: id \| null}` | Pha `vote`. `null` là bỏ phiếu trắng. Không được vote chính mình. Được đổi phiếu tới khi hết giờ |
 | `vote_resume` | — | Khi ván tạm dừng **và chủ phòng đang rớt mạng**. Quá bán số người đang kết nối gửi lệnh này thì ván chạy tiếp |
 
 Ở bước `wolves`, các Sói thấy lựa chọn hiện tại của nhau qua `prompt.wolf_choices` (`{wolf_id: target_id}`). Người không phải Sói không nhận trường này.

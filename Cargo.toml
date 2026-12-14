@@ -15,8 +15,8 @@ path = "src/main.rs"
 
 [dependencies]
 # Web
-axum = "0.8.9"
-tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "signal", "net"] }
+axum = { version = "0.8.9", features = ["ws"] }
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "signal", "net", "sync", "time"] }
 tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["trace", "request-id", "timeout", "cors", "limit", "catch-panic", "util"] }
 
@@ -41,6 +41,9 @@ rand = "0.10.5"
 [dev-dependencies]
 http-body-util = "0.1.5"
 tower = { version = "0.5.3", features = ["util"] }
+# Client WebSocket cho integration test; giữ cùng bản 0.29 mà axum dùng để không kéo hai bản tungstenite.
+tokio-tungstenite = "0.29"
+futures-util = "0.3.34"
 
 [profile.release]
 lto = "thin"

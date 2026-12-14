@@ -2,7 +2,7 @@ pub mod config;
 pub mod db;
 pub mod domain;
 pub mod error;
-pub mod repository;
+pub mod realtime;
 pub mod routes;
 pub mod server;
 pub mod state;

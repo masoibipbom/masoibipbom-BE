@@ -18,4 +18,4 @@ Cho load balancer / orchestrator (Docker, Kubernetes…) biết tiến trình c�
 ## Kiểm thử
 
 - [tests/http.rs](../../tests/http.rs): `live` trả 200 kèm `x-request-id`; `ready` trả 503 khi không có DB.
-- [tests/rooms_db.rs](../../tests/rooms_db.rs): `ready` trả 200 khi có DB (test `--ignored`).
+- [tests/health_db.rs](../../tests/health_db.rs): `ready` trả 200 khi có DB (test `--ignored`).

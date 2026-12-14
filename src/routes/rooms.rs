@@ -1,117 +1,112 @@
 use axum::{
     Json, Router,
     extract::{
-        Path, Query, State,
-        rejection::{JsonRejection, PathRejection, QueryRejection},
+        Path, State,
+        rejection::{JsonRejection, PathRejection},
     },
-    http::{StatusCode, header},
-    response::IntoResponse,
+    http::StatusCode,
     routing::{get, post},
 };
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    domain::{
-        pagination::Page,
-        room::{NewRoom, Room},
-    },
+    domain::lobby::{Credentials, Nickname, RoomCode},
     error::{AppError, AppResult},
-    repository,
     state::AppState,
 };
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/rooms", post(create_room).get(list_rooms))
-        .route("/rooms/{id}", get(get_room))
+        .route("/rooms", post(create_room))
+        .route("/rooms/{code}", get(get_room))
+        .route("/rooms/{code}/players", post(join_room))
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct CreateRoomRequest {
-    pub name: String,
-    pub max_players: u8,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ListRoomsQuery {
-    pub limit: Option<u32>,
-    pub offset: Option<u32>,
+pub struct NicknameRequest {
+    pub nickname: String,
 }
 
 #[derive(Debug, Serialize)]
-pub struct RoomResponse {
-    pub id: Uuid,
-    pub name: String,
-    pub max_players: u8,
-    pub status: &'static str,
-    pub created_at: DateTime<Utc>,
+pub struct CreateRoomResponse {
+    pub code: String,
+    pub player_id: Uuid,
+    pub token: String,
 }
 
-impl From<Room> for RoomResponse {
-    fn from(room: Room) -> Self {
+#[derive(Debug, Serialize)]
+pub struct JoinRoomResponse {
+    pub player_id: Uuid,
+    pub token: String,
+}
+
+impl From<Credentials> for JoinRoomResponse {
+    fn from(credentials: Credentials) -> Self {
         Self {
-            id: room.id,
-            name: room.name.as_str().to_owned(),
-            max_players: room.max_players.get(),
-            status: room.status.as_str(),
-            created_at: room.created_at,
+            player_id: credentials.player_id.as_uuid(),
+            token: credentials.token.expose().to_owned(),
         }
     }
 }
 
 #[derive(Debug, Serialize)]
-pub struct ListRoomsResponse {
-    pub items: Vec<RoomResponse>,
-    pub limit: u32,
-    pub offset: u32,
+pub struct RoomInfoResponse {
+    pub code: String,
+    pub status: &'static str,
+    pub player_count: u8,
+    pub max_players: u8,
 }
 
 async fn create_room(
     State(state): State<AppState>,
-    payload: Result<Json<CreateRoomRequest>, JsonRejection>,
-) -> AppResult<impl IntoResponse> {
+    payload: Result<Json<NicknameRequest>, JsonRejection>,
+) -> AppResult<(StatusCode, Json<CreateRoomResponse>)> {
     let Json(payload) = payload?;
-    let new_room = NewRoom::new(&payload.name, payload.max_players)?;
+    let nickname = Nickname::parse(&payload.nickname)?;
 
-    let room = repository::room::insert(&state.db, &new_room).await?;
-    tracing::info!(room_id = %room.id, "đã tạo phòng");
+    let (code, credentials) = state.rooms.create(nickname)?;
+    let JoinRoomResponse { player_id, token } = credentials.into();
 
-    let location = format!("/api/v1/rooms/{}", room.id);
     Ok((
         StatusCode::CREATED,
-        [(header::LOCATION, location)],
-        Json(RoomResponse::from(room)),
+        Json(CreateRoomResponse {
+            code: code.to_string(),
+            player_id,
+            token,
+        }),
     ))
 }
 
-async fn list_rooms(
+async fn join_room(
     State(state): State<AppState>,
-    query: Result<Query<ListRoomsQuery>, QueryRejection>,
-) -> AppResult<Json<ListRoomsResponse>> {
-    let Query(query) = query?;
-    let page = Page::new(query.limit, query.offset)?;
+    code: Result<Path<String>, PathRejection>,
+    payload: Result<Json<NicknameRequest>, JsonRejection>,
+) -> AppResult<(StatusCode, Json<JoinRoomResponse>)> {
+    let code = room_code(code?)?;
+    let Json(payload) = payload?;
+    let nickname = Nickname::parse(&payload.nickname)?;
 
-    let rooms = repository::room::list(&state.db, page).await?;
-
-    Ok(Json(ListRoomsResponse {
-        items: rooms.into_iter().map(RoomResponse::from).collect(),
-        limit: page.limit(),
-        offset: page.offset(),
-    }))
+    let credentials = state.rooms.join(&code, nickname).await?;
+    Ok((StatusCode::CREATED, Json(credentials.into())))
 }
 
 async fn get_room(
     State(state): State<AppState>,
-    id: Result<Path<Uuid>, PathRejection>,
-) -> AppResult<Json<RoomResponse>> {
-    let Path(id) = id?;
+    code: Result<Path<String>, PathRejection>,
+) -> AppResult<Json<RoomInfoResponse>> {
+    let code = room_code(code?)?;
+    let info = state.rooms.info(&code).await?;
 
-    repository::room::find_by_id(&state.db, id)
-        .await?
-        .map(|room| Json(room.into()))
-        .ok_or(AppError::NotFound("phòng"))
+    Ok(Json(RoomInfoResponse {
+        code: info.code.to_string(),
+        status: info.status.as_str(),
+        player_count: info.player_count,
+        max_players: info.max_players,
+    }))
+}
+
+fn room_code(Path(raw): Path<String>) -> AppResult<RoomCode> {
+    RoomCode::parse(&raw).ok_or(AppError::NotFound("phòng"))
 }

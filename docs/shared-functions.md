@@ -18,24 +18,35 @@ Mục tra cứu các thành phần dùng chung. Mã `.rs` không có comment hay
 | `Validation(ValidationError)` | 422 | `validation_error` |
 | `BadRequest { status, message }` | theo rejection (400/413/415/422) | `bad_request` |
 | `NotFound(&'static str)` | 404 | `not_found` |
+| `Conflict(LobbyError)` | 409 | `room_full` \| `nickname_taken` \| `game_in_progress` |
 | `Database(sqlx::Error)` | 500 | `internal_error` |
 | `Internal(anyhow::Error)` | 500 | `internal_error` |
 
 - Lỗi 5xx được log đầy đủ ở mức ERROR, client chỉ nhận thông điệp chung.
+- `From<RegistryError>`: `NotFound` → 404 `not_found`, `Lobby(_)` → 409, `NoCodeAvailable` → 500.
 - `From<JsonRejection | PathRejection | QueryRejection>` có sẵn. Trong handler, khai báo extractor dạng `Result<Json<T>, JsonRejection>` rồi dùng `?`.
 - Thêm biến thể mới thì cập nhật `status_and_code`, test `maps_variants_to_status_codes` và bảng trên.
 
 ## Domain — [src/domain/](../src/domain/)
 
-- **`ValidationError`**: lỗi vi phạm quy tắc nghiệp vụ, hiển thị bằng tiếng Việt. Mọi constructor domain đều trả lỗi này.
-- **`Page::new(limit, offset)`**: phân trang. `limit` mặc định 20, phạm vi 1..=100; `offset` mặc định 0.
+- **`ValidationError`**: lỗi dữ liệu đầu vào (hiện là nickname), hiển thị bằng tiếng Việt, trả 422.
+- **`GameError`**: lỗi của bộ máy luật; bảng ánh xạ sang `code` nằm trong [game-rules.md](game-rules.md#trạng-thái-triển-khai).
+- **`lobby::PlayerToken`**: token bí mật của người chơi. `Debug` in `PlayerToken(***)`; chỉ gọi `expose()` khi trả response hoặc so khớp lúc xác thực.
+- **`game::player::PlayerId`**: định danh người chơi (UUID v7), dùng chung giữa lobby và ván.
 
-## Database — [src/db.rs](../src/db.rs), [src/repository/mod.rs](../src/repository/mod.rs)
+## Phòng trong RAM — [src/realtime/mod.rs](../src/realtime/mod.rs)
+
+- **`RoomRegistry::new(idle_timeout)`**: tạo registry rỗng. App thật dùng `ROOM_IDLE_TIMEOUT` (15 phút); test có thể truyền thời gian ngắn hơn.
+- **`create(nickname)`**: sinh mã phòng không trùng, mở task phòng, trả `(RoomCode, Credentials)`. Hàm đồng bộ nhưng phải gọi bên trong tokio runtime vì có `tokio::spawn`.
+- **`join(&code, nickname)`**, **`info(&code)`**: gửi lệnh tới task phòng và chờ trả lời. Phòng không tồn tại hoặc vừa đóng thì trả `RegistryError::NotFound`.
+- **`room_count()`**: số phòng đang mở.
+
+## Database — [src/db.rs](../src/db.rs)
 
 - **`db::connect(&DatabaseConfig)`**: tạo pool và mở thử một kết nối (fail fast).
 - **`db::connect_lazy(&DatabaseConfig)`**: tạo pool nhưng chưa kết nối, dùng cho test không cần DB.
 - **`db::migrate(&PgPool)`** / **`db::MIGRATOR`**: chạy migration được nhúng từ `migrations/`.
-- **`repository::decode_error(e)`** (private trong `repository`): bọc lỗi chuyển đổi dòng dữ liệu thành `sqlx::Error::Decode`.
+- Hiện chưa có lớp `repository`; xem [project-structure.md](project-structure.md#phân-lớp).
 
 ## Server — [src/server.rs](../src/server.rs)
 
@@ -44,7 +55,7 @@ Mục tra cứu các thành phần dùng chung. Mã `.rs` không có comment hay
 
 ## Hạ tầng test — [tests/common/mod.rs](../tests/common/mod.rs)
 
-- **`app_without_db()`**: app với pool lazy trỏ tới cổng không có DB. Readiness trả 503 sau khoảng 0,5 s.
+- **`app_without_db()`**: app với pool lazy trỏ tới cổng không có DB và một `RoomRegistry` mới. Readiness trả 503 sau khoảng 0,5 s. API phòng chạy được vì không cần DB.
 - **`app_with_pool(pool)`**, **`test_pool()`**: `test_pool` đọc `TEST_DATABASE_URL` (không dùng `DATABASE_URL`) và chạy migration.
 - **`send(&app, request) -> TestResponse`**: gửi request qua `oneshot`, trả về status, headers và body JSON.
 - **`get(uri)`**, **`json(method, uri, &body)`**, **`error_code(&res)`**: helper dựng request và đọc `error.code`.

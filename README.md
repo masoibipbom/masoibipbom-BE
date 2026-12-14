@@ -51,7 +51,7 @@ cargo run
 curl localhost:8080/health/ready
 curl -X POST localhost:8080/api/v1/rooms \
      -H 'content-type: application/json' \
-     -d '{"name":"Làng Sói","max_players":12}'
+     -d '{"nickname":"An"}'
 ```
 
 Danh sách biến môi trường và giá trị mặc định nằm trong [.env.example](.env.example). Cấu hình được kiểm tra ngay khi khởi động: sai là dừng kèm thông báo, không in giá trị secret.
@@ -86,4 +86,4 @@ Image runtime dùng `distroless/cc`: không có shell, chạy bằng user `nonro
 
 ## 5. Thêm tính năng mới
 
-Quy trình từng bước (migration → domain → repository → routes → test → tài liệu) và quy ước code nằm trong [docs/project-structure.md](docs/project-structure.md#thêm-một-tính-năng-mới-ví-dụ-players) và [AGENTS.md](AGENTS.md). Mỗi tính năng cần có file tài liệu riêng trong `docs/features/`.
+Quy trình từng bước (migration → domain → repository hoặc realtime → routes → test → tài liệu) và quy ước code nằm trong [docs/project-structure.md](docs/project-structure.md#thêm-một-tính-năng-mới-ví-dụ-players) và [AGENTS.md](AGENTS.md). Mỗi tính năng cần có file tài liệu riêng trong `docs/features/`.

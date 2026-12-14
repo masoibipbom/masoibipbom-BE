@@ -7,7 +7,7 @@ use super::{
     night::{NightProgress, NightStep},
     player::PlayerId,
     role::Role,
-    state::{AfterShot, Death, DeathCause, Game, GameResult, Phase, PhaseKind, Winner},
+    state::{AfterShot, Death, DeathCause, Game, GameResult, Phase, PhaseKind, Seat, Winner},
 };
 
 pub const ROLE_REVEAL_SECS: u16 = 30;
@@ -328,11 +328,7 @@ impl Game {
         (role_a.is_werewolf() != role_b.is_werewolf()).then_some([a, b])
     }
 
-    fn result(
-        &self,
-        winner: Winner,
-        wins: impl Fn(&super::state::Seat) -> bool,
-    ) -> GameResult {
+    fn result(&self, winner: Winner, wins: impl Fn(&Seat) -> bool) -> GameResult {
         GameResult {
             winner: Some(winner),
             winners: self
@@ -410,8 +406,7 @@ mod tests {
     fn role_reveal_waits_for_everyone_then_night_falls() {
         let players: Vec<PlayerId> = (0..5).map(|_| PlayerId::generate()).collect();
         let mut rng = rng();
-        let mut game =
-            Game::start(&players, RoomSettings::default(), &mut rng).expect("hợp lệ");
+        let mut game = Game::start(&players, RoomSettings::default(), &mut rng).expect("hợp lệ");
         assert_eq!(
             game.cast_vote(players[0], None),
             Err(GameError::InvalidPhase)
@@ -499,7 +494,8 @@ mod tests {
         );
 
         game.cast_vote(ids[0], Some(ids[2])).expect("hợp lệ");
-        game.cast_vote(ids[0], Some(ids[3])).expect("được đổi phiếu");
+        game.cast_vote(ids[0], Some(ids[3]))
+            .expect("được đổi phiếu");
         game.cast_vote(ids[1], None).expect("phiếu trắng");
         assert_eq!(
             game.votes().map(|votes| votes.get(&ids[0]).copied()),
@@ -681,7 +677,11 @@ mod tests {
         vote_all(&mut game, ids[4]);
         let events = game.advance(&mut rng).expect("hợp lệ");
         let result = winner(&events).expect("chỉ còn cặp đôi");
-        assert_eq!(result.winner, Some(Winner::Lovers), "ưu tiên Cặp đôi hơn Sói");
+        assert_eq!(
+            result.winner,
+            Some(Winner::Lovers),
+            "ưu tiên Cặp đôi hơn Sói"
+        );
         assert_eq!(result.winners, [ids[0], ids[1], ids[2]]);
     }
 

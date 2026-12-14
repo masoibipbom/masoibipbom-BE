@@ -11,7 +11,7 @@
 
 | Quy tắc | Giá trị |
 | --- | --- |
-| Số người chơi | 5..=15, không tính quản trò đứng ngoài. Đặc tả cũ ghi 5..=20, sẽ đổi bằng migration mới khi triển khai |
+| Số người chơi | 5..=15, không tính quản trò đứng ngoài |
 | Vào phòng | Mã phòng 6 chữ số hoặc quét QR. Không có danh sách phòng công khai |
 | Danh tính | Chỉ cần nhập nickname (1..=10 ký tự), không cần đăng nhập |
 
@@ -66,7 +66,7 @@ Bộ vai gợi ý:
 
 ## Luồng một ván
 
-1. **Chia vai**: mỗi người xem vai của mình.
+1. **Chia vai**: mỗi người xem vai của mình rồi bấm sẵn sàng. Đủ người sẵn sàng thì sang đêm ngay; tối đa **30 giây**.
 2. **Đêm**: gọi lần lượt Cupid (chỉ đêm 1) → Bảo vệ → Sói → Phù thủy → Tiên tri.
    - Ban đêm **ai cũng phải bấm** trên điện thoại. Người không có hành động thật thì nhận một thao tác giả, để không ai đoán được vai qua việc người khác đang cầm máy.
    - Danh sách mục tiêu trên màn hình **giống nhau cho mọi người**: tất cả người còn sống, kể cả chính mình. Chọn sai luật thì bị từ chối.
@@ -79,7 +79,12 @@ Bộ vai gợi ý:
    - Được quyền không vote.
    - Người có **nhiều phiếu nhất, tối thiểu 1 phiếu**, bị treo.
    - **Hòa phiếu thì không ai bị treo.**
+   - **Không** được vote chính mình.
+   - Pha bỏ phiếu chỉ kết thúc khi hết giờ, kể cả khi mọi người đã vote.
+   - Người bị treo là Thợ săn thì bắn ngay, rồi mới kiểm tra thắng.
 6. Kiểm tra điều kiện thắng sau mỗi lần có người chết. Nếu chưa ai thắng thì quay lại bước 2.
+
+Người chết lúc trời sáng được công bố **theo thứ tự ghế**, kể cả người yêu chết theo, để thứ tự không làm lộ ai chết vì ai.
 
 Thời gian mặc định (chủ phòng chỉnh được): mỗi bước đêm 25 giây, thảo luận 3 phút, bỏ phiếu 30 giây.
 
@@ -102,6 +107,9 @@ Thời gian mặc định (chủ phòng chỉnh được): mỗi bước đêm 2
   - Dân thắng hay Sói thắng thì 2 người yêu và Cupid đều **thua**, không nằm trong danh sách người thắng.
 - Chỉ kiểm tra điều kiện thắng **sau khi đã xử lý hết các cái chết dây chuyền**: người yêu chết theo, Thợ săn bắn.
 - Nếu nhiều phe cùng thỏa điều kiện thì ưu tiên: **Cặp đôi > Sói > Dân**.
+- Sói chỉ thắng khi còn **ít nhất 1 Sói** sống.
+- Mọi người còn lại cùng chết một lúc thì **không ai thắng**.
+- Phe thắng thì **mọi thành viên** của phe đều thắng, kể cả người đã chết.
 
 ## Mất kết nối và sự cố
 
@@ -120,8 +128,8 @@ Lộ trình anh trai chốt ngày 2026-12-14:
 
 | Mốc | Nội dung | Trạng thái |
 | --- | --- | --- |
-| M1 | Bộ máy luật thuần trong [src/domain/game/](../src/domain/game/), chỉ có unit test | Đang làm |
-| M2 | Phòng trong RAM, HTTP, WebSocket lobby; gỡ API rooms cũ | Chưa làm |
+| M1 | Bộ máy luật thuần trong [src/domain/game/](../src/domain/game/), chỉ có unit test | Xong |
+| M2 | Phòng trong RAM, HTTP, WebSocket lobby; gỡ API rooms cũ | Đang làm: M2.1 (HTTP, phòng trong RAM, gỡ API cũ) xong; M2.2 (WebSocket lobby) chưa làm |
 | M3 | Vòng lặp ván qua WebSocket: pha, đồng hồ, cutscene, tạm dừng | Chưa làm |
 | M4 | Lưu lịch sử ván vào Postgres | Chưa làm |
 
@@ -146,18 +154,26 @@ Lộ trình anh trai chốt ngày 2026-12-14:
 | `AlreadySubmitted` | `already_submitted` |
 | `TargetNotAlive`, `TargetIsSelf`, `GuardRepeatTarget`, `PotionUsed`, `NothingToSave`, `LoversMustDiffer` | `invalid_target` |
 
-Đã có trong mã (M1.2):
+Đã có trong mã (M1.2, M1.3):
 
 - `PlayerId` bọc UUID: [player.rs](../src/domain/game/player.rs).
 - Trạng thái ván `Game` trong [state.rs](../src/domain/game/state.rs):
-  - `Game::start(players, settings, rng)` kiểm tra bộ vai bằng `role_setup`, xáo vai bằng `rand` rồi bắt đầu đêm 1. `players` chỉ gồm người chơi (không có quản trò đứng ngoài), theo thứ tự ghế, không trùng nhau; bên gọi phải bảo đảm điều này.
-  - Đọc trạng thái: vai, còn sống, người yêu, bình thuốc Phù thủy, người Bảo vệ đêm trước, kết quả soi.
+  - `Game::start(players, settings, rng)` kiểm tra bộ vai bằng `role_setup`, xáo vai bằng `rand`, rồi vào pha xem vai. `players` chỉ gồm người chơi (không có quản trò đứng ngoài), theo thứ tự ghế, không trùng nhau; bên gọi phải bảo đảm điều này.
+  - `phase()` trả pha hiện tại; `Phase::kind()` khớp `phase.kind` của giao thức (trừ `lobby`, thuộc phòng chứ không thuộc ván).
+  - Đọc trạng thái: vai, còn sống, người yêu, bình thuốc Phù thủy, người Bảo vệ đêm trước, kết quả soi, `last_deaths` (người chết ở lần công bố gần nhất).
+- Bộ máy pha trong [flow.rs](../src/domain/game/flow.rs). Bộ máy luật **không có đồng hồ**: lớp realtime (M3) giữ đồng hồ và gọi các hàm sau.
+  - `advance(rng)`: kết thúc pha hoặc bước hiện tại, khi hết giờ hoặc khi `phase_complete()` báo xong sớm. Trả danh sách `GameEvent` để lớp realtime chọn cutscene. Ở `GameOver` thì trả `InvalidPhase`.
+  - `phase_complete()`: đúng khi mọi người đã sẵn sàng (xem vai) hoặc bước đêm đã xong. Thảo luận, bỏ phiếu và pha sáng luôn trả `false`, vì chỉ kết thúc theo giờ hoặc theo lệnh quản trò.
+  - `mark_ready`, `cast_vote`, `hunter_shoot`, `end_game`: lệnh của người chơi và quản trò. `end_game` kết thúc ván, không ai thắng.
+  - Hằng số thời gian: `ROLE_REVEAL_SECS = 30`, `HUNTER_SHOT_SECS = 20`.
+  - Thứ tự pha: xem vai → đêm → sáng → (Thợ săn) → thảo luận → bỏ phiếu → (Thợ săn) → đêm… Sau mỗi lần có người chết (kể cả chết dây chuyền và phát bắn của Thợ săn) mới kiểm tra thắng.
+  - Người chết đi qua một hàng đợi: người yêu còn sống chết theo, Thợ săn chết thì phải bắn. Hết giờ mà Thợ săn chưa bắn thì máy chọn ngẫu nhiên một người còn sống.
+  - `check_win()` theo mục [Điều kiện thắng](#điều-kiện-thắng). `GameResult.winner = None` nghĩa là không ai thắng.
 - Ban đêm trong [night.rs](../src/domain/game/night.rs):
-  - `begin_night`: bước đầu tiên của đêm. Bước của vai có trong ván **luôn chạy**, kể cả khi người giữ vai đã chết; Cupid chỉ chạy đêm 1. Gọi khi đêm khác đang diễn ra thì trả `InvalidPhase`.
+  - Bước của vai có trong ván **luôn chạy**, kể cả khi người giữ vai đã chết; Cupid chỉ chạy đêm 1.
   - `night_prompt(player)`: prompt của từng người còn sống. Người không giữ vai của bước đó nhận `Decoy`. `targets` luôn là mọi người còn sống. `bitten` chỉ có ở prompt Phù thủy, `wolf_choices` chỉ có ở prompt Sói.
   - `submit_night_action`: kiểm tra đúng pha, đúng lượt, mục tiêu hợp lệ. Kết quả soi được ghi ngay. Bình thuốc bị đánh dấu đã dùng ngay khi Phù thủy gửi.
-  - `night_step_complete`: mọi người còn sống đã gửi; với bước Sói thì mọi Sói còn sống phải chọn trùng một người. Lớp realtime dùng hàm này để kết thúc bước sớm.
-  - `advance_night(rng)`: kết thúc bước hiện tại (khi xong sớm hoặc hết giờ). Cupid chưa ghép thì máy ghép ngẫu nhiên; Sói chưa thống nhất thì không ai bị cắn. Sau bước cuối, tổng kết đêm và trả `NightOutcome` gồm danh sách người chết theo thứ tự ghế.
-  - Tổng kết đêm: người bị cắn chết nếu không được Bảo vệ đỡ và không được Phù thủy cứu; người bị đầu độc luôn chết. `DeathCause` chỉ dùng nội bộ, không được gửi cho client.
+  - Hết bước: Cupid chưa ghép thì máy ghép ngẫu nhiên; Sói chưa thống nhất thì không ai bị cắn.
+  - Tổng kết đêm: người bị cắn chết nếu không được Bảo vệ đỡ và không được Phù thủy cứu; người bị đầu độc luôn chết; sau đó xử lý người yêu chết theo. `DeathCause` chỉ dùng nội bộ, không được gửi cho client.
 
-Chưa có: người yêu chết theo, Thợ săn, ban ngày, bỏ phiếu, điều kiện thắng (M1.3).
+M1 đã xong. Phần còn lại thuộc M2/M3: phòng, kết nối, đồng hồ, tạm dừng khi rớt mạng, quyền quản trò, góc nhìn riêng của từng người trong `state`.

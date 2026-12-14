@@ -239,10 +239,6 @@ impl Game {
         }
     }
 
-    pub(super) fn seat_order(&self, ids: &mut [PlayerId]) {
-        ids.sort_by_key(|id| self.seats.iter().position(|seat| seat.id == *id));
-    }
-
     #[cfg(test)]
     pub(super) fn for_test(roles: &[Role], settings: RoomSettings) -> (Self, Vec<PlayerId>) {
         let ids: Vec<PlayerId> = roles.iter().map(|_| PlayerId::generate()).collect();
@@ -313,10 +309,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(1);
         assert_eq!(
             Game::start(&ids(4), RoomSettings::default(), &mut rng).map(|_| ()),
-            Err(GameError::NotEnoughPlayers {
-                min: 5,
-                players: 4
-            })
+            Err(GameError::NotEnoughPlayers { min: 5, players: 4 })
         );
     }
 
@@ -343,22 +336,5 @@ mod tests {
         assert_eq!(game.lover_of(ids[0]), Some(ids[1]));
         assert_eq!(game.lover_of(ids[1]), Some(ids[0]));
         assert_eq!(game.lover_of(ids[2]), None);
-    }
-
-    #[test]
-    fn seat_order_sorts_by_seat() {
-        let (game, ids) = Game::for_test(
-            &[
-                Role::Werewolf,
-                Role::Villager,
-                Role::Villager,
-                Role::Villager,
-                Role::Seer,
-            ],
-            RoomSettings::default(),
-        );
-        let mut list = vec![ids[3], ids[0], ids[2]];
-        game.seat_order(&mut list);
-        assert_eq!(list, [ids[0], ids[2], ids[3]]);
     }
 }

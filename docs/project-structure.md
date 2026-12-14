@@ -15,23 +15,23 @@
 │   ├── config.rs              # đọc + kiểm tra biến môi trường; Secret che giá trị nhạy cảm
 │   ├── telemetry.rs           # khởi tạo tracing (pretty / json, RUST_LOG)
 │   ├── server.rs              # lắp router + middleware, bind, graceful shutdown
-│   ├── state.rs               # AppState dùng chung (PgPool)
+│   ├── state.rs               # AppState dùng chung (PgPool, RoomRegistry)
 │   ├── db.rs                  # tạo pool, MIGRATOR, chạy migration
 │   ├── error.rs               # AppError → JSON lỗi chuẩn + mã HTTP
 │   ├── domain/                # quy tắc nghiệp vụ thuần, không biết HTTP/SQL
 │   │   ├── mod.rs             #   ValidationError
-│   │   ├── game/              #   bộ máy luật chơi (đang làm, M1), xem docs/game-rules.md
+│   │   ├── game/              #   bộ máy luật chơi, xem docs/game-rules.md
 │   │   │   ├── mod.rs         #     GameError
+│   │   │   ├── flow.rs        #     chuyển pha, bỏ phiếu, Thợ săn, chết dây chuyền, điều kiện thắng
 │   │   │   ├── player.rs      #     PlayerId
 │   │   │   ├── role.rs        #     Role, Alignment, RoleToggles
 │   │   │   ├── settings.rs    #     RoomSettings, bộ vai gợi ý, RoleSetup
-│   │   │   ├── state.rs       #     Game: chia vai, trạng thái người chơi
+│   │   │   ├── state.rs       #     Game, Phase: chia vai, trạng thái người chơi
 │   │   │   └── night.rs       #     các bước đêm, prompt, thao tác giả, tổng kết đêm
-│   │   ├── pagination.rs      #   Page (limit/offset có giới hạn)
-│   │   └── room.rs            #   RoomName, MaxPlayers, RoomStatus, NewRoom, Room
-│   ├── repository/            # truy cập PostgreSQL (SQLx, query có tham số)
-│   │   ├── mod.rs             #   quy ước + decode_error
-│   │   └── room.rs            #   insert / find_by_id / list
+│   │   └── lobby.rs           #   Nickname, RoomCode, PlayerToken, Lobby (thành viên, vào phòng)
+│   ├── realtime/              # phòng trong RAM, xem docs/features/rooms.md
+│   │   ├── mod.rs             #   RoomRegistry: mã phòng → kênh lệnh của task phòng
+│   │   └── room.rs            #   task của từng phòng: nhận lệnh, tự đóng khi hết hạn
 │   └── routes/                # lớp HTTP: route, DTO, handler
 │       ├── mod.rs             #   ghép router, nest /api/v1, fallback 404
 │       ├── health.rs          #   /health/live, /health/ready
@@ -39,7 +39,7 @@
 ├── tests/
 │   ├── common/mod.rs          # helper: dựng app, gửi request, đọc JSON
 │   ├── http.rs                # test HTTP không cần DB
-│   └── rooms_db.rs            # test với PostgreSQL thật (#[ignore] mặc định)
+│   └── health_db.rs           # test với PostgreSQL thật (#[ignore] mặc định)
 ├── docs/                      # tài liệu chi tiết (file này, shared-functions, features/)
 ├── Dockerfile                 # multi-stage → distroless/cc, user nonroot
 ├── docker-compose.yml         # Postgres local (+ API)
@@ -50,23 +50,23 @@
 
 ```mermaid
 flowchart LR
-    routes["routes (HTTP)"] --> domain["domain (nghiệp vụ)"]
-    routes --> repository["repository (SQLx)"]
-    repository --> domain
-    repository --> db[(PostgreSQL)]
+    routes["routes (HTTP)"] --> realtime["realtime (phòng trong RAM)"]
+    routes --> domain["domain (nghiệp vụ)"]
+    realtime --> domain
 ```
 
-- **`domain`**: không import `axum`, `sqlx` hay các lớp khác. Giá trị chỉ được tạo qua constructor có kiểm tra, nên nhận được kiểu domain là tin được bất biến.
-- **`repository`**: nhận `impl PgExecutor` (pool hoặc transaction), đọc vào `*Row` rồi `TryFrom` sang domain. Dữ liệu sai bất biến trả về `sqlx::Error::Decode`.
-- **`routes`**: parse input → tạo kiểu domain → gọi repository → trả DTO. DTO (`*Request`, `*Response`) tách khỏi kiểu domain.
+- **`domain`**: không import `axum`, `sqlx`, `tokio` hay các lớp khác. Giá trị chỉ được tạo qua constructor có kiểm tra, nên nhận được kiểu domain là tin được bất biến. Được dùng `rand` để sinh mã phòng, token, chia vai.
+- **`realtime`**: giữ phòng trong RAM. Mỗi phòng một tokio task nhận lệnh qua mpsc; `RoomRegistry` ánh xạ mã phòng sang kênh lệnh. Sẽ chứa xử lý WebSocket ở M2.2.
+- **`routes`**: parse input → tạo kiểu domain → gọi `realtime` → trả DTO. DTO (`*Request`, `*Response`) tách khỏi kiểu domain.
+- Hiện **không có** lớp `repository`: API phòng cũ lưu DB đã bị gỡ ở M2.1. Lớp này sẽ được thêm lại ở M4 (lưu lịch sử ván), theo quy ước trong AGENTS.md: nhận `impl PgExecutor`, đọc vào `*Row` rồi `TryFrom` sang domain. DB hiện chỉ dùng cho health check và migration.
 - Chưa có lớp `service/`. Chỉ thêm khi một tính năng cần logic nhiều bước hoặc transaction trải trên nhiều repository.
 
 ## Luồng khởi động
 
 1. `main` nạp `.env` (nếu có), gọi `Config::from_env()`. Thiếu hoặc sai biến thì dừng với thông báo, không in giá trị.
 2. `telemetry::init` đăng ký subscriber theo `LOG_FORMAT` và `RUST_LOG`.
-3. `server::run` kết nối DB (fail fast), chạy migration nếu `DATABASE_RUN_MIGRATIONS=true`, dựng router, bind `APP_HOST:APP_PORT`.
-4. Khi nhận Ctrl+C hoặc SIGTERM: ngừng nhận kết nối mới, chờ request đang chạy, đóng pool.
+3. `server::run` kết nối DB (fail fast), chạy migration nếu `DATABASE_RUN_MIGRATIONS=true`, tạo `RoomRegistry` rỗng, dựng router, bind `APP_HOST:APP_PORT`.
+4. Khi nhận Ctrl+C hoặc SIGTERM: ngừng nhận kết nối mới, chờ request đang chạy, đóng pool. Các phòng trong RAM mất theo tiến trình.
 
 ## Luồng một request
 
@@ -82,6 +82,8 @@ Middleware xếp từ ngoài vào trong, xem `build_router` trong [src/server.rs
 8. Router → handler → `AppResult<T>`. Lỗi được đổi sang JSON bởi `AppError::into_response`.
 
 ## Thêm một tính năng mới (ví dụ `players`)
+
+Quy trình dưới đây dành cho tính năng lưu DB. Thư mục `src/repository/` hiện chưa có; tính năng đầu tiên cần DB (M4) sẽ tạo lại nó cùng dòng `pub mod repository;` trong `src/lib.rs`. Tính năng chỉ chạy trong RAM thì bỏ qua bước 1 và 3, đặt trạng thái và tác vụ nền trong `src/realtime/`.
 
 1. **Migration**: tạo file mới `migrations/<YYYYMMDDHHMMSS>_create_players.sql`. Thêm ràng buộc `CHECK` khớp quy tắc domain. Không sửa migration đã áp dụng.
 2. **Domain**: viết `src/domain/player.rs` gồm kiểu có kiểm tra và unit test. Thêm biến thể vào `ValidationError` nếu cần.

@@ -1,0 +1,615 @@
+use std::fmt;
+
+use rand::{CryptoRng, Rng, RngExt};
+
+use super::{
+    ValidationError,
+    game::{
+        GameError,
+        player::PlayerId,
+        settings::{RoomSettings, SettingsPatch},
+    },
+};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Nickname(String);
+
+impl Nickname {
+    pub const MAX_CHARS: usize = 10;
+
+    pub fn parse(raw: &str) -> Result<Self, ValidationError> {
+        let nickname = raw.trim();
+        if nickname.is_empty() {
+            return Err(ValidationError::NicknameEmpty);
+        }
+        if nickname.chars().count() > Self::MAX_CHARS {
+            return Err(ValidationError::NicknameTooLong {
+                max: Self::MAX_CHARS,
+            });
+        }
+        Ok(Self(nickname.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn same_as(&self, other: &Self) -> bool {
+        self.0.to_lowercase() == other.0.to_lowercase()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RoomCode(String);
+
+impl RoomCode {
+    pub const LEN: usize = 6;
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        (raw.len() == Self::LEN && raw.bytes().all(|byte| byte.is_ascii_digit()))
+            .then(|| Self(raw.to_owned()))
+    }
+
+    pub fn random<R>(rng: &mut R) -> Self
+    where
+        R: Rng + ?Sized,
+    {
+        Self(format!("{:06}", rng.random_range(0..1_000_000u32)))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for RoomCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct PlayerToken(String);
+
+impl PlayerToken {
+    pub const BYTES: usize = 32;
+
+    pub fn generate<R>(rng: &mut R) -> Self
+    where
+        R: CryptoRng + ?Sized,
+    {
+        let mut bytes = [0u8; Self::BYTES];
+        rng.fill_bytes(&mut bytes);
+        Self(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for PlayerToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PlayerToken(***)")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoomStatus {
+    Lobby,
+    InGame,
+    GameOver,
+}
+
+impl RoomStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Lobby => "lobby",
+            Self::InGame => "in_game",
+            Self::GameOver => "game_over",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Member {
+    pub id: PlayerId,
+    pub nickname: Nickname,
+    token: PlayerToken,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Credentials {
+    pub player_id: PlayerId,
+    pub token: PlayerToken,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoomInfo {
+    pub code: RoomCode,
+    pub status: RoomStatus,
+    pub player_count: u8,
+    pub max_players: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum LobbyError {
+    #[error("phòng đã đủ người")]
+    RoomFull,
+    #[error("nickname đã có người dùng trong phòng")]
+    NicknameTaken,
+    #[error("phòng đang chơi, người mới không vào được")]
+    GameInProgress,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LobbyActionError {
+    #[error("chỉ chủ phòng được làm thao tác này")]
+    NotHost,
+    #[error("thao tác này chỉ dùng được ở lobby")]
+    InvalidPhase,
+    #[error("người được chọn không hợp lệ")]
+    InvalidTarget,
+    #[error(transparent)]
+    InvalidSettings(GameError),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeaveOutcome {
+    Left,
+    RoomEmpty,
+}
+
+#[derive(Debug, Clone)]
+pub struct Lobby {
+    code: RoomCode,
+    members: Vec<Member>,
+    host: PlayerId,
+    settings: RoomSettings,
+    status: RoomStatus,
+}
+
+impl Lobby {
+    pub fn create<R>(code: RoomCode, host: Nickname, rng: &mut R) -> (Self, Credentials)
+    where
+        R: CryptoRng + ?Sized,
+    {
+        let member = new_member(host, rng);
+        let credentials = member.credentials();
+        let lobby = Self {
+            code,
+            host: member.id,
+            members: vec![member],
+            settings: RoomSettings::default(),
+            status: RoomStatus::Lobby,
+        };
+        (lobby, credentials)
+    }
+
+    pub fn join<R>(&mut self, nickname: Nickname, rng: &mut R) -> Result<Credentials, LobbyError>
+    where
+        R: CryptoRng + ?Sized,
+    {
+        if self.status != RoomStatus::Lobby {
+            return Err(LobbyError::GameInProgress);
+        }
+        if self
+            .members
+            .iter()
+            .any(|member| member.nickname.same_as(&nickname))
+        {
+            return Err(LobbyError::NicknameTaken);
+        }
+        let members_after = u8::try_from(self.members.len() + 1).unwrap_or(u8::MAX);
+        if self.settings.player_count(members_after) > self.settings.max_players() {
+            return Err(LobbyError::RoomFull);
+        }
+
+        let member = new_member(nickname, rng);
+        let credentials = member.credentials();
+        self.members.push(member);
+        Ok(credentials)
+    }
+
+    pub fn authenticate(&self, token: &str) -> Option<PlayerId> {
+        self.members
+            .iter()
+            .find(|member| member.token.expose() == token)
+            .map(|member| member.id)
+    }
+
+    pub fn info(&self) -> RoomInfo {
+        RoomInfo {
+            code: self.code.clone(),
+            status: self.status,
+            player_count: self.player_count(),
+            max_players: self.settings.max_players(),
+        }
+    }
+
+    pub fn code(&self) -> &RoomCode {
+        &self.code
+    }
+
+    pub fn host(&self) -> PlayerId {
+        self.host
+    }
+
+    pub fn members(&self) -> &[Member] {
+        &self.members
+    }
+
+    pub fn settings(&self) -> &RoomSettings {
+        &self.settings
+    }
+
+    pub fn status(&self) -> RoomStatus {
+        self.status
+    }
+
+    pub fn player_count(&self) -> u8 {
+        self.settings.player_count(self.member_count())
+    }
+
+    pub fn is_member(&self, id: PlayerId) -> bool {
+        self.position(id).is_some()
+    }
+
+    pub fn is_spectator(&self, id: PlayerId) -> bool {
+        id == self.host && !self.settings.moderator_mode().host_is_player()
+    }
+
+    pub fn update_settings(
+        &mut self,
+        actor: PlayerId,
+        patch: SettingsPatch,
+    ) -> Result<(), LobbyActionError> {
+        self.require_host_in_lobby(actor)?;
+        self.settings
+            .apply(patch, self.member_count())
+            .map_err(LobbyActionError::InvalidSettings)
+    }
+
+    pub fn kick(&mut self, actor: PlayerId, target: PlayerId) -> Result<(), LobbyActionError> {
+        self.require_host_in_lobby(actor)?;
+        if target == actor {
+            return Err(LobbyActionError::InvalidTarget);
+        }
+        let index = self
+            .position(target)
+            .ok_or(LobbyActionError::InvalidTarget)?;
+        self.members.remove(index);
+        Ok(())
+    }
+
+    pub fn transfer_host(
+        &mut self,
+        actor: PlayerId,
+        target: PlayerId,
+    ) -> Result<(), LobbyActionError> {
+        if actor != self.host {
+            return Err(LobbyActionError::NotHost);
+        }
+        if target == actor || !self.is_member(target) {
+            return Err(LobbyActionError::InvalidTarget);
+        }
+        self.host = target;
+        Ok(())
+    }
+
+    pub fn leave(&mut self, actor: PlayerId) -> Result<LeaveOutcome, LobbyActionError> {
+        if self.status != RoomStatus::Lobby {
+            return Err(LobbyActionError::InvalidPhase);
+        }
+        let index = self
+            .position(actor)
+            .ok_or(LobbyActionError::InvalidTarget)?;
+        self.members.remove(index);
+        match self.members.first() {
+            None => Ok(LeaveOutcome::RoomEmpty),
+            Some(earliest) => {
+                if self.host == actor {
+                    self.host = earliest.id;
+                }
+                Ok(LeaveOutcome::Left)
+            }
+        }
+    }
+
+    fn require_host_in_lobby(&self, actor: PlayerId) -> Result<(), LobbyActionError> {
+        if actor != self.host {
+            return Err(LobbyActionError::NotHost);
+        }
+        if self.status != RoomStatus::Lobby {
+            return Err(LobbyActionError::InvalidPhase);
+        }
+        Ok(())
+    }
+
+    fn position(&self, id: PlayerId) -> Option<usize> {
+        self.members.iter().position(|member| member.id == id)
+    }
+
+    fn member_count(&self) -> u8 {
+        u8::try_from(self.members.len()).unwrap_or(u8::MAX)
+    }
+}
+
+impl Member {
+    fn credentials(&self) -> Credentials {
+        Credentials {
+            player_id: self.id,
+            token: self.token.clone(),
+        }
+    }
+}
+
+fn new_member<R>(nickname: Nickname, rng: &mut R) -> Member
+where
+    R: CryptoRng + ?Sized,
+{
+    Member {
+        id: PlayerId::generate(),
+        nickname,
+        token: PlayerToken::generate(rng),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rand::{SeedableRng, rngs::StdRng};
+
+    use super::*;
+    use crate::domain::game::settings::ModeratorMode;
+
+    fn nick(raw: &str) -> Nickname {
+        Nickname::parse(raw).expect("nickname hợp lệ")
+    }
+
+    fn lobby() -> (Lobby, Credentials, StdRng) {
+        let mut rng = StdRng::seed_from_u64(5);
+        let code = RoomCode::random(&mut rng);
+        let (lobby, host) = Lobby::create(code, nick("An"), &mut rng);
+        (lobby, host, rng)
+    }
+
+    #[test]
+    fn nickname_is_trimmed_and_limited_by_unicode_chars() {
+        assert_eq!(nick("  Bình  ").as_str(), "Bình");
+        assert!(Nickname::parse(&"ố".repeat(Nickname::MAX_CHARS)).is_ok());
+        assert_eq!(
+            Nickname::parse(&"a".repeat(Nickname::MAX_CHARS + 1)),
+            Err(ValidationError::NicknameTooLong {
+                max: Nickname::MAX_CHARS
+            })
+        );
+        assert_eq!(Nickname::parse("   "), Err(ValidationError::NicknameEmpty));
+    }
+
+    #[test]
+    fn nickname_comparison_ignores_case() {
+        assert!(nick("Đức").same_as(&nick("đỨC")));
+        assert!(!nick("An").same_as(&nick("Ân")));
+    }
+
+    #[test]
+    fn room_code_is_six_digits_and_keeps_leading_zeros() {
+        assert_eq!(
+            RoomCode::parse("012345").map(|code| code.to_string()),
+            Some("012345".to_owned())
+        );
+        for invalid in ["12345", "1234567", "12a456", "", "١٢٣٤٥٦"] {
+            assert_eq!(RoomCode::parse(invalid), None, "{invalid}");
+        }
+        let mut rng = StdRng::seed_from_u64(1);
+        for _ in 0..200 {
+            let code = RoomCode::random(&mut rng);
+            assert!(RoomCode::parse(code.as_str()).is_some(), "{code}");
+        }
+    }
+
+    #[test]
+    fn token_is_64_hex_chars_and_hidden_in_debug() {
+        let mut rng = StdRng::seed_from_u64(2);
+        let token = PlayerToken::generate(&mut rng);
+        assert_eq!(token.expose().len(), PlayerToken::BYTES * 2);
+        assert!(token.expose().bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_ne!(token, PlayerToken::generate(&mut rng));
+        assert_eq!(format!("{token:?}"), "PlayerToken(***)");
+    }
+
+    #[test]
+    fn creator_is_host_and_first_member() {
+        let (lobby, host, _) = lobby();
+        assert_eq!(lobby.host(), host.player_id);
+        assert_eq!(lobby.members().len(), 1);
+        assert_eq!(lobby.status(), RoomStatus::Lobby);
+        assert_eq!(
+            lobby.authenticate(host.token.expose()),
+            Some(host.player_id)
+        );
+        assert_eq!(lobby.authenticate("sai"), None);
+    }
+
+    #[test]
+    fn join_rejects_taken_nickname_ignoring_case() {
+        let (mut lobby, _, mut rng) = lobby();
+        let joined = lobby.join(nick("Bình"), &mut rng).expect("hợp lệ");
+        assert_eq!(
+            lobby.authenticate(joined.token.expose()),
+            Some(joined.player_id)
+        );
+        assert_eq!(
+            lobby.join(nick(" an "), &mut rng),
+            Err(LobbyError::NicknameTaken)
+        );
+    }
+
+    #[test]
+    fn join_rejects_when_room_is_full() {
+        let (mut lobby, _, mut rng) = lobby();
+        for n in 1..lobby.settings().max_players() {
+            lobby
+                .join(nick(&format!("P{n}")), &mut rng)
+                .expect("còn chỗ");
+        }
+        assert_eq!(lobby.player_count(), lobby.settings().max_players());
+        assert_eq!(
+            lobby.join(nick("Thừa"), &mut rng),
+            Err(LobbyError::RoomFull)
+        );
+    }
+
+    #[test]
+    fn join_rejects_while_game_in_progress() {
+        let (mut lobby, _, mut rng) = lobby();
+        lobby.status = RoomStatus::InGame;
+        assert_eq!(
+            lobby.join(nick("Muộn"), &mut rng),
+            Err(LobbyError::GameInProgress)
+        );
+    }
+
+    fn lobby_with_guests(names: &[&str]) -> (Lobby, Credentials, Vec<Credentials>) {
+        let (mut lobby, host, mut rng) = lobby();
+        let guests = names
+            .iter()
+            .map(|name| lobby.join(nick(name), &mut rng).expect("còn chỗ"))
+            .collect();
+        (lobby, host, guests)
+    }
+
+    fn seats(lobby: &Lobby) -> Vec<&str> {
+        lobby
+            .members()
+            .iter()
+            .map(|member| member.nickname.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn only_host_in_lobby_can_update_settings() {
+        let (mut lobby, host, guests) = lobby_with_guests(&["Bình"]);
+        let patch = SettingsPatch {
+            vote_secs: Some(60),
+            ..SettingsPatch::default()
+        };
+        assert_eq!(
+            lobby.update_settings(guests[0].player_id, patch),
+            Err(LobbyActionError::NotHost)
+        );
+        lobby
+            .update_settings(host.player_id, patch)
+            .expect("chủ phòng chỉnh được");
+        assert_eq!(lobby.settings().vote_secs(), 60);
+
+        let invalid = SettingsPatch {
+            vote_secs: Some(5),
+            ..SettingsPatch::default()
+        };
+        assert!(matches!(
+            lobby.update_settings(host.player_id, invalid),
+            Err(LobbyActionError::InvalidSettings(
+                GameError::SettingOutOfRange { .. }
+            ))
+        ));
+
+        lobby.status = RoomStatus::InGame;
+        assert_eq!(
+            lobby.update_settings(host.player_id, patch),
+            Err(LobbyActionError::InvalidPhase)
+        );
+    }
+
+    #[test]
+    fn kick_removes_member_and_compacts_seats() {
+        let (mut lobby, host, guests) = lobby_with_guests(&["Bình", "Chi", "Dũng"]);
+        assert_eq!(
+            lobby.kick(guests[0].player_id, guests[1].player_id),
+            Err(LobbyActionError::NotHost)
+        );
+        assert_eq!(
+            lobby.kick(host.player_id, host.player_id),
+            Err(LobbyActionError::InvalidTarget)
+        );
+        assert_eq!(
+            lobby.kick(host.player_id, PlayerId::generate()),
+            Err(LobbyActionError::InvalidTarget)
+        );
+
+        lobby
+            .kick(host.player_id, guests[0].player_id)
+            .expect("kick được");
+        assert_eq!(seats(&lobby), ["An", "Chi", "Dũng"]);
+        assert_eq!(lobby.authenticate(guests[0].token.expose()), None);
+    }
+
+    #[test]
+    fn transfer_host_requires_other_member() {
+        let (mut lobby, host, guests) = lobby_with_guests(&["Bình"]);
+        assert_eq!(
+            lobby.transfer_host(host.player_id, host.player_id),
+            Err(LobbyActionError::InvalidTarget)
+        );
+        assert_eq!(
+            lobby.transfer_host(guests[0].player_id, host.player_id),
+            Err(LobbyActionError::NotHost)
+        );
+        lobby
+            .transfer_host(host.player_id, guests[0].player_id)
+            .expect("nhượng được");
+        assert_eq!(lobby.host(), guests[0].player_id);
+    }
+
+    #[test]
+    fn host_leaving_passes_host_to_earliest_member() {
+        let (mut lobby, host, guests) = lobby_with_guests(&["Bình", "Chi"]);
+        assert_eq!(lobby.leave(host.player_id), Ok(LeaveOutcome::Left));
+        assert_eq!(lobby.host(), guests[0].player_id);
+        assert_eq!(seats(&lobby), ["Bình", "Chi"]);
+
+        assert_eq!(lobby.leave(guests[1].player_id), Ok(LeaveOutcome::Left));
+        assert_eq!(lobby.host(), guests[0].player_id);
+        assert_eq!(
+            lobby.leave(guests[0].player_id),
+            Ok(LeaveOutcome::RoomEmpty)
+        );
+    }
+
+    #[test]
+    fn leave_is_only_allowed_in_lobby() {
+        let (mut lobby, host, _) = lobby_with_guests(&["Bình"]);
+        lobby.status = RoomStatus::InGame;
+        assert_eq!(
+            lobby.leave(host.player_id),
+            Err(LobbyActionError::InvalidPhase)
+        );
+    }
+
+    #[test]
+    fn spectating_host_is_marked_spectator() {
+        let (mut lobby, host, guests) = lobby_with_guests(&["Bình"]);
+        assert!(!lobby.is_spectator(host.player_id));
+        let spectate = SettingsPatch {
+            moderator_mode: Some(ModeratorMode::HostSpectates),
+            ..SettingsPatch::default()
+        };
+        lobby
+            .update_settings(host.player_id, spectate)
+            .expect("hợp lệ");
+        assert!(lobby.is_spectator(host.player_id));
+        assert!(!lobby.is_spectator(guests[0].player_id));
+        assert_eq!(lobby.player_count(), 1);
+    }
+
+    #[test]
+    fn info_reports_players_and_limits() {
+        let (mut lobby, _, mut rng) = lobby();
+        lobby.join(nick("Bình"), &mut rng).expect("hợp lệ");
+        let info = lobby.info();
+        assert_eq!(info.code, *lobby.code());
+        assert_eq!(info.status, RoomStatus::Lobby);
+        assert_eq!(info.player_count, 2);
+        assert_eq!(info.max_players, 15);
+    }
+}

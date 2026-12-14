@@ -24,6 +24,7 @@ use crate::{
     config::{Config, HttpConfig},
     db,
     error::AppError,
+    realtime::{ROOM_IDLE_TIMEOUT, RoomRegistry},
     routes,
     state::AppState,
 };
@@ -40,7 +41,8 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         tracing::info!("đã áp dụng migration");
     }
 
-    let app = build_router(AppState::new(pool.clone()), &config.http)?;
+    let rooms = RoomRegistry::new(ROOM_IDLE_TIMEOUT);
+    let app = build_router(AppState::new(pool.clone(), rooms), &config.http)?;
 
     let addr = config.socket_addr();
     let listener = TcpListener::bind(addr)

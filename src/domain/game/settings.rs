@@ -205,6 +205,26 @@ impl RoomSettings {
             villagers: players - wolves - specials.count(),
         })
     }
+
+    pub fn preview(&self, players: u8) -> RolePreview {
+        let players = players.max(MIN_PLAYERS);
+        let wolves = wolves_for(players);
+        let specials = self.roles_for(players);
+        RolePreview {
+            wolves,
+            specials,
+            villagers: players.saturating_sub(wolves + specials.count()),
+            valid: self.role_setup(players).is_ok(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RolePreview {
+    pub wolves: u8,
+    pub specials: RoleToggles,
+    pub villagers: u8,
+    pub valid: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -482,6 +502,37 @@ mod tests {
         assert_eq!(settings.vote_secs(), 120);
         assert!(settings.reveal_role_on_death());
         assert!(!settings.witch_sees_bite_after_save());
+    }
+
+    #[test]
+    fn preview_uses_five_players_below_minimum() {
+        let settings = RoomSettings::default();
+        let preview = settings.preview(2);
+        assert_eq!(preview, settings.preview(5));
+        assert_eq!(preview.wolves, 1);
+        assert_eq!(preview.specials, suggested_roles(5));
+        assert_eq!(preview.villagers, 2);
+        assert!(preview.valid);
+    }
+
+    #[test]
+    fn preview_flags_invalid_custom_roles() {
+        let mut settings = RoomSettings::default();
+        let patch = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                witch: Some(true),
+                hunter: Some(true),
+                cupid: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        settings.apply(patch, 5).expect("chỉnh được");
+        let preview = settings.preview(5);
+        assert!(!preview.valid);
+        assert_eq!(preview.villagers, 0);
+        assert!(!settings.preview(7).valid);
+        assert!(settings.preview(8).valid);
     }
 
     #[test]

@@ -6,7 +6,10 @@ use axum::{
 };
 use serde::Serialize;
 
-use crate::domain::ValidationError;
+use crate::{
+    domain::{ValidationError, lobby::LobbyError},
+    realtime::RegistryError,
+};
 
 pub type AppResult<T> = Result<T, AppError>;
 
@@ -22,6 +25,9 @@ pub enum AppError {
     NotFound(&'static str),
 
     #[error(transparent)]
+    Conflict(#[from] LobbyError),
+
+    #[error(transparent)]
     Database(#[from] sqlx::Error),
 
     #[error(transparent)]
@@ -34,9 +40,27 @@ impl AppError {
             Self::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation_error"),
             Self::BadRequest { status, .. } => (*status, "bad_request"),
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
+            Self::Conflict(conflict) => (
+                StatusCode::CONFLICT,
+                match conflict {
+                    LobbyError::RoomFull => "room_full",
+                    LobbyError::NicknameTaken => "nickname_taken",
+                    LobbyError::GameInProgress => "game_in_progress",
+                },
+            ),
             Self::Database(_) | Self::Internal(_) => {
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
             }
+        }
+    }
+}
+
+impl From<RegistryError> for AppError {
+    fn from(error: RegistryError) -> Self {
+        match error {
+            RegistryError::NotFound => Self::NotFound("phòng"),
+            RegistryError::Lobby(conflict) => Self::Conflict(conflict),
+            RegistryError::NoCodeAvailable => Self::Internal(error.into()),
         }
     }
 }
@@ -96,21 +120,60 @@ mod tests {
     fn maps_variants_to_status_codes() {
         let cases = [
             (
-                AppError::Validation(ValidationError::RoomNameEmpty),
+                AppError::Validation(ValidationError::NicknameEmpty),
                 StatusCode::UNPROCESSABLE_ENTITY,
+                "validation_error",
             ),
-            (AppError::NotFound("phòng"), StatusCode::NOT_FOUND),
+            (
+                AppError::NotFound("phòng"),
+                StatusCode::NOT_FOUND,
+                "not_found",
+            ),
+            (
+                AppError::Conflict(LobbyError::RoomFull),
+                StatusCode::CONFLICT,
+                "room_full",
+            ),
+            (
+                AppError::Conflict(LobbyError::NicknameTaken),
+                StatusCode::CONFLICT,
+                "nickname_taken",
+            ),
+            (
+                AppError::Conflict(LobbyError::GameInProgress),
+                StatusCode::CONFLICT,
+                "game_in_progress",
+            ),
             (
                 AppError::Database(sqlx::Error::PoolTimedOut),
                 StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
             ),
             (
                 AppError::Internal(anyhow::anyhow!("bí mật nội bộ")),
                 StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
             ),
         ];
-        for (error, expected) in cases {
-            assert_eq!(error.into_response().status(), expected);
+        for (error, status, code) in cases {
+            assert_eq!(error.status_and_code(), (status, code));
+            assert_eq!(error.into_response().status(), status);
         }
+    }
+
+    #[test]
+    fn maps_registry_errors() {
+        assert!(matches!(
+            AppError::from(RegistryError::NotFound),
+            AppError::NotFound(_)
+        ));
+        assert!(matches!(
+            AppError::from(RegistryError::Lobby(LobbyError::RoomFull)),
+            AppError::Conflict(LobbyError::RoomFull)
+        ));
+        assert!(matches!(
+            AppError::from(RegistryError::NoCodeAvailable),
+            AppError::Internal(_)
+        ));
     }
 }
