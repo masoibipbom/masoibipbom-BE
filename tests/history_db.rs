@@ -54,6 +54,7 @@ fn sample_record() -> GameRecord {
                 seat: u8::try_from(seat).expect("ít hơn 256 ghế"),
                 nickname: Nickname::parse(&format!("Người {seat}")).expect("hợp lệ"),
                 role,
+                turned: false,
                 alive_at_end: player != wolf && player != villager,
                 lover: false,
                 won: player != wolf,
@@ -70,6 +71,7 @@ fn sample_record() -> GameRecord {
                     witch_saved: false,
                     witch_poison: None,
                     seer_check: None,
+                    turned: None,
                     deaths: vec![Death {
                         player: villager,
                         cause: DeathCause::Bitten,
