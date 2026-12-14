@@ -3,7 +3,10 @@ mod common;
 use std::time::Duration;
 
 use common::ws_client::*;
-use masoibipbom::{domain::lobby::Credentials, realtime::RealtimeTimeouts};
+use masoibipbom::{
+    domain::lobby::{Credentials, RoomCode},
+    realtime::RealtimeTimeouts,
+};
 use serde_json::{Value, json};
 
 struct Player {
@@ -306,6 +309,17 @@ async fn unanswered_steps_advance_when_time_runs_out() {
     let (mut socket, _) = server.connect(&code, &host).await;
     send(&mut socket, json!({"type": "start_game"})).await;
 
+    let state = wait_state(&mut socket, phase_is("role_reveal")).await;
+    assert_eq!(
+        state["room"]["paused"]["disconnected"]
+            .as_array()
+            .expect("có người rớt mạng")
+            .len(),
+        4
+    );
+    send(&mut socket, json!({"type": "mod_resume"})).await;
+    next_of(&mut socket, "ack").await;
+
     assert_eq!(
         next_of(&mut socket, "cutscene").await["data"]["id"],
         "night_falls"
@@ -317,4 +331,263 @@ async fn unanswered_steps_advance_when_time_runs_out() {
         "dawn_no_death"
     );
     wait_state(&mut socket, phase_is("discussion")).await;
+}
+
+async fn five_connected(server: &TestServer) -> (RoomCode, Vec<Player>) {
+    let (code, host) = server.create("P0");
+    let mut credentials = vec![host];
+    for n in 1..5 {
+        credentials.push(server.join(&code, &format!("P{n}")).await);
+    }
+    let mut players = Vec::new();
+    for credentials in credentials {
+        let (socket, _) = server.connect(&code, &credentials).await;
+        players.push(Player {
+            credentials,
+            socket,
+            role: String::new(),
+        });
+    }
+    (code, players)
+}
+
+async fn start(players: &mut [Player]) {
+    send(&mut players[0].socket, json!({"type": "start_game"})).await;
+    for player in players.iter_mut() {
+        wait_state(&mut player.socket, phase_is("role_reveal")).await;
+    }
+}
+
+async fn request(socket: &mut Socket, message: Value) -> Value {
+    send(socket, message).await;
+    loop {
+        let reply = next_json(socket).await;
+        if reply["type"] == "ack" || reply["type"] == "error" {
+            return reply;
+        }
+    }
+}
+
+async fn expect_error(socket: &mut Socket, message: Value, code: &str) {
+    let reply = request(socket, message.clone()).await;
+    assert_eq!(reply["type"], "error", "{message} → {reply}");
+    assert_eq!(reply["data"]["code"], code, "{message} → {reply}");
+}
+
+async fn expect_ack(socket: &mut Socket, message: Value) {
+    let reply = request(socket, message.clone()).await;
+    assert_eq!(reply["type"], "ack", "{message} → {reply}");
+}
+
+fn paused(state: &Value) -> bool {
+    !state["room"]["paused"].is_null()
+}
+
+fn running(state: &Value) -> bool {
+    state["room"]["paused"].is_null()
+}
+
+fn remaining_ms(state: &Value) -> i64 {
+    let at = |field: &Value| {
+        chrono::DateTime::parse_from_rfc3339(field.as_str().expect("có mốc giờ")).expect("ISO 8601")
+    };
+    (at(&state["phase"]["deadline_at"]) - at(&state["server_time"])).num_milliseconds()
+}
+
+#[tokio::test]
+async fn disconnect_pauses_until_the_player_returns() {
+    let server = fast_server().await;
+    let (code, mut players) = five_connected(&server).await;
+    start(&mut players).await;
+
+    let gone = players.remove(3);
+    drop(gone.socket);
+    let state = wait_state(&mut players[0].socket, paused).await;
+    assert_eq!(
+        state["room"]["paused"],
+        json!({"disconnected": [id(&gone.credentials)], "resume_votes": [], "by_moderator": false})
+    );
+    assert!(state["phase"]["deadline_at"].is_string());
+
+    expect_error(
+        &mut players[1].socket,
+        json!({"type": "ready"}),
+        "game_paused",
+    )
+    .await;
+
+    let (_socket, state) = server.connect(&code, &gone.credentials).await;
+    assert!(running(&state), "{state}");
+    wait_state(&mut players[0].socket, running).await;
+}
+
+#[tokio::test]
+async fn host_resume_and_resume_vote_restart_the_clock() {
+    let server = fast_server().await;
+    let (_code, mut players) = five_connected(&server).await;
+    start(&mut players).await;
+
+    let dropped = players.remove(2);
+    drop(dropped.socket);
+    wait_state(&mut players[0].socket, paused).await;
+    expect_error(
+        &mut players[1].socket,
+        json!({"type": "vote_resume"}),
+        "invalid_phase",
+    )
+    .await;
+    expect_ack(&mut players[0].socket, json!({"type": "mod_resume"})).await;
+    wait_state(&mut players[0].socket, running).await;
+    expect_error(
+        &mut players[0].socket,
+        json!({"type": "mod_resume"}),
+        "invalid_phase",
+    )
+    .await;
+
+    let host = players.remove(0);
+    drop(host.socket);
+    let state = wait_state(&mut players[0].socket, paused).await;
+    let mut disconnected: Vec<String> = state["room"]["paused"]["disconnected"]
+        .as_array()
+        .expect("mảng")
+        .iter()
+        .map(|id| id.as_str().expect("chuỗi").to_owned())
+        .collect();
+    disconnected.sort();
+    let mut expected = vec![id(&host.credentials), id(&dropped.credentials)];
+    expected.sort();
+    assert_eq!(disconnected, expected);
+
+    expect_ack(&mut players[0].socket, json!({"type": "vote_resume"})).await;
+    let state = wait_state(&mut players[0].socket, |state| {
+        state["room"]["paused"]["resume_votes"]
+            .as_array()
+            .is_some_and(|votes| !votes.is_empty())
+    })
+    .await;
+    assert_eq!(
+        state["room"]["paused"]["resume_votes"],
+        json!([players[0].id()])
+    );
+    expect_ack(&mut players[1].socket, json!({"type": "vote_resume"})).await;
+    wait_state(&mut players[0].socket, running).await;
+}
+
+#[tokio::test]
+async fn auto_mode_limits_host_and_end_game_has_no_winner() {
+    let server = fast_server().await;
+    let (_code, mut players) = five_connected(&server).await;
+    start(&mut players).await;
+
+    expect_error(
+        &mut players[1].socket,
+        json!({"type": "mod_skip"}),
+        "not_host",
+    )
+    .await;
+    expect_error(
+        &mut players[1].socket,
+        json!({"type": "end_game"}),
+        "not_host",
+    )
+    .await;
+    expect_error(
+        &mut players[0].socket,
+        json!({"type": "mod_skip"}),
+        "invalid_phase",
+    )
+    .await;
+    expect_error(
+        &mut players[0].socket,
+        json!({"type": "mod_extend", "data": {"seconds": 10}}),
+        "invalid_phase",
+    )
+    .await;
+    expect_error(
+        &mut players[0].socket,
+        json!({"type": "mod_pause"}),
+        "not_host",
+    )
+    .await;
+    expect_error(
+        &mut players[0].socket,
+        json!({"type": "mod_extend", "data": {"seconds": 301}}),
+        "bad_message",
+    )
+    .await;
+
+    expect_ack(&mut players[0].socket, json!({"type": "end_game"})).await;
+    for player in &mut players {
+        assert_eq!(
+            next_of(&mut player.socket, "cutscene").await["data"]["id"],
+            "no_winner"
+        );
+        let state = wait_state(&mut player.socket, phase_is("game_over")).await;
+        assert_eq!(state["room"]["status"], "game_over");
+        assert_eq!(
+            state["phase"]["result"],
+            json!({"winner": null, "winners": []})
+        );
+    }
+    expect_error(
+        &mut players[0].socket,
+        json!({"type": "end_game"}),
+        "invalid_phase",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn playing_host_can_pause_extend_and_skip() {
+    let server = fast_server().await;
+    let (_code, mut players) = five_connected(&server).await;
+    expect_ack(
+        &mut players[0].socket,
+        json!({"type": "update_settings", "data": {"moderator_mode": "host_plays"}}),
+    )
+    .await;
+    start(&mut players).await;
+
+    expect_ack(&mut players[0].socket, json!({"type": "mod_pause"})).await;
+    let before = wait_state(&mut players[0].socket, paused).await;
+    assert_eq!(
+        before["room"]["paused"],
+        json!({"disconnected": [], "resume_votes": [], "by_moderator": true})
+    );
+    expect_error(
+        &mut players[1].socket,
+        json!({"type": "ready"}),
+        "game_paused",
+    )
+    .await;
+    expect_error(
+        &mut players[0].socket,
+        json!({"type": "mod_skip"}),
+        "game_paused",
+    )
+    .await;
+    expect_error(
+        &mut players[0].socket,
+        json!({"type": "mod_pause"}),
+        "invalid_phase",
+    )
+    .await;
+
+    expect_ack(
+        &mut players[0].socket,
+        json!({"type": "mod_extend", "data": {"seconds": 60}}),
+    )
+    .await;
+    let after = wait_state(&mut players[0].socket, paused).await;
+    let added = remaining_ms(&after) - remaining_ms(&before);
+    assert!((1795..=1805).contains(&added), "cộng thêm {added} ms");
+
+    expect_ack(&mut players[0].socket, json!({"type": "mod_resume"})).await;
+    wait_state(&mut players[0].socket, running).await;
+    expect_ack(&mut players[0].socket, json!({"type": "mod_skip"})).await;
+    assert_eq!(
+        next_of(&mut players[0].socket, "cutscene").await["data"]["id"],
+        "night_falls"
+    );
 }

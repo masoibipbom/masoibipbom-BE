@@ -7,7 +7,7 @@ use tokio::{
 };
 
 use crate::domain::{
-    game::{GameError, player::PlayerId},
+    game::{GameError, player::PlayerId, settings::ModeratorMode, state::PhaseKind},
     lobby::{
         Credentials, LeaveOutcome, Lobby, LobbyActionError, LobbyError, Nickname, RoomInfo,
         RoomStatus,
@@ -16,7 +16,7 @@ use crate::domain::{
 
 use super::{
     RealtimeTimeouts, RoomRegistry,
-    game::{Cutscene, GameSession},
+    game::{Cutscene, GameSession, PauseChange, ResumeVote},
     protocol::{CloseReason, ErrorCode, PROTOCOL_VERSION, RoomAction, ServerMessage},
     view::{self, ViewContext},
 };
@@ -122,6 +122,15 @@ enum ActionError {
     Lobby(#[from] LobbyActionError),
     #[error(transparent)]
     Game(#[from] GameError),
+    #[error("ván đang tạm dừng")]
+    Paused,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum ModeratorPower {
+    Timer,
+    Pause,
+    Always,
 }
 
 impl Room {
@@ -301,26 +310,67 @@ impl Room {
                 Ok(Effect::None)
             }
             RoomAction::Ready => {
-                let session = self.session()?;
+                let session = self.running_session()?;
                 session.game_mut().mark_ready(actor)?;
                 Ok(Effect::Game(session.after_command(&mut rng)))
             }
             RoomAction::Night(night_action) => {
-                let session = self.session()?;
+                let session = self.running_session()?;
                 session
                     .game_mut()
                     .submit_night_action(actor, night_action)?;
                 Ok(Effect::Game(session.after_command(&mut rng)))
             }
             RoomAction::HunterShoot(target) => {
-                let session = self.session()?;
+                let session = self.running_session()?;
                 let events = session.game_mut().hunter_shoot(actor, target)?;
                 Ok(Effect::Game(session.apply_events(&events)))
             }
             RoomAction::Vote(target) => {
-                let session = self.session()?;
+                let session = self.running_session()?;
                 session.game_mut().cast_vote(actor, target)?;
                 Ok(Effect::Game(session.after_command(&mut rng)))
+            }
+            RoomAction::ModSkip => {
+                self.require_moderator(actor, ModeratorPower::Timer)?;
+                let session = self.running_session()?;
+                Ok(Effect::Game(session.skip(&mut rng)?))
+            }
+            RoomAction::ModExtend(seconds) => {
+                self.require_moderator(actor, ModeratorPower::Timer)?;
+                self.session()?.extend(seconds)?;
+                Ok(Effect::None)
+            }
+            RoomAction::ModPause => {
+                self.require_moderator(actor, ModeratorPower::Pause)?;
+                self.session()?.moderator_pause()?;
+                tracing::info!(room = %self.lobby.code(), "quản trò tạm dừng ván");
+                Ok(Effect::None)
+            }
+            RoomAction::ModResume => {
+                self.require_moderator(actor, ModeratorPower::Always)?;
+                let connections = &self.connections;
+                let session = self.game.as_mut().ok_or(GameError::InvalidPhase)?;
+                session.moderator_resume(|id| connections.contains_key(&id))?;
+                tracing::info!(room = %self.lobby.code(), "chủ phòng cho ván chạy tiếp");
+                Ok(Effect::None)
+            }
+            RoomAction::EndGame => {
+                self.require_moderator(actor, ModeratorPower::Always)?;
+                Ok(Effect::Game(self.session()?.end()?))
+            }
+            RoomAction::VoteResume => {
+                if self.connections.contains_key(&self.lobby.host()) {
+                    return Err(GameError::InvalidPhase.into());
+                }
+                let connections = &self.connections;
+                let session = self.game.as_mut().ok_or(GameError::InvalidPhase)?;
+                let vote = session
+                    .vote_resume(actor, connections.len(), |id| connections.contains_key(&id))?;
+                if vote == ResumeVote::Resumed {
+                    tracing::info!(room = %self.lobby.code(), "người chơi bỏ phiếu cho ván chạy tiếp");
+                }
+                Ok(Effect::None)
             }
         }
     }
@@ -329,6 +379,48 @@ impl Room {
         self.game
             .as_mut()
             .ok_or(ActionError::Game(GameError::InvalidPhase))
+    }
+
+    fn running_session(&mut self) -> Result<&mut GameSession, ActionError> {
+        let session = self.session()?;
+        if session.is_paused() {
+            return Err(ActionError::Paused);
+        }
+        Ok(session)
+    }
+
+    fn require_moderator(&self, actor: PlayerId, power: ModeratorPower) -> Result<(), ActionError> {
+        if actor != self.lobby.host() {
+            return Err(LobbyActionError::NotHost.into());
+        }
+        let session = self.game.as_ref().ok_or(GameError::InvalidPhase)?;
+        if self.lobby.settings().moderator_mode() != ModeratorMode::Auto {
+            return Ok(());
+        }
+        match power {
+            ModeratorPower::Always => Ok(()),
+            ModeratorPower::Pause => Err(LobbyActionError::NotHost.into()),
+            ModeratorPower::Timer => match session.game().phase().kind() {
+                PhaseKind::Discussion | PhaseKind::Vote => Ok(()),
+                _ => Err(GameError::InvalidPhase.into()),
+            },
+        }
+    }
+
+    fn sync_pause(&mut self) {
+        let connections = &self.connections;
+        let Some(session) = self.game.as_mut() else {
+            return;
+        };
+        match session.sync_connections(|id| connections.contains_key(&id)) {
+            PauseChange::Paused => {
+                tracing::info!(room = %self.lobby.code(), "ván tạm dừng vì người chơi rớt mạng");
+            }
+            PauseChange::Resumed => {
+                tracing::info!(room = %self.lobby.code(), "ván chạy tiếp");
+            }
+            PauseChange::Unchanged => {}
+        }
     }
 
     fn on_game_timer(&mut self) {
@@ -390,6 +482,7 @@ impl Room {
 
     fn broadcast_state(&mut self) {
         loop {
+            self.sync_pause();
             self.version += 1;
             let context = ViewContext {
                 lobby: &self.lobby,
@@ -439,6 +532,7 @@ fn action_error(req_id: Option<String>, error: &ActionError) -> ServerMessage {
         ActionError::Lobby(LobbyActionError::Rules(rule)) | ActionError::Game(rule) => {
             game_error_code(rule)
         }
+        ActionError::Paused => ErrorCode::GamePaused,
     };
     ServerMessage::error(req_id, code, error.to_string())
 }

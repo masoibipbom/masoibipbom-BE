@@ -36,7 +36,14 @@ struct RoomView {
     host_id: Uuid,
     settings: SettingsView,
     role_setup: RoleSetupView,
-    paused: (),
+    paused: Option<PausedView>,
+}
+
+#[derive(Debug, Serialize)]
+struct PausedView {
+    disconnected: Vec<Uuid>,
+    resume_votes: Vec<Uuid>,
+    by_moderator: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -192,7 +199,24 @@ pub fn room_state(
                 villagers: preview.villagers,
                 valid: preview.valid,
             },
-            paused: (),
+            paused: session
+                .and_then(GameSession::pause)
+                .map(|pause| PausedView {
+                    disconnected: lobby
+                        .members()
+                        .iter()
+                        .map(|member| member.id)
+                        .filter(|&id| !is_connected(id))
+                        .map(PlayerId::as_uuid)
+                        .collect(),
+                    resume_votes: pause
+                        .resume_votes()
+                        .iter()
+                        .copied()
+                        .map(PlayerId::as_uuid)
+                        .collect(),
+                    by_moderator: pause.by_moderator(),
+                }),
         },
         players: lobby
             .members()
@@ -231,7 +255,7 @@ pub fn room_state(
                 .map(|(game, seat)| knowledge(game, seat)),
         },
         phase: match session {
-            Some(session) => phase_view(session),
+            Some(session) => phase_view(session, context.server_time),
             None => lobby_phase(),
         },
         prompt: game
@@ -317,15 +341,15 @@ fn prompt(game: &Game, seat: &Seat) -> Option<PromptView> {
     }
 }
 
-fn phase_view(session: &GameSession) -> PhaseView {
+fn phase_view(session: &GameSession, now: DateTime<Utc>) -> PhaseView {
     let game = session.game();
     let phase = game.phase();
     PhaseView {
         kind: phase_kind(phase.kind()),
         night: game.night().map(|night| night.number()),
         step: game.night().map(|night| step_name(night.step())),
-        deadline_at: session.deadline().map(timestamp),
-        cutscene_until: session.cutscene_until().map(timestamp),
+        deadline_at: session.deadline(now).map(timestamp),
+        cutscene_until: session.cutscene_until(now).map(timestamp),
         last_deaths: game
             .last_deaths()
             .iter()

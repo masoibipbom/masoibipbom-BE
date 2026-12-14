@@ -117,7 +117,7 @@ Thời gian mặc định (chủ phòng chỉnh được): mỗi bước đêm 2
 
 - Một người chơi rớt mạng giữa ván thì **ván tạm dừng** chờ người đó vào lại. Chủ phòng có nút **chơi tiếp**, kể cả khi máy đang làm quản trò. Người rớt mạng tới lượt mà chưa hành động thì coi như bỏ qua.
 - Nếu chính chủ phòng rớt mạng, máy lên làm quản trò. Khi ván đang tạm dừng, **quá bán số người đang kết nối** bấm "chơi tiếp" thì ván chạy tiếp.
-- Chỉ người **còn sống** rớt mạng mới làm ván tạm dừng. Riêng Thợ săn đã chết nhưng đang tới lượt bắn thì vẫn làm ván tạm dừng. Sau khi chơi tiếp, có người còn sống **mới** rớt mạng thì ván tạm dừng lại; danh sách tạm dừng liệt kê mọi người đang rớt mạng (anh trai chốt ngày 2026-12-14, triển khai ở M3.2).
+- Chỉ người **còn sống** rớt mạng mới làm ván tạm dừng. Riêng Thợ săn đã chết nhưng đang tới lượt bắn thì vẫn làm ván tạm dừng. Sau khi chơi tiếp, có người còn sống **mới** rớt mạng thì ván tạm dừng lại; danh sách tạm dừng liệt kê mọi người đang rớt mạng (anh trai chốt ngày 2026-12-14). Chi tiết giao thức: [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m32).
 - Trạng thái ván nằm trong RAM. Server khởi động lại thì **mất ván đang chơi**; anh trai đã chấp nhận điều này.
 
 ## Âm thanh và cutscene
@@ -135,7 +135,7 @@ Lộ trình anh trai chốt ngày 2026-12-14:
 | --- | --- | --- |
 | M1 | Bộ máy luật thuần trong [src/domain/game/](../src/domain/game/), chỉ có unit test | Xong |
 | M2 | Phòng trong RAM, HTTP, WebSocket lobby; gỡ API rooms cũ | Xong: M2.1 (HTTP, phòng trong RAM, gỡ API cũ) và M2.2 (WebSocket lobby, xem [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m22)) |
-| M3 | Vòng lặp ván qua WebSocket: pha, đồng hồ, cutscene, tạm dừng | Đang làm: M3.1 xong (bắt đầu ván, đồng hồ, mọi pha và lệnh trong ván, cutscene, góc nhìn riêng, `return_to_lobby`; xem [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m31)). M3.2 chưa làm (tạm dừng khi rớt mạng, quyền quản trò, `vote_resume`) |
+| M3 | Vòng lặp ván qua WebSocket: pha, đồng hồ, cutscene, tạm dừng | Xong: M3.1 (bắt đầu ván, đồng hồ, mọi pha và lệnh trong ván, cutscene, góc nhìn riêng, `return_to_lobby`; xem [M3.1](features/realtime-protocol.md#hành-vi-đã-triển-khai-m31)) và M3.2 (tạm dừng khi rớt mạng, quyền quản trò, `vote_resume`; xem [M3.2](features/realtime-protocol.md#hành-vi-đã-triển-khai-m32)) |
 | M4 | Lưu lịch sử ván vào Postgres | Chưa làm |
 
 Đã có trong mã (M1.1):
@@ -181,4 +181,4 @@ Lộ trình anh trai chốt ngày 2026-12-14:
   - Hết bước: Cupid chưa ghép thì máy ghép ngẫu nhiên; Sói chưa thống nhất thì không ai bị cắn.
   - Tổng kết đêm: người bị cắn chết nếu không được Bảo vệ đỡ và không được Phù thủy cứu; người bị đầu độc luôn chết; sau đó xử lý người yêu chết theo. `DeathCause` chỉ dùng nội bộ, không được gửi cho client.
 
-M1 đã xong. Phòng, kết nối (M2), đồng hồ và góc nhìn riêng trong `state` (M3.1) nằm ở [src/realtime/](../src/realtime/). Còn lại M3.2: tạm dừng khi rớt mạng, quyền quản trò.
+M1 đã xong. Phòng, kết nối (M2), đồng hồ, góc nhìn riêng trong `state`, tạm dừng khi rớt mạng và quyền quản trò (M3) nằm ở [src/realtime/](../src/realtime/).

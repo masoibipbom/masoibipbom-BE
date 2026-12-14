@@ -1,6 +1,6 @@
 # Giao thức realtime (WebSocket)
 
-> **Trạng thái: đang triển khai.** Đã có phần HTTP (M2.1), kết nối WebSocket và các lệnh lobby (M2.2, xem [M2.2](#hành-vi-đã-triển-khai-m22)). Đã có vòng lặp ván: `start_game`, đồng hồ, mọi pha, lệnh trong ván, cutscene, góc nhìn riêng, `return_to_lobby` (M3.1, xem [M3.1](#hành-vi-đã-triển-khai-m31)). Chưa có tạm dừng khi rớt mạng, quyền quản trò (`mod_*`, `end_game`) và `vote_resume`: thuộc M3.2. Các quyết định nghiệp vụ đã được anh trai chốt ngày 2026-12-14. Luật chơi nằm ở [game-rules.md](../game-rules.md). Những chỗ ghi "Claude chọn" là chi tiết kỹ thuật. Khi triển khai, cập nhật tài liệu này cho khớp với mã.
+> **Trạng thái: đang triển khai.** Đã có phần HTTP (M2.1), kết nối WebSocket và các lệnh lobby (M2.2, xem [M2.2](#hành-vi-đã-triển-khai-m22)). Đã có vòng lặp ván: `start_game`, đồng hồ, mọi pha, lệnh trong ván, cutscene, góc nhìn riêng, `return_to_lobby` (M3.1, xem [M3.1](#hành-vi-đã-triển-khai-m31)). Đã có tạm dừng khi rớt mạng, quyền quản trò và `vote_resume` (M3.2, xem [M3.2](#hành-vi-đã-triển-khai-m32)). Lưu lịch sử ván là M4. Các quyết định nghiệp vụ đã được anh trai chốt ngày 2026-12-14. Luật chơi nằm ở [game-rules.md](../game-rules.md). Những chỗ ghi "Claude chọn" là chi tiết kỹ thuật. Khi triển khai, cập nhật tài liệu này cho khớp với mã.
 
 ## Mục đích và phạm vi
 
@@ -112,7 +112,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
     "host_id": "…",
     "settings": { … },               // xem mục Cài đặt phòng
     "role_setup": { "wolves": 2, "villagers": 3, "valid": true },  // chỉ đọc, xem mục Cài đặt phòng
-    "paused": null                   // hoặc {"disconnected":["…"],"resume_votes":["…"]}
+    "paused": null                   // hoặc {"disconnected":["…"],"resume_votes":["…"],"by_moderator":false}
   },
   "players": [
     {
@@ -218,8 +218,9 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 
 - `mod_skip` và `mod_extend`, **chỉ trong pha `discussion` và `vote`**. Dùng ở pha khác thì bị lỗi `invalid_phase`.
 - `mod_resume` (chơi tiếp khi có người rớt mạng) và `end_game`.
-- Không có `mod_pause`.
- Đồng hồ **luôn chạy** ở mọi chế độ. Quản trò người chỉ có thêm quyền can thiệp.
+- Không có `mod_pause`: gửi lệnh này thì bị lỗi `not_host`, vì ở chế độ này máy mới là quản trò (Claude chọn mã lỗi).
+
+Đồng hồ **luôn chạy** ở mọi chế độ. Quản trò người chỉ có thêm quyền can thiệp. Hành vi chi tiết: [M3.2](#hành-vi-đã-triển-khai-m32).
 
 ## Sự kiện server gửi xuống
 
@@ -275,6 +276,7 @@ Các số trong `update_settings` vượt quá kiểu dữ liệu (ví dụ `max
 | `already_submitted` | Đã gửi hành động một lần ở bước chỉ cho gửi một lần |
 | `invalid_settings` | Cài đặt ngoài giới hạn, hoặc bộ vai không hợp lệ với số người |
 | `not_enough_players` | Bắt đầu ván khi chưa đủ 5 người chơi |
+| `game_paused` | Lệnh của người chơi hoặc `mod_skip` gửi khi ván đang tạm dừng (Claude chọn thêm mã này, xem [M3.2](#hành-vi-đã-triển-khai-m32)) |
 | `rate_limited` | Gửi quá nhanh |
 | `internal_error` | Lỗi phía server. Chi tiết chỉ ghi vào log |
 
@@ -301,6 +303,7 @@ Các trường hợp đóng khác (mất mạng, server khởi động lại, m�
   - Nếu chủ phòng cũng đang rớt mạng thì dùng `vote_resume`.
 - Quản trò đứng ngoài rớt mạng thì ván **không** tạm dừng; máy tạm thời làm quản trò. Khi chủ phòng vào lại thì lấy lại quyền ngay.
 - Vào lại phòng chỉ cần gửi `auth` với token cũ, server trả `welcome` và `state` đầy đủ.
+- Quy tắc chi tiết (ai làm ván tạm dừng, bỏ qua người rớt mạng sau khi chơi tiếp, đếm phiếu `vote_resume`): [M3.2](#hành-vi-đã-triển-khai-m32).
 
 ## Hành vi đã triển khai (M2.2)
 
@@ -319,7 +322,7 @@ Phần này mô tả đúng mã hiện tại: [src/realtime/](../../src/realtime
 
 **`state` ở lobby.** `phase.kind = "lobby"`; `night`, `step`, `deadline_at`, `votes`, `result` là `null`; `last_deaths` là `[]`. `prompt`, `room.paused`, `you.role`, `you.lover_id`, `you.knowledge` và `players[].role` là `null`; `alive` luôn `true`. `players[].is_spectator` là `true` với chủ phòng khi `moderator_mode = host_spectates`. Mọi thay đổi (người vào phòng qua HTTP, kết nối, mất kết nối, lệnh lobby) đều tăng `version` một đơn vị cho cả phòng. Token không bao giờ xuất hiện trong `state`.
 
-**Lệnh chưa hỗ trợ.** Các lệnh của M3.2 (`mod_skip`, `mod_extend`, `mod_pause`, `mod_resume`, `end_game`, `vote_resume`) hiện trả `bad_message` "không hỗ trợ lệnh".
+**Lệnh không tồn tại.** `type` không có trong giao thức trả `bad_message` "không hỗ trợ lệnh".
 
 **Kick và rời phòng.**
 
@@ -411,7 +414,57 @@ Mã: [src/realtime/game.rs](../../src/realtime/game.rs) (đồng hồ ván, ánh
 
 Quản trò đứng ngoài thấy `players[].role` của mọi người; `you.role`, `you.knowledge` và `prompt` của họ là `null`.
 
-**Chưa có (M3.2).** Chưa tạm dừng khi rớt mạng: `room.paused` luôn `null` và đồng hồ vẫn chạy khi có người mất kết nối. Người vào lại giữa ván nhận `welcome` + `state` đầy đủ nhưng không nhận lại cutscene đã phát. Quyền quản trò và `vote_resume` vẫn trả `bad_message`.
+Người vào lại giữa ván nhận `welcome` + `state` đầy đủ nhưng không nhận lại cutscene đã phát.
+
+## Hành vi đã triển khai (M3.2)
+
+Mã: [src/realtime/game.rs](../../src/realtime/game.rs) (đồng hồ tạm dừng, quy tắc tạm dừng và chơi tiếp), [src/realtime/room.rs](../../src/realtime/room.rs) (quyền quản trò, đồng bộ kết nối), [src/realtime/view.rs](../../src/realtime/view.rs) (`room.paused`).
+
+**Khi nào ván tạm dừng.**
+
+- Server xét lại mỗi lần trạng thái phòng thay đổi: có người kết nối, mất kết nối, chuyển pha, hoặc có lệnh.
+- Ván tạm dừng khi có người **phải giữ kết nối** đang rớt mạng. Người phải giữ kết nối là người chơi còn sống, cộng thêm Thợ săn đang tới lượt bắn, kể cả khi Thợ săn đã chết (anh trai chốt ngày 2026-12-14). Người chết và quản trò đứng ngoài rớt mạng thì không làm ván tạm dừng.
+- Lúc `start_game` mà có người chơi chưa kết nối thì ván tạm dừng ngay ở `role_reveal`.
+- Ván đã `game_over` thì không bao giờ tạm dừng.
+
+**Hết tạm dừng.**
+
+- Tạm dừng do rớt mạng: tự chạy tiếp khi mọi người phải giữ kết nối đã vào lại.
+- `mod_resume` (chủ phòng, mọi chế độ) và `vote_resume` thành công đều cho ván chạy tiếp ngay. Người đang rớt mạng lúc đó được **bỏ qua**: họ không làm ván tạm dừng lại nữa. Khi họ vào lại thì hết được bỏ qua; nếu rớt mạng lần nữa thì tính là rớt mạng mới và ván lại tạm dừng (anh trai chốt ngày 2026-12-14).
+- `vote_resume`: chỉ dùng được khi ván đang tạm dừng **và** chủ phòng đang rớt mạng; trường hợp khác trả `invalid_phase`. Ai đang kết nối cũng gửi được, kể cả người đã chết. Gửi lại nhiều lần vẫn chỉ tính một phiếu, và server vẫn trả `ack` (Claude chọn). Ván chạy tiếp khi số phiếu × 2 > số người đang kết nối. Người bỏ phiếu mà rớt mạng thì mất phiếu. Phiếu được xóa mỗi khi ván chạy tiếp.
+
+**Đồng hồ khi tạm dừng.**
+
+- Đồng hồ đứng yên, kể cả thời gian còn lại của cutscene. Khi chạy tiếp, `cutscene_until` và `deadline_at` được lùi đúng bằng thời gian đã dừng.
+- Trong `state` lúc tạm dừng, `deadline_at` và `cutscene_until` được tính lại bằng `server_time` + thời gian còn lại. FE lấy `deadline_at - server_time` để hiện số giây còn lại đứng yên, không đếm ngược khi `room.paused` khác `null` (Claude chọn).
+- Video đang phát trên máy client không bị dừng. Server vẫn chờ đủ phần thời lượng cutscene còn lại sau khi chạy tiếp.
+
+**`room.paused`.**
+
+```json
+{ "disconnected": ["…"], "resume_votes": ["…"], "by_moderator": false }
+```
+
+- `disconnected`: **mọi** thành viên đang mất kết nối, theo thứ tự ghế, kể cả người chết và người đang được bỏ qua (anh trai chốt ngày 2026-12-14).
+- `resume_votes`: những người đang kết nối đã gửi `vote_resume`.
+- `by_moderator` (Claude chọn thêm trường này): `true` khi quản trò bấm `mod_pause`. Tạm dừng loại này **không** tự chạy tiếp khi mọi người vào lại; phải có `mod_resume` hoặc `vote_resume`. `mod_pause` khi ván đang tạm dừng do rớt mạng sẽ chuyển sang loại này.
+
+**Lệnh khi đang tạm dừng.**
+
+- `ready`, lệnh đêm, `hunter_shoot`, `vote` và `mod_skip` trả `game_paused`.
+- `mod_extend`, `mod_resume`, `vote_resume`, `end_game` và `transfer_host` vẫn dùng được.
+
+**Quyền quản trò.** Chỉ chủ phòng dùng được (`not_host`). Không có ván hoặc ván đã kết thúc thì trả `invalid_phase`.
+
+| Lệnh | `host_plays`, `host_spectates` | `auto` |
+| --- | --- | --- |
+| `mod_skip` | Mọi pha. Bỏ luôn phần cutscene còn lại, kết thúc bước/pha như khi hết giờ: bước đêm chưa ai gửi thì coi như bỏ qua, Thợ săn chưa bắn thì máy bắn ngẫu nhiên. Cutscene của pha mới gửi như bình thường | Chỉ `discussion`, `vote`; pha khác trả `invalid_phase` |
+| `mod_extend {seconds}` | Cộng vào `deadline_at` của pha hiện tại. `seconds` ngoài 1..=300 hoặc sai kiểu trả `bad_message` (Claude chọn) | Như cột bên, chỉ trong `discussion`, `vote` |
+| `mod_pause` | Đang tạm dừng bởi quản trò thì trả `invalid_phase` | `not_host` |
+| `mod_resume` | Không tạm dừng thì trả `invalid_phase` | Như cột bên |
+| `end_game` | Kết thúc ngay, không ai thắng: phát `no_winner`, `room.status = game_over`, `phase.result = {"winner":null,"winners":[]}`, hết tạm dừng | Như cột bên |
+
+`mod_skip` và `mod_extend` cũng tính theo `game_second` như các mốc giờ khác.
 
 ## Bảo mật và giới hạn
 
@@ -429,7 +482,9 @@ Quản trò đứng ngoài thấy `players[].role` của mọi người; `you.ro
 - Unit test M3.1: thao tác `start_game`/`return_to_lobby`/chặn `transfer_host` ([src/domain/lobby.rs](../../src/domain/lobby.rs)), parse lệnh trong ván, ánh xạ cutscene ([src/realtime/game.rs](../../src/realtime/game.rs)), ẩn vai và bảng quản trò ([src/realtime/view.rs](../../src/realtime/view.rs)).
 - Integration test [tests/game.rs](../../tests/game.rs): 5 client giả chơi trọn một ván tới `win_village` (mỗi người chỉ thấy vai mình, Tiên tri thấy kết quả soi, vào lại giữa ván, hết ván lộ mọi vai, `return_to_lobby`), thiếu người khi `start_game`, và các bước không ai trả lời tự chuyển khi hết giờ. Đồng hồ chạy nhanh qua `RealtimeTimeouts::game_second` (30 ms cho mỗi giây). Chạy bằng `cargo test --test game`, không cần DB.
 
-Còn chờ M3.2: tạm dừng và chơi tiếp, quyền quản trò.
+- M3.2: unit test quy tắc tạm dừng, bỏ qua người rớt mạng, `vote_resume`, `mod_extend`/`mod_skip`/`end_game` ([src/realtime/game.rs](../../src/realtime/game.rs)) và parse lệnh quản trò. Integration test trong [tests/game.rs](../../tests/game.rs): rớt mạng làm tạm dừng và vào lại thì chạy tiếp; `mod_resume` rồi `vote_resume` khi chủ phòng rớt mạng; giới hạn quyền ở `auto` và `end_game` ra `no_winner`; `host_plays` tạm dừng, gia hạn (thời gian còn lại tăng đúng 60 giây × `game_second`), chạy tiếp và bỏ qua pha.
+
+Chưa có integration test cho trường hợp Thợ săn đã chết rớt mạng đúng lúc tới lượt bắn, vì khó dựng được ván có Thợ săn chết theo kịch bản cố định; logic nằm trong `must_stay_connected` của `GameSession`.
 
 ## Còn chờ quyết định
 

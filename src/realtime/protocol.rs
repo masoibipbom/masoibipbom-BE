@@ -14,6 +14,7 @@ use super::view::StateView;
 pub const PROTOCOL_VERSION: u64 = 1;
 pub const MAX_TEXT_BYTES: usize = 4 * 1024;
 pub const MAX_REQ_ID_CHARS: usize = 32;
+pub const MOD_EXTEND_SECS: std::ops::RangeInclusive<u16> = 1..=300;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientCommand {
@@ -37,6 +38,12 @@ pub enum RoomAction {
     Night(NightAction),
     HunterShoot(PlayerId),
     Vote(Option<PlayerId>),
+    ModSkip,
+    ModExtend(u16),
+    ModPause,
+    ModResume,
+    EndGame,
+    VoteResume,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +70,7 @@ pub enum ErrorCode {
     AlreadySubmitted,
     InvalidSettings,
     NotEnoughPlayers,
+    GamePaused,
     RateLimited,
 }
 
@@ -183,6 +191,12 @@ struct TargetData {
 #[serde(deny_unknown_fields)]
 struct OptionalTargetData {
     target: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExtendData {
+    seconds: u64,
 }
 
 #[derive(Deserialize)]
@@ -347,6 +361,25 @@ pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
             let vote: OptionalTargetData = required(data).map_err(&reject)?;
             ClientCommand::Room(RoomAction::Vote(vote.target.map(PlayerId::from_uuid)))
         }
+        "mod_skip" => no_data_action(data, RoomAction::ModSkip).map_err(&reject)?,
+        "mod_extend" => {
+            let extend: ExtendData = required(data).map_err(&reject)?;
+            let seconds = u16::try_from(extend.seconds)
+                .ok()
+                .filter(|seconds| MOD_EXTEND_SECS.contains(seconds))
+                .ok_or_else(|| {
+                    reject(format!(
+                        "`seconds` phải trong khoảng {}..={}",
+                        MOD_EXTEND_SECS.start(),
+                        MOD_EXTEND_SECS.end()
+                    ))
+                })?;
+            ClientCommand::Room(RoomAction::ModExtend(seconds))
+        }
+        "mod_pause" => no_data_action(data, RoomAction::ModPause).map_err(&reject)?,
+        "mod_resume" => no_data_action(data, RoomAction::ModResume).map_err(&reject)?,
+        "end_game" => no_data_action(data, RoomAction::EndGame).map_err(&reject)?,
+        "vote_resume" => no_data_action(data, RoomAction::VoteResume).map_err(&reject)?,
         other => return Err(reject(format!("không hỗ trợ lệnh `{other}`"))),
     };
 
@@ -365,6 +398,11 @@ fn target(data: Option<Value>) -> Result<PlayerId, String> {
 
 fn night(action: NightAction) -> ClientCommand {
     ClientCommand::Room(RoomAction::Night(action))
+}
+
+fn no_data_action(data: Option<Value>, action: RoomAction) -> Result<ClientCommand, String> {
+    no_data(data)?;
+    Ok(ClientCommand::Room(action))
 }
 
 fn no_data(data: Option<Value>) -> Result<(), String> {
@@ -472,7 +510,12 @@ mod tests {
             String::from("không phải json"),
             json!({"data": {}}).to_string(),
             json!({"type": "ping", "extra": 1}).to_string(),
-            json!({"type": "mod_skip"}).to_string(),
+            json!({"type": "fly_away"}).to_string(),
+            json!({"type": "mod_extend", "data": {"seconds": 0}}).to_string(),
+            json!({"type": "mod_extend", "data": {"seconds": 301}}).to_string(),
+            json!({"type": "mod_extend", "data": {"seconds": 70000}}).to_string(),
+            json!({"type": "mod_extend"}).to_string(),
+            json!({"type": "mod_skip", "data": {"now": true}}).to_string(),
             json!({"type": "vote", "data": {"target": 5}}).to_string(),
             json!({"type": "witch_act", "data": {"save": "có"}}).to_string(),
             json!({"type": "kick", "data": {"player_id": "không-phải-uuid"}}).to_string(),
@@ -542,6 +585,19 @@ mod tests {
                 json!({"type": "vote", "data": {"target": null}}),
                 RoomAction::Vote(None),
             ),
+            (json!({"type": "mod_skip"}), RoomAction::ModSkip),
+            (
+                json!({"type": "mod_extend", "data": {"seconds": 1}}),
+                RoomAction::ModExtend(1),
+            ),
+            (
+                json!({"type": "mod_extend", "data": {"seconds": 300}}),
+                RoomAction::ModExtend(300),
+            ),
+            (json!({"type": "mod_pause"}), RoomAction::ModPause),
+            (json!({"type": "mod_resume"}), RoomAction::ModResume),
+            (json!({"type": "end_game"}), RoomAction::EndGame),
+            (json!({"type": "vote_resume"}), RoomAction::VoteResume),
         ];
         for (message, expected) in cases {
             assert_eq!(

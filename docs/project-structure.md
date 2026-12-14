@@ -31,8 +31,8 @@
 │   │   └── lobby.rs           #   Nickname, RoomCode, PlayerToken, Lobby (thành viên, kick, rời, nhượng host, bắt đầu/kết thúc ván)
 │   ├── realtime/              # phòng trong RAM + WebSocket, xem docs/features/realtime-protocol.md
 │   │   ├── mod.rs             #   RoomRegistry, RealtimeTimeouts, Session
-│   │   ├── room.rs            #   task của từng phòng: lệnh, kết nối, broadcast state, đồng hồ ván, đồng hồ xóa phòng
-│   │   ├── game.rs            #   GameSession: đồng hồ ván, cutscene_until/deadline, ánh xạ sự kiện → cutscene
+│   │   ├── room.rs            #   task của từng phòng: lệnh, quyền quản trò, kết nối, broadcast state, đồng hồ ván, đồng hồ xóa phòng
+│   │   ├── game.rs            #   GameSession: đồng hồ ván, tạm dừng/chơi tiếp, ánh xạ sự kiện → cutscene
 │   │   ├── connection.rs      #   vòng đời một kết nối WS: auth, heartbeat, giới hạn kích thước/tần suất
 │   │   ├── protocol.rs        #   parse lệnh client, message server, mã lỗi, mã đóng
 │   │   └── view.rs            #   dựng state theo góc nhìn từng người (ẩn vai, prompt, bảng quản trò)

@@ -1,11 +1,13 @@
-use std::time::Duration;
+use std::{collections::BTreeSet, time::Duration};
 
 use chrono::{DateTime, Utc};
 use rand::Rng;
 use tokio::time::Instant;
 
 use crate::domain::game::{
+    GameError,
     flow::{GameEvent, HUNTER_SHOT_SECS, ROLE_REVEAL_SECS},
+    player::PlayerId,
     state::{Game, Phase, PhaseKind, Winner},
 };
 
@@ -112,11 +114,43 @@ impl Moment {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pause {
+    since: Moment,
+    by_moderator: bool,
+    resume_votes: BTreeSet<PlayerId>,
+}
+
+impl Pause {
+    pub fn by_moderator(&self) -> bool {
+        self.by_moderator
+    }
+
+    pub fn resume_votes(&self) -> &BTreeSet<PlayerId> {
+        &self.resume_votes
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseChange {
+    Unchanged,
+    Paused,
+    Resumed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResumeVote {
+    Counted,
+    Resumed,
+}
+
 pub struct GameSession {
     game: Game,
     second: Duration,
     cutscene_until: Option<Moment>,
     deadline: Option<Moment>,
+    pause: Option<Pause>,
+    excused: BTreeSet<PlayerId>,
 }
 
 impl GameSession {
@@ -126,6 +160,8 @@ impl GameSession {
             second,
             cutscene_until: None,
             deadline: None,
+            pause: None,
+            excused: BTreeSet::new(),
         };
         session.schedule(0);
         session
@@ -143,24 +179,185 @@ impl GameSession {
         self.game.phase().kind() == PhaseKind::GameOver
     }
 
-    pub fn cutscene_until(&self) -> Option<DateTime<Utc>> {
-        self.cutscene_until.map(|moment| moment.utc)
+    pub fn pause(&self) -> Option<&Pause> {
+        self.pause.as_ref()
     }
 
-    pub fn deadline(&self) -> Option<DateTime<Utc>> {
-        self.deadline.map(|moment| moment.utc)
+    pub fn is_paused(&self) -> bool {
+        self.pause.is_some()
+    }
+
+    pub fn cutscene_until(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        self.shown(self.cutscene_until, now)
+    }
+
+    pub fn deadline(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        self.shown(self.deadline, now)
+    }
+
+    fn shown(&self, moment: Option<Moment>, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        let moment = moment?;
+        Some(match &self.pause {
+            Some(pause) => {
+                now + moment
+                    .instant
+                    .saturating_duration_since(pause.since.instant)
+            }
+            None => moment.utc,
+        })
     }
 
     pub fn next_wake(&self) -> Option<Instant> {
+        if self.pause.is_some() {
+            return None;
+        }
         self.cutscene_until
             .or(self.deadline)
             .map(|moment| moment.instant)
+    }
+
+    pub fn sync_connections(&mut self, is_connected: impl Fn(PlayerId) -> bool) -> PauseChange {
+        self.excused.retain(|&player| !is_connected(player));
+        if let Some(pause) = &mut self.pause {
+            pause.resume_votes.retain(|&player| is_connected(player));
+        }
+        if self.is_over() {
+            return if self.pause.take().is_some() {
+                PauseChange::Resumed
+            } else {
+                PauseChange::Unchanged
+            };
+        }
+        let blocked = self
+            .must_stay_connected()
+            .any(|player| !is_connected(player) && !self.excused.contains(&player));
+        match &self.pause {
+            None if blocked => {
+                self.pause = Some(Pause {
+                    since: Moment::now(),
+                    by_moderator: false,
+                    resume_votes: BTreeSet::new(),
+                });
+                PauseChange::Paused
+            }
+            Some(pause) if !blocked && !pause.by_moderator => {
+                self.resume_clock();
+                PauseChange::Resumed
+            }
+            _ => PauseChange::Unchanged,
+        }
+    }
+
+    pub fn moderator_pause(&mut self) -> Result<(), GameError> {
+        if self.is_over() {
+            return Err(GameError::InvalidPhase);
+        }
+        match &mut self.pause {
+            Some(pause) if pause.by_moderator => Err(GameError::InvalidPhase),
+            Some(pause) => {
+                pause.by_moderator = true;
+                Ok(())
+            }
+            None => {
+                self.pause = Some(Pause {
+                    since: Moment::now(),
+                    by_moderator: true,
+                    resume_votes: BTreeSet::new(),
+                });
+                Ok(())
+            }
+        }
+    }
+
+    pub fn moderator_resume(
+        &mut self,
+        is_connected: impl Fn(PlayerId) -> bool,
+    ) -> Result<(), GameError> {
+        if self.pause.is_none() {
+            return Err(GameError::InvalidPhase);
+        }
+        self.excuse_disconnected(is_connected);
+        self.resume_clock();
+        Ok(())
+    }
+
+    pub fn vote_resume(
+        &mut self,
+        voter: PlayerId,
+        connected_count: usize,
+        is_connected: impl Fn(PlayerId) -> bool,
+    ) -> Result<ResumeVote, GameError> {
+        let Some(pause) = &mut self.pause else {
+            return Err(GameError::InvalidPhase);
+        };
+        pause.resume_votes.insert(voter);
+        if pause.resume_votes.len() * 2 <= connected_count {
+            return Ok(ResumeVote::Counted);
+        }
+        self.excuse_disconnected(is_connected);
+        self.resume_clock();
+        Ok(ResumeVote::Resumed)
+    }
+
+    pub fn extend(&mut self, secs: u16) -> Result<(), GameError> {
+        let deadline = self.deadline.ok_or(GameError::InvalidPhase)?;
+        self.deadline = Some(deadline.after(self.second * u32::from(secs)));
+        Ok(())
+    }
+
+    pub fn skip<R>(&mut self, rng: &mut R) -> Result<Vec<Cutscene>, GameError>
+    where
+        R: Rng + ?Sized,
+    {
+        if self.is_over() {
+            return Err(GameError::InvalidPhase);
+        }
+        self.cutscene_until = None;
+        Ok(self.advance(rng))
+    }
+
+    pub fn end(&mut self) -> Result<Vec<Cutscene>, GameError> {
+        let events = self.game.end_game()?;
+        self.pause = None;
+        self.excused.clear();
+        Ok(self.apply_events(&events))
+    }
+
+    fn must_stay_connected(&self) -> impl Iterator<Item = PlayerId> + '_ {
+        let hunter = match self.game.phase() {
+            Phase::HunterShot { hunter, .. } => Some(*hunter),
+            _ => None,
+        };
+        self.game.alive_ids().chain(hunter)
+    }
+
+    fn excuse_disconnected(&mut self, is_connected: impl Fn(PlayerId) -> bool) {
+        let disconnected: Vec<PlayerId> = self
+            .game
+            .seats()
+            .iter()
+            .map(|seat| seat.id)
+            .filter(|&player| !is_connected(player))
+            .collect();
+        self.excused.extend(disconnected);
+    }
+
+    fn resume_clock(&mut self) {
+        let Some(pause) = self.pause.take() else {
+            return;
+        };
+        let frozen = Instant::now().saturating_duration_since(pause.since.instant);
+        self.cutscene_until = self.cutscene_until.map(|moment| moment.after(frozen));
+        self.deadline = self.deadline.map(|moment| moment.after(frozen));
     }
 
     pub fn on_timer<R>(&mut self, now: Instant, rng: &mut R) -> Vec<Cutscene>
     where
         R: Rng + ?Sized,
     {
+        if self.pause.is_some() {
+            return Vec::new();
+        }
         if let Some(until) = self.cutscene_until {
             if until.instant > now {
                 return Vec::new();
@@ -181,7 +378,7 @@ impl GameSession {
     where
         R: Rng + ?Sized,
     {
-        if self.cutscene_until.is_none() && self.game.phase_complete() {
+        if self.pause.is_none() && self.cutscene_until.is_none() && self.game.phase_complete() {
             self.advance(rng)
         } else {
             Vec::new()
@@ -230,8 +427,171 @@ fn phase_secs(game: &Game) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    use rand::{SeedableRng, rngs::StdRng};
+
     use super::*;
-    use crate::domain::game::{night::NightStep, player::PlayerId, state::GameResult};
+    use crate::domain::game::{night::NightStep, settings::RoomSettings, state::GameResult};
+
+    fn session_of_five() -> (GameSession, Vec<PlayerId>) {
+        let players: Vec<PlayerId> = (0..5).map(|_| PlayerId::generate()).collect();
+        let game = Game::start(
+            &players,
+            RoomSettings::default(),
+            &mut StdRng::seed_from_u64(3),
+        )
+        .expect("đủ người");
+        (GameSession::start(game, Duration::from_secs(1)), players)
+    }
+
+    fn connected_except(missing: &[PlayerId]) -> impl Fn(PlayerId) -> bool + '_ {
+        move |player| !missing.contains(&player)
+    }
+
+    #[test]
+    fn living_player_disconnect_pauses_until_they_return() {
+        let (mut session, players) = session_of_five();
+        assert_eq!(
+            session.sync_connections(connected_except(&[])),
+            PauseChange::Unchanged
+        );
+        let missing = [players[2]];
+        assert_eq!(
+            session.sync_connections(connected_except(&missing)),
+            PauseChange::Paused
+        );
+        assert!(session.next_wake().is_none());
+        let now = DateTime::UNIX_EPOCH;
+        let shown = session.deadline(now).expect("có hạn");
+        assert!(shown > now && shown <= now + Duration::from_secs(30));
+        assert_eq!(
+            session.sync_connections(connected_except(&missing)),
+            PauseChange::Unchanged
+        );
+        assert_eq!(
+            session.sync_connections(connected_except(&[])),
+            PauseChange::Resumed
+        );
+        assert!(session.next_wake().is_some());
+    }
+
+    #[test]
+    fn moderator_resume_excuses_disconnects_until_they_reconnect() {
+        let (mut session, players) = session_of_five();
+        let missing = [players[1]];
+        session.sync_connections(connected_except(&missing));
+        assert!(session.is_paused());
+        session
+            .moderator_resume(connected_except(&missing))
+            .expect("đang tạm dừng");
+        assert_eq!(
+            session.sync_connections(connected_except(&missing)),
+            PauseChange::Unchanged
+        );
+        assert!(!session.is_paused());
+        session.sync_connections(connected_except(&[]));
+        assert_eq!(
+            session.sync_connections(connected_except(&missing)),
+            PauseChange::Paused
+        );
+        assert_eq!(session.moderator_resume(connected_except(&missing)), Ok(()));
+        assert_eq!(
+            session.moderator_resume(connected_except(&missing)),
+            Err(GameError::InvalidPhase)
+        );
+    }
+
+    #[test]
+    fn moderator_pause_survives_reconnects() {
+        let (mut session, players) = session_of_five();
+        let missing = [players[3]];
+        session.sync_connections(connected_except(&missing));
+        session
+            .moderator_pause()
+            .expect("chuyển sang tạm dừng của quản trò");
+        assert_eq!(session.moderator_pause(), Err(GameError::InvalidPhase));
+        assert_eq!(
+            session.sync_connections(connected_except(&[])),
+            PauseChange::Unchanged
+        );
+        assert!(session.pause().is_some_and(Pause::by_moderator));
+    }
+
+    #[test]
+    fn non_player_disconnect_never_pauses() {
+        let (mut session, _) = session_of_five();
+        let spectator = [PlayerId::generate()];
+        assert_eq!(
+            session.sync_connections(connected_except(&spectator)),
+            PauseChange::Unchanged
+        );
+        assert!(!session.is_paused());
+    }
+
+    #[test]
+    fn resume_vote_needs_more_than_half_of_connected() {
+        let (mut session, players) = session_of_five();
+        let missing = [players[0]];
+        session.sync_connections(connected_except(&missing));
+        let connected = 4;
+        assert_eq!(
+            session.vote_resume(players[1], connected, connected_except(&missing)),
+            Ok(ResumeVote::Counted)
+        );
+        assert_eq!(
+            session.vote_resume(players[1], connected, connected_except(&missing)),
+            Ok(ResumeVote::Counted)
+        );
+        assert_eq!(
+            session.vote_resume(players[2], connected, connected_except(&missing)),
+            Ok(ResumeVote::Counted)
+        );
+        assert_eq!(
+            session.pause().map(|pause| pause.resume_votes().len()),
+            Some(2)
+        );
+        assert_eq!(
+            session.vote_resume(players[3], connected, connected_except(&missing)),
+            Ok(ResumeVote::Resumed)
+        );
+        assert!(!session.is_paused());
+        assert_eq!(
+            session.vote_resume(players[3], connected, connected_except(&missing)),
+            Err(GameError::InvalidPhase)
+        );
+    }
+
+    #[test]
+    fn end_clears_pause_and_plays_no_winner() {
+        let (mut session, players) = session_of_five();
+        session.sync_connections(connected_except(&[players[4]]));
+        assert_eq!(session.end(), Ok(vec![Cutscene::NoWinner]));
+        assert!(session.is_over());
+        assert!(!session.is_paused());
+        assert_eq!(session.deadline(DateTime::UNIX_EPOCH), None);
+        assert_eq!(session.end(), Err(GameError::InvalidPhase));
+        assert_eq!(session.extend(10), Err(GameError::InvalidPhase));
+        assert_eq!(
+            session.skip(&mut StdRng::seed_from_u64(1)),
+            Err(GameError::InvalidPhase)
+        );
+    }
+
+    #[test]
+    fn extend_and_skip_move_the_clock() {
+        let (mut session, _) = session_of_five();
+        let now = DateTime::UNIX_EPOCH;
+        let before = session.deadline(now).expect("có hạn");
+        session.extend(60).expect("có hạn");
+        assert_eq!(
+            session.deadline(now).expect("có hạn") - before,
+            chrono::Duration::seconds(60)
+        );
+        let cutscenes = session
+            .skip(&mut StdRng::seed_from_u64(1))
+            .expect("chưa kết thúc");
+        assert_eq!(cutscenes, [Cutscene::NightFalls]);
+        assert_eq!(session.game().phase().kind(), PhaseKind::Night);
+    }
 
     #[test]
     fn maps_events_to_cutscenes_in_order() {

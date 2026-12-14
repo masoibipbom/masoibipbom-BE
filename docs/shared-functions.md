@@ -45,13 +45,18 @@ Mục tra cứu các thành phần dùng chung. Mã `.rs` không có comment hay
 ## Phòng trong RAM — [src/realtime/](../src/realtime/)
 
 - **`RealtimeTimeouts`**: `room_idle` (mặc định 15 phút), `auth` (10 giây), `heartbeat` (60 giây), `game_second` (1 giây: độ dài thật của "một giây" trong đồng hồ ván, áp dụng cho mọi pha và cutscene). App thật dùng `RealtimeTimeouts::default()`; test truyền thời gian ngắn hơn. `deadline_at`/`cutscene_until` gửi cho client cũng tính theo `game_second`.
-- **`game::GameSession`** (nội bộ `realtime`): bọc `Game` cùng đồng hồ. `start`, `on_timer`, `after_command`, `apply_events` trả danh sách `Cutscene` cần phát; `next_wake()` là mốc task phòng cần thức dậy. Lỗi khi chuyển pha chỉ được ghi log và đồng hồ dừng. Hành vi chi tiết: [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m31).
+- **`game::GameSession`** (nội bộ `realtime`): bọc `Game` cùng đồng hồ và trạng thái tạm dừng. Chỉ task phòng gọi.
+  - `start`, `on_timer`, `after_command`, `apply_events`, `skip`, `end` trả danh sách `Cutscene` cần phát. `next_wake()` là mốc task phòng cần thức dậy, `None` khi đang tạm dừng. Lỗi khi chuyển pha chỉ được ghi log và đồng hồ dừng.
+  - `deadline(now)`, `cutscene_until(now)`: mốc giờ gửi cho client. Khi tạm dừng, trả `now` + thời gian còn lại.
+  - `sync_connections(is_connected) -> PauseChange`: áp quy tắc tạm dừng/tự chạy tiếp theo danh sách kết nối hiện tại. Task phòng gọi trước mỗi lần gửi `state`, nên mọi thay đổi đều được xét.
+  - `moderator_pause`, `moderator_resume(is_connected)`, `vote_resume(voter, connected_count, is_connected) -> ResumeVote`, `extend(secs)`: trả `GameError::InvalidPhase` khi không áp dụng được. Kiểm tra quyền (chủ phòng, chế độ quản trò, chủ phòng có đang kết nối) do task phòng làm trước khi gọi.
+  - Hành vi chi tiết: [M3.1](features/realtime-protocol.md#hành-vi-đã-triển-khai-m31), [M3.2](features/realtime-protocol.md#hành-vi-đã-triển-khai-m32).
 - **`RoomRegistry::new(timeouts)`**: tạo registry rỗng.
 - **`create(nickname)`**: sinh mã phòng không trùng, mở task phòng, trả `(RoomCode, Credentials)`. Hàm đồng bộ nhưng phải gọi bên trong tokio runtime vì có `tokio::spawn`.
 - **`join(&code, nickname)`**, **`info(&code)`**: gửi lệnh tới task phòng và chờ trả lời. Phòng không tồn tại hoặc vừa đóng thì trả `RegistryError::NotFound`.
 - **`contains(&code)`**, **`room_count()`**: kiểm tra phòng còn mở và đếm số phòng; đọc trực tiếp bảng phòng, không đi qua task phòng.
 - **`connection::serve(socket, registry, code)`**: chạy toàn bộ vòng đời một kết nối WebSocket (chờ `auth`, heartbeat, giới hạn kích thước và tần suất). Route gọi sau khi đã kiểm tra Origin và phòng tồn tại. Hằng `connection::MAX_FRAME_BYTES` (64 KiB) là giới hạn cứng của frame. Chi tiết hành vi: [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m22).
-- **`protocol`**: parse lệnh client (`protocol::parse`) và dựng message gửi xuống (`ServerMessage`). Hằng `PROTOCOL_VERSION = 1`, `MAX_TEXT_BYTES = 4096`, `MAX_REQ_ID_CHARS = 32`.
+- **`protocol`**: parse lệnh client (`protocol::parse`) và dựng message gửi xuống (`ServerMessage`). Hằng `PROTOCOL_VERSION = 1`, `MAX_TEXT_BYTES = 4096`, `MAX_REQ_ID_CHARS = 32`, `MOD_EXTEND_SECS = 1..=300`.
 
 ## Trạng thái app — [src/state.rs](../src/state.rs)
 

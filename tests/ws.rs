@@ -190,7 +190,7 @@ async fn invalid_messages_are_rejected_without_closing() {
         .expect("gửi binary");
     assert_eq!(next_json(&mut socket).await["data"]["code"], "bad_message");
 
-    send(&mut socket, json!({"type": "mod_skip", "req_id": "s-1"})).await;
+    send(&mut socket, json!({"type": "fly_away", "req_id": "s-1"})).await;
     let error = next_json(&mut socket).await;
     assert_eq!(error["data"]["code"], "bad_message");
     assert_eq!(error["data"]["req_id"], "s-1");
