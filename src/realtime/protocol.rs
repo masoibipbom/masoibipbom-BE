@@ -1,0 +1,471 @@
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::domain::game::{
+    player::PlayerId,
+    role::RoleTogglesPatch,
+    settings::{ModeratorMode, RolesPatch, SettingsPatch},
+};
+
+use super::view::StateView;
+
+pub const PROTOCOL_VERSION: u64 = 1;
+pub const MAX_TEXT_BYTES: usize = 4 * 1024;
+pub const MAX_REQ_ID_CHARS: usize = 32;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClientCommand {
+    Auth {
+        token: String,
+        protocol_version: u64,
+    },
+    Ping,
+    Room(RoomAction),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RoomAction {
+    Leave,
+    UpdateSettings(SettingsPatch),
+    Kick(PlayerId),
+    TransferHost(PlayerId),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientRequest {
+    pub req_id: Option<String>,
+    pub command: ClientCommand,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rejected {
+    pub req_id: Option<String>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    BadMessage,
+    NotAuthenticated,
+    NotHost,
+    InvalidPhase,
+    InvalidTarget,
+    InvalidSettings,
+    RateLimited,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseReason {
+    AuthFailed,
+    Kicked,
+    SessionReplaced,
+    RoomClosed,
+    UnsupportedProtocolVersion,
+    Left,
+    HeartbeatTimeout,
+    Overloaded,
+}
+
+impl CloseReason {
+    pub fn code(self) -> u16 {
+        match self {
+            Self::AuthFailed => 4001,
+            Self::Kicked => 4002,
+            Self::SessionReplaced => 4003,
+            Self::RoomClosed => 4004,
+            Self::UnsupportedProtocolVersion => 4005,
+            Self::Left => 4006,
+            Self::HeartbeatTimeout => 1000,
+            Self::Overloaded => 1013,
+        }
+    }
+
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::AuthFailed => "auth_failed",
+            Self::Kicked => "kicked",
+            Self::SessionReplaced => "session_replaced",
+            Self::RoomClosed => "room_closed",
+            Self::UnsupportedProtocolVersion => "unsupported_protocol_version",
+            Self::Left => "left",
+            Self::HeartbeatTimeout => "heartbeat_timeout",
+            Self::Overloaded => "try_again_later",
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", content = "data", rename_all = "snake_case")]
+pub enum ServerMessage {
+    Welcome {
+        protocol_version: u64,
+        player_id: Uuid,
+    },
+    State(Box<StateView>),
+    Ack {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        req_id: Option<String>,
+    },
+    Error {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        req_id: Option<String>,
+        code: ErrorCode,
+        message: String,
+    },
+    Pong,
+}
+
+impl ServerMessage {
+    pub fn error(req_id: Option<String>, code: ErrorCode, message: impl Into<String>) -> Self {
+        Self::Error {
+            req_id,
+            code,
+            message: message.into(),
+        }
+    }
+
+    pub fn to_text(&self) -> String {
+        serde_json::to_string(self).unwrap_or_else(|error| {
+            tracing::error!(%error, "không serialize được message gửi xuống client");
+            String::from(
+                r#"{"type":"error","data":{"code":"internal_error","message":"đã xảy ra lỗi nội bộ"}}"#,
+            )
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Envelope {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    req_id: Option<String>,
+    #[serde(default)]
+    data: Option<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuthData {
+    token: String,
+    protocol_version: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TargetPlayerData {
+    player_id: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SettingsData {
+    max_players: Option<u64>,
+    moderator_mode: Option<ModeratorModeData>,
+    roles: Option<RolesData>,
+    night_step_secs: Option<u64>,
+    discussion_secs: Option<u64>,
+    vote_secs: Option<u64>,
+    reveal_role_on_death: Option<bool>,
+    witch_sees_bite_after_save: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ModeratorModeData {
+    HostPlays,
+    HostSpectates,
+    Auto,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RolesData {
+    Keyword(RolesKeyword),
+    Custom(RoleTogglesData),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum RolesKeyword {
+    Suggested,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoleTogglesData {
+    seer: Option<bool>,
+    guard: Option<bool>,
+    witch: Option<bool>,
+    hunter: Option<bool>,
+    cupid: Option<bool>,
+}
+
+pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
+    let envelope: Envelope = serde_json::from_str(text).map_err(|error| Rejected {
+        req_id: None,
+        message: format!("message không đúng định dạng: {error}"),
+    })?;
+
+    if let Some(req_id) = &envelope.req_id
+        && req_id.chars().count() > MAX_REQ_ID_CHARS
+    {
+        return Err(Rejected {
+            req_id: None,
+            message: format!("req_id tối đa {MAX_REQ_ID_CHARS} ký tự"),
+        });
+    }
+
+    let req_id = envelope.req_id;
+    let reject = |message: String| Rejected {
+        req_id: req_id.clone(),
+        message,
+    };
+    let data = envelope.data;
+
+    let command = match envelope.kind.as_str() {
+        "auth" => {
+            let auth: AuthData = required(data).map_err(&reject)?;
+            ClientCommand::Auth {
+                token: auth.token,
+                protocol_version: auth.protocol_version,
+            }
+        }
+        "ping" => {
+            no_data(data).map_err(&reject)?;
+            ClientCommand::Ping
+        }
+        "leave" => {
+            no_data(data).map_err(&reject)?;
+            ClientCommand::Room(RoomAction::Leave)
+        }
+        "update_settings" => {
+            let settings: SettingsData = required(data).map_err(&reject)?;
+            ClientCommand::Room(RoomAction::UpdateSettings(settings.into()))
+        }
+        "kick" => {
+            let target: TargetPlayerData = required(data).map_err(&reject)?;
+            ClientCommand::Room(RoomAction::Kick(PlayerId::from_uuid(target.player_id)))
+        }
+        "transfer_host" => {
+            let target: TargetPlayerData = required(data).map_err(&reject)?;
+            ClientCommand::Room(RoomAction::TransferHost(PlayerId::from_uuid(
+                target.player_id,
+            )))
+        }
+        other => return Err(reject(format!("không hỗ trợ lệnh `{other}`"))),
+    };
+
+    Ok(ClientRequest { req_id, command })
+}
+
+fn required<T: DeserializeOwned>(data: Option<Value>) -> Result<T, String> {
+    let data = data.ok_or_else(|| String::from("lệnh này cần `data`"))?;
+    serde_json::from_value(data).map_err(|error| format!("`data` không hợp lệ: {error}"))
+}
+
+fn no_data(data: Option<Value>) -> Result<(), String> {
+    match data {
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::Object(fields)) if fields.is_empty() => Ok(()),
+        Some(_) => Err(String::from("lệnh này không nhận `data`")),
+    }
+}
+
+impl From<SettingsData> for SettingsPatch {
+    fn from(data: SettingsData) -> Self {
+        Self {
+            max_players: data.max_players.map(saturate_u8),
+            moderator_mode: data.moderator_mode.map(|mode| match mode {
+                ModeratorModeData::HostPlays => ModeratorMode::HostPlays,
+                ModeratorModeData::HostSpectates => ModeratorMode::HostSpectates,
+                ModeratorModeData::Auto => ModeratorMode::Auto,
+            }),
+            roles: data.roles.map(|roles| match roles {
+                RolesData::Keyword(RolesKeyword::Suggested) => RolesPatch::Suggested,
+                RolesData::Custom(toggles) => RolesPatch::Custom(RoleTogglesPatch {
+                    seer: toggles.seer,
+                    guard: toggles.guard,
+                    witch: toggles.witch,
+                    hunter: toggles.hunter,
+                    cupid: toggles.cupid,
+                }),
+            }),
+            night_step_secs: data.night_step_secs.map(saturate_u16),
+            discussion_secs: data.discussion_secs.map(saturate_u16),
+            vote_secs: data.vote_secs.map(saturate_u16),
+            reveal_role_on_death: data.reveal_role_on_death,
+            witch_sees_bite_after_save: data.witch_sees_bite_after_save,
+        }
+    }
+}
+
+fn saturate_u8(value: u64) -> u8 {
+    u8::try_from(value).unwrap_or(u8::MAX)
+}
+
+fn saturate_u16(value: u64) -> u16 {
+    u16::try_from(value).unwrap_or(u16::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn parse_value(value: Value) -> Result<ClientRequest, Rejected> {
+        parse(&value.to_string())
+    }
+
+    fn settings_patch(data: Value) -> SettingsPatch {
+        match parse_value(json!({"type": "update_settings", "data": data})) {
+            Ok(ClientRequest {
+                command: ClientCommand::Room(RoomAction::UpdateSettings(patch)),
+                ..
+            }) => patch,
+            other => panic!("kết quả không mong đợi: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_auth_with_req_id() {
+        let request = parse_value(json!({
+            "type": "auth",
+            "req_id": "c-1",
+            "data": {"token": "abc", "protocol_version": 1}
+        }))
+        .expect("hợp lệ");
+        assert_eq!(request.req_id.as_deref(), Some("c-1"));
+        assert_eq!(
+            request.command,
+            ClientCommand::Auth {
+                token: "abc".to_owned(),
+                protocol_version: 1
+            }
+        );
+    }
+
+    #[test]
+    fn commands_without_parameters_accept_missing_null_or_empty_data() {
+        for message in [
+            json!({"type": "ping"}),
+            json!({"type": "ping", "data": null}),
+            json!({"type": "ping", "data": {}}),
+        ] {
+            assert_eq!(
+                parse_value(message).map(|request| request.command),
+                Ok(ClientCommand::Ping)
+            );
+        }
+        let rejected = parse_value(json!({"type": "leave", "req_id": "x", "data": {"a": 1}}))
+            .expect_err("không nhận data");
+        assert_eq!(rejected.req_id.as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn rejects_malformed_messages() {
+        let cases = [
+            String::from("không phải json"),
+            json!({"data": {}}).to_string(),
+            json!({"type": "ping", "extra": 1}).to_string(),
+            json!({"type": "start_game"}).to_string(),
+            json!({"type": "kick", "data": {"player_id": "không-phải-uuid"}}).to_string(),
+            json!({"type": "kick"}).to_string(),
+            json!({"type": "ping", "req_id": "x".repeat(MAX_REQ_ID_CHARS + 1)}).to_string(),
+        ];
+        for text in cases {
+            assert!(parse(&text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn keeps_req_id_when_data_is_invalid() {
+        let rejected = parse_value(json!({"type": "kick", "req_id": "k-1", "data": {}}))
+            .expect_err("thiếu player_id");
+        assert_eq!(rejected.req_id.as_deref(), Some("k-1"));
+    }
+
+    #[test]
+    fn parses_partial_settings() {
+        let patch = settings_patch(json!({
+            "vote_secs": 45,
+            "moderator_mode": "host_spectates",
+            "roles": {"cupid": true}
+        }));
+        assert_eq!(patch.vote_secs, Some(45));
+        assert_eq!(patch.moderator_mode, Some(ModeratorMode::HostSpectates));
+        assert_eq!(
+            patch.roles,
+            Some(RolesPatch::Custom(RoleTogglesPatch {
+                cupid: Some(true),
+                ..RoleTogglesPatch::default()
+            }))
+        );
+        assert_eq!(patch.max_players, None);
+    }
+
+    #[test]
+    fn parses_suggested_roles_keyword() {
+        let patch = settings_patch(json!({"roles": "suggested"}));
+        assert_eq!(patch.roles, Some(RolesPatch::Suggested));
+    }
+
+    #[test]
+    fn huge_numbers_saturate_so_domain_reports_range() {
+        let patch = settings_patch(json!({"max_players": 300, "discussion_secs": 70000}));
+        assert_eq!(patch.max_players, Some(u8::MAX));
+        assert_eq!(patch.discussion_secs, Some(u16::MAX));
+    }
+
+    #[test]
+    fn rejects_read_only_and_unknown_settings() {
+        for data in [
+            json!({"roles_customized": true}),
+            json!({"roles": "random"}),
+            json!({"roles": {"wolf": true}}),
+            json!({"moderator_mode": "robot"}),
+            json!({"max_players": -1}),
+        ] {
+            assert!(
+                parse_value(json!({"type": "update_settings", "data": data.clone()})).is_err(),
+                "{data}"
+            );
+        }
+    }
+
+    #[test]
+    fn serializes_server_messages() {
+        assert_eq!(ServerMessage::Pong.to_text(), r#"{"type":"pong"}"#);
+        assert_eq!(
+            ServerMessage::Ack { req_id: None }.to_text(),
+            r#"{"type":"ack","data":{}}"#
+        );
+        let error: Value = serde_json::from_str(
+            &ServerMessage::error(Some("r".to_owned()), ErrorCode::NotHost, "x").to_text(),
+        )
+        .expect("JSON hợp lệ");
+        assert_eq!(
+            error,
+            json!({"type": "error", "data": {"req_id": "r", "code": "not_host", "message": "x"}})
+        );
+    }
+
+    #[test]
+    fn close_codes_match_protocol() {
+        let cases = [
+            (CloseReason::AuthFailed, 4001),
+            (CloseReason::Kicked, 4002),
+            (CloseReason::SessionReplaced, 4003),
+            (CloseReason::RoomClosed, 4004),
+            (CloseReason::UnsupportedProtocolVersion, 4005),
+            (CloseReason::Left, 4006),
+        ];
+        for (reason, code) in cases {
+            assert_eq!(reason.code(), code, "{reason:?}");
+        }
+    }
+}
