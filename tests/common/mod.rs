@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use std::time::Duration;
+use std::{net::SocketAddr, time::Duration};
 
 use axum::{
     Router,
@@ -11,12 +11,13 @@ use http_body_util::BodyExt;
 use masoibipbom::{
     config::{DatabaseConfig, HttpConfig, Secret},
     db,
-    realtime::{ROOM_IDLE_TIMEOUT, RoomRegistry},
+    realtime::{RealtimeTimeouts, RoomRegistry},
     server::build_router,
     state::AppState,
 };
 use serde_json::Value;
 use sqlx::PgPool;
+use tokio::net::TcpListener;
 use tower::ServiceExt;
 
 const UNREACHABLE_DB: &str = "postgres://test:test@127.0.0.1:1/test";
@@ -29,19 +30,40 @@ pub fn http_config() -> HttpConfig {
 }
 
 pub fn app_without_db() -> Router {
+    app_with_pool(lazy_pool())
+}
+
+pub fn app_with_pool(pool: PgPool) -> Router {
+    app_with(pool, RoomRegistry::new(RealtimeTimeouts::default()))
+}
+
+pub fn app_with_registry(rooms: RoomRegistry) -> Router {
+    app_with(lazy_pool(), rooms)
+}
+
+fn app_with(pool: PgPool, rooms: RoomRegistry) -> Router {
+    build_router(AppState::new(pool, rooms), &http_config()).expect("router hợp lệ")
+}
+
+fn lazy_pool() -> PgPool {
     let config = DatabaseConfig {
         url: Secret::new(UNREACHABLE_DB),
         max_connections: 1,
         acquire_timeout: Duration::from_millis(500),
         run_migrations: false,
     };
-    let pool = db::connect_lazy(&config).expect("URL test hợp lệ");
-    app_with_pool(pool)
+    db::connect_lazy(&config).expect("URL test hợp lệ")
 }
 
-pub fn app_with_pool(pool: PgPool) -> Router {
-    let rooms = RoomRegistry::new(ROOM_IDLE_TIMEOUT);
-    build_router(AppState::new(pool, rooms), &http_config()).expect("router hợp lệ")
+pub async fn spawn_server(app: Router) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind cổng test");
+    let addr = listener.local_addr().expect("đọc địa chỉ");
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.expect("server test chạy");
+    });
+    addr
 }
 
 pub async fn test_pool() -> PgPool {

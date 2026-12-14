@@ -1,6 +1,9 @@
 use axum::{
     Json,
-    extract::rejection::{JsonRejection, PathRejection, QueryRejection},
+    extract::{
+        rejection::{JsonRejection, PathRejection, QueryRejection},
+        ws::rejection::WebSocketUpgradeRejection,
+    },
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -24,6 +27,9 @@ pub enum AppError {
     #[error("không tìm thấy {0}")]
     NotFound(&'static str),
 
+    #[error("origin không được phép kết nối")]
+    OriginNotAllowed,
+
     #[error(transparent)]
     Conflict(#[from] LobbyError),
 
@@ -40,6 +46,7 @@ impl AppError {
             Self::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation_error"),
             Self::BadRequest { status, .. } => (*status, "bad_request"),
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
+            Self::OriginNotAllowed => (StatusCode::FORBIDDEN, "origin_not_allowed"),
             Self::Conflict(conflict) => (
                 StatusCode::CONFLICT,
                 match conflict {
@@ -110,7 +117,12 @@ macro_rules! impl_from_rejection {
     )+};
 }
 
-impl_from_rejection!(JsonRejection, PathRejection, QueryRejection);
+impl_from_rejection!(
+    JsonRejection,
+    PathRejection,
+    QueryRejection,
+    WebSocketUpgradeRejection
+);
 
 #[cfg(test)]
 mod tests {
@@ -128,6 +140,11 @@ mod tests {
                 AppError::NotFound("phòng"),
                 StatusCode::NOT_FOUND,
                 "not_found",
+            ),
+            (
+                AppError::OriginNotAllowed,
+                StatusCode::FORBIDDEN,
+                "origin_not_allowed",
             ),
             (
                 AppError::Conflict(LobbyError::RoomFull),

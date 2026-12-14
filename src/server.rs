@@ -24,7 +24,7 @@ use crate::{
     config::{Config, HttpConfig},
     db,
     error::AppError,
-    realtime::{ROOM_IDLE_TIMEOUT, RoomRegistry},
+    realtime::{RealtimeTimeouts, RoomRegistry},
     routes,
     state::AppState,
 };
@@ -41,7 +41,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         tracing::info!("đã áp dụng migration");
     }
 
-    let rooms = RoomRegistry::new(ROOM_IDLE_TIMEOUT);
+    let rooms = RoomRegistry::new(RealtimeTimeouts::default());
     let app = build_router(AppState::new(pool.clone(), rooms), &config.http)?;
 
     let addr = config.socket_addr();
@@ -83,7 +83,7 @@ pub fn build_router(state: AppState, http: &HttpConfig) -> anyhow::Result<Router
         .layer(RequestBodyLimitLayer::new(http.body_limit_bytes));
 
     Ok(routes::router()
-        .with_state(state)
+        .with_state(state.with_ws_allowed_origins(&http.cors_allowed_origins))
         .layer(DefaultBodyLimit::disable())
         .layer(middleware))
 }

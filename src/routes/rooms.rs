@@ -3,8 +3,10 @@ use axum::{
     extract::{
         Path, State,
         rejection::{JsonRejection, PathRejection},
+        ws::{WebSocketUpgrade, rejection::WebSocketUpgradeRejection},
     },
-    http::StatusCode,
+    http::{HeaderMap, StatusCode, header},
+    response::Response,
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
@@ -13,6 +15,7 @@ use uuid::Uuid;
 use crate::{
     domain::lobby::{Credentials, Nickname, RoomCode},
     error::{AppError, AppResult},
+    realtime::connection::{self, MAX_FRAME_BYTES},
     state::AppState,
 };
 
@@ -21,6 +24,7 @@ pub fn router() -> Router<AppState> {
         .route("/rooms", post(create_room))
         .route("/rooms/{code}", get(get_room))
         .route("/rooms/{code}/players", post(join_room))
+        .route("/rooms/{code}/ws", get(room_socket))
 }
 
 #[derive(Debug, Deserialize)]
@@ -105,6 +109,31 @@ async fn get_room(
         player_count: info.player_count,
         max_players: info.max_players,
     }))
+}
+
+async fn room_socket(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    code: Result<Path<String>, PathRejection>,
+    upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+) -> AppResult<Response> {
+    let origin = headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok());
+    if !state.ws_origin_allowed(origin) {
+        return Err(AppError::OriginNotAllowed);
+    }
+
+    let code = room_code(code?)?;
+    if !state.rooms.contains(&code) {
+        return Err(AppError::NotFound("phòng"));
+    }
+
+    let rooms = state.rooms.clone();
+    Ok(upgrade?
+        .max_message_size(MAX_FRAME_BYTES)
+        .max_frame_size(MAX_FRAME_BYTES)
+        .on_upgrade(move |socket| connection::serve(socket, rooms, code)))
 }
 
 fn room_code(Path(raw): Path<String>) -> AppResult<RoomCode> {
