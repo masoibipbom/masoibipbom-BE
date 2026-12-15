@@ -8,6 +8,7 @@ Backend cho game **Ma Sói Bịp Bợm**, viết bằng Rust: Axum 0.8, SQLx 0.9
 - [Giao thức realtime](docs/features/realtime-protocol.md): đặc tả WebSocket; đã có lobby, vòng lặp ván, tạm dừng và quyền quản trò
 - [Prompt tạo video cutscene](docs/cutscene-prompt.md): bộ nhận diện chung và prompt cho 13 video
 - [Cấu trúc dự án và luồng xử lý](docs/project-structure.md)
+- [Triển khai lên Render](docs/deployment.md): `render.yaml`, CI/CD, biến môi trường production
 - [Thành phần dùng chung](docs/shared-functions.md): cấu hình, lỗi, DB, hạ tầng test
 - Tính năng:
   - [Phòng chơi](docs/features/rooms.md): `/api/v1/rooms`
@@ -89,8 +90,10 @@ docker run --rm -p 8080:8080 -e DATABASE_URL=... masoibipbom
 
 Image runtime dùng `distroless/cc`: không có shell, chạy bằng user `nonroot`, log mặc định dạng JSON.
 
-Trên Render, đặt `APP_HOST=0.0.0.0` trong **Environment** nếu service đang ghi đè địa chỉ bind của Dockerfile. Nếu log vẫn hiện `addr=127.0.0.1:8080`, Render sẽ không phát hiện được cổng. Khi chỉ đổi biến runtime và đã có bản build, chọn **Save and deploy** để dùng lại bản build. [Cấu hình cổng trên Render](https://render.com/docs/web-services#port-binding) · [Lưu biến môi trường](https://render.com/docs/configure-environment-variables#in-the-render-dashboard)
+## 5. Triển khai
 
-## 5. Thêm tính năng mới
+Production chạy trên Render, cấu hình trong [render.yaml](render.yaml). Merge vào `main` và CI xanh thì Render tự deploy. Chi tiết: [docs/deployment.md](docs/deployment.md).
+
+## 6. Thêm tính năng mới
 
 Quy trình từng bước (migration → domain → repository hoặc realtime → routes → test → tài liệu) và quy ước code nằm trong [docs/project-structure.md](docs/project-structure.md#thêm-một-tính-năng-mới-ví-dụ-players) và [AGENTS.md](AGENTS.md). Mỗi tính năng cần có file tài liệu riêng trong `docs/features/`.

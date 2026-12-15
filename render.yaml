@@ -1,0 +1,25 @@
+# Render Blueprint cho backend. Hướng dẫn và lý do từng field: docs/deployment.md
+# Spec: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: masoibipbom-be
+    runtime: docker
+    region: singapore # không đổi được sau khi tạo service
+    plan: free
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health/live
+    # Chỉ deploy khi mọi GitHub check (CI) của commit trên main đều qua.
+    autoDeployTrigger: checksPass
+    envVars:
+      # Secret: Render hỏi giá trị khi tạo Blueprint, không lưu trong repo.
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_RUN_MIGRATIONS
+        value: "true"
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://masoibipbom.vercel.app
+      - key: LOG_FORMAT
+        value: json
+      - key: RUST_LOG
+        value: masoibipbom=info,tower_http=info,sqlx=warn
