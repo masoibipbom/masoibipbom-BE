@@ -83,7 +83,7 @@ Khóa `(game_id, seq)`, `seq` tăng dần từ 0 theo thứ tự xảy ra. Mọi
 | `vote_resolved` | Hết pha bỏ phiếu | `{"day", "votes": {voter: target \| null}, "lynched", "deaths"}`. `day` bằng số đêm đã qua; người không bỏ phiếu không có trong `votes` |
 | `hunter_shot` | Thợ săn bắn | `{"hunter", "target", "random", "deaths"}`. `random` là máy bắn thay khi hết giờ hoặc khi quản trò `mod_skip` |
 
-Không ghi (Claude chọn): thao tác giả, ai sẵn sàng, tạm dừng và lệnh quản trò (`mod_*`). Ván kết thúc bằng `end_game` chỉ có các mục nhật ký đã xảy ra trước đó.
+Không ghi (Claude chọn): thao tác giả (ai nghi ai), câu chat, ai sẵn sàng, tạm dừng và lệnh quản trò (`mod_*`). Ván kết thúc bằng `end_game` chỉ có các mục nhật ký đã xảy ra trước đó.
 
 ## Cấu hình và triển khai
 

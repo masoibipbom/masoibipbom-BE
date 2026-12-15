@@ -130,6 +130,7 @@ pub struct Night {
     witch_save: bool,
     witch_poison: Option<PlayerId>,
     seer_check: Option<SeerResult>,
+    suspicions: BTreeMap<PlayerId, PlayerId>,
 }
 
 impl Night {
@@ -190,6 +191,7 @@ impl Game {
             return Err(GameError::InvalidPhase);
         }
         self.nights_started += 1;
+        self.suspects.clear();
         let number = self.nights_started;
         let step = NightStep::ORDER
             .into_iter()
@@ -206,6 +208,7 @@ impl Game {
             witch_save: false,
             witch_poison: None,
             seer_check: None,
+            suspicions: BTreeMap::new(),
         });
         Ok(step)
     }
@@ -341,7 +344,12 @@ impl Game {
                 night.witch_poison = poison;
             }
             NightAction::SeerCheck { .. } => night.seer_check = seer_result,
-            NightAction::Decoy { .. } => {}
+            NightAction::Decoy { target } if target == player => {
+                night.suspicions.remove(&player);
+            }
+            NightAction::Decoy { target } => {
+                night.suspicions.insert(player, target);
+            }
         }
         if action.kind() != PromptAction::WolfChoose {
             night.submitted.insert(player);
@@ -459,6 +467,9 @@ impl Game {
         deaths.sort_by_key(|death| self.seats.iter().position(|seat| seat.id == death.player));
         let announced: Vec<PlayerId> = deaths.iter().map(|death| death.player).collect();
         self.last_deaths = announced.clone();
+        if self.settings.announce_suspects() {
+            self.suspects = self.most_suspected(&night.suspicions);
+        }
         self.log.push(LogEntry::NightResolved {
             night: night.number,
             guard_target: night.guard_target,
@@ -468,6 +479,7 @@ impl Game {
             witch_poison: night.witch_poison,
             seer_check: night.seer_check,
             turned,
+            suspicions: night.suspicions,
             deaths: deaths.clone(),
         });
         self.phase = Phase::Dawn {
@@ -480,6 +492,21 @@ impl Game {
             deaths,
             turned,
         })
+    }
+
+    fn most_suspected(&self, suspicions: &BTreeMap<PlayerId, PlayerId>) -> Vec<PlayerId> {
+        let mut counts: BTreeMap<PlayerId, usize> = BTreeMap::new();
+        for &target in suspicions.values() {
+            *counts.entry(target).or_default() += 1;
+        }
+        let Some(most) = counts.values().copied().max() else {
+            return Vec::new();
+        };
+        self.seats
+            .iter()
+            .map(|seat| seat.id)
+            .filter(|id| counts.get(id) == Some(&most))
+            .collect()
     }
 
     fn step_runs(&self, step: NightStep, night_number: u16) -> bool {
@@ -586,6 +613,97 @@ mod tests {
             game.submit_night_action(id, NightAction::Decoy { target: id })
                 .expect("thao tác giả hợp lệ");
         }
+    }
+
+    fn decoy(game: &mut Game, player: PlayerId, target: PlayerId) {
+        game.submit_night_action(player, NightAction::Decoy { target })
+            .expect("thao tác giả hợp lệ");
+    }
+
+    fn reach_dawn(game: &mut Game, rng: &mut StdRng) {
+        while game.night().is_some() {
+            game.advance_night(rng).expect("đang là đêm");
+        }
+    }
+
+    #[test]
+    fn last_decoy_of_the_night_is_the_suspicion_that_counts() {
+        let (mut game, ids) = unpaired_game();
+        let mut rng = rng();
+        decoy(&mut game, ids[VILLAGER], ids[SEER]);
+        decoy(&mut game, ids[WOLF_A], ids[SEER]);
+        decoy(&mut game, ids[GUARD], ids[WOLF_A]);
+        advance_to(&mut game, NightStep::Guard, &mut rng);
+        decoy(&mut game, ids[VILLAGER], ids[WOLF_A]);
+        assert!(game.suspects().is_empty(), "chưa sáng thì chưa công bố");
+
+        reach_dawn(&mut game, &mut rng);
+        assert_eq!(game.suspects(), [ids[WOLF_A]]);
+        let suspicions = game
+            .take_log()
+            .into_iter()
+            .find_map(|entry| match entry {
+                LogEntry::NightResolved { suspicions, .. } => Some(suspicions),
+                _ => None,
+            })
+            .expect("có bản ghi đêm");
+        assert_eq!(
+            suspicions,
+            BTreeMap::from([
+                (ids[VILLAGER], ids[WOLF_A]),
+                (ids[WOLF_A], ids[SEER]),
+                (ids[GUARD], ids[WOLF_A]),
+            ])
+        );
+    }
+
+    #[test]
+    fn tied_suspects_are_all_named_in_seat_order() {
+        let (mut game, ids) = unpaired_game();
+        decoy(&mut game, ids[VILLAGER], ids[WITCH]);
+        decoy(&mut game, ids[SEER], ids[WOLF_B]);
+        reach_dawn(&mut game, &mut rng());
+        assert_eq!(game.suspects(), [ids[WOLF_B], ids[WITCH]]);
+    }
+
+    #[test]
+    fn picking_yourself_is_not_a_suspicion_and_clears_the_earlier_one() {
+        let (mut game, ids) = unpaired_game();
+        let mut rng = rng();
+        decoy(&mut game, ids[VILLAGER], ids[SEER]);
+        advance_to(&mut game, NightStep::Guard, &mut rng);
+        decoy(&mut game, ids[VILLAGER], ids[VILLAGER]);
+        reach_dawn(&mut game, &mut rng);
+        assert!(game.suspects().is_empty());
+    }
+
+    #[test]
+    fn suspects_are_hidden_when_the_room_turns_them_off() {
+        let mut settings = RoomSettings::default();
+        settings
+            .apply(
+                SettingsPatch {
+                    announce_suspects: Some(false),
+                    ..SettingsPatch::default()
+                },
+                9,
+            )
+            .expect("hợp lệ");
+        let (mut game, ids) = Game::for_test(&FULL, settings);
+        decoy(&mut game, ids[VILLAGER], ids[SEER]);
+        reach_dawn(&mut game, &mut rng());
+        assert!(game.suspects().is_empty());
+    }
+
+    #[test]
+    fn suspects_are_forgotten_when_the_next_night_falls() {
+        let (mut game, ids) = unpaired_game();
+        decoy(&mut game, ids[VILLAGER], ids[SEER]);
+        reach_dawn(&mut game, &mut rng());
+        assert!(!game.suspects().is_empty());
+        game.phase = Phase::Discussion;
+        game.begin_night().expect("sang đêm 2");
+        assert!(game.suspects().is_empty());
     }
 
     fn step(game: &Game) -> NightStep {

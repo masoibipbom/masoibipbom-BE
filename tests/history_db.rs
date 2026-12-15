@@ -72,6 +72,7 @@ fn sample_record() -> GameRecord {
                     witch_poison: None,
                     seer_check: None,
                     turned: None,
+                    suspicions: BTreeMap::new(),
                     deaths: vec![Death {
                         player: villager,
                         cause: DeathCause::Bitten,

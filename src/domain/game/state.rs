@@ -144,6 +144,7 @@ pub struct Game {
     pub(super) seer_results: Vec<SeerResult>,
     pub(super) nights_started: u16,
     pub(super) last_deaths: Vec<PlayerId>,
+    pub(super) suspects: Vec<PlayerId>,
     pub(super) phase: Phase,
     pub(super) log: Vec<LogEntry>,
 }
@@ -178,6 +179,7 @@ impl Game {
             seer_results: Vec::new(),
             nights_started: 0,
             last_deaths: Vec::new(),
+            suspects: Vec::new(),
             log: Vec::new(),
             phase: Phase::RoleReveal {
                 ready: BTreeSet::new(),
@@ -195,6 +197,10 @@ impl Game {
 
     pub fn last_deaths(&self) -> &[PlayerId] {
         &self.last_deaths
+    }
+
+    pub fn suspects(&self) -> &[PlayerId] {
+        &self.suspects
     }
 
     pub fn seats(&self) -> &[Seat] {

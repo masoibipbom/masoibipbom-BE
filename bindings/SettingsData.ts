@@ -2,4 +2,4 @@
 import type { ModeratorModeData } from "./ModeratorModeData";
 import type { RolesData } from "./RolesData";
 
-export type SettingsData = { max_players?: number | null, moderator_mode?: ModeratorModeData | null, roles?: RolesData | null, night_step_secs?: number | null, discussion_secs?: number | null, vote_secs?: number | null, reveal_role_on_death?: boolean | null, witch_sees_bite_after_save?: boolean | null, };
+export type SettingsData = { max_players?: number | null, moderator_mode?: ModeratorModeData | null, roles?: RolesData | null, night_step_secs?: number | null, discussion_secs?: number | null, vote_secs?: number | null, reveal_role_on_death?: boolean | null, witch_sees_bite_after_save?: boolean | null, announce_suspects?: boolean | null, };

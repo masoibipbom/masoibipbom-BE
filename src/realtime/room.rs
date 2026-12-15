@@ -17,6 +17,7 @@ use crate::domain::{
 use super::{
     GameArchive, RealtimeTimeouts, RoomRegistry,
     chat::ChatPhrase,
+    film::FilmPlayer,
     game::{Cutscene, GameSession, PauseChange, ResumeVote},
     protocol::{CloseReason, ErrorCode, PROTOCOL_VERSION, RoomAction, ServerMessage},
     view::{self, ViewContext},
@@ -79,6 +80,7 @@ pub(super) fn spawn(
     let room = Room {
         lobby,
         game: None,
+        film: None,
         connections: HashMap::new(),
         next_connection: 0,
         version: 0,
@@ -101,6 +103,7 @@ struct Connection {
 struct Room {
     lobby: Lobby,
     game: Option<GameSession>,
+    film: Option<String>,
     connections: HashMap<PlayerId, Connection>,
     next_connection: u64,
     version: u64,
@@ -261,6 +264,9 @@ impl Room {
             },
         );
         self.broadcast_state();
+        if let (Some(text), Some(connection)) = (&self.film, self.connections.get(&player)) {
+            let _ = connection.outbound.try_send(Outbound::Text(text.clone()));
+        }
     }
 
     fn act(&mut self, actor: PlayerId, req_id: Option<String>, action: RoomAction) -> Flow {
@@ -322,11 +328,13 @@ impl Room {
                 let game = self.lobby.start_game(actor, &mut rng)?;
                 tracing::info!(room = %self.lobby.code(), "bắt đầu ván");
                 self.game = Some(GameSession::start(game, self.game_second));
+                self.film = None;
                 Ok(Effect::Game(Vec::new()))
             }
             RoomAction::ReturnToLobby => {
                 self.lobby.return_to_lobby(actor)?;
                 self.game = None;
+                self.film = None;
                 Ok(Effect::None)
             }
             RoomAction::Ready => {
@@ -394,6 +402,9 @@ impl Room {
             }
             RoomAction::Chat(phrase) => {
                 self.accept_chat(actor, Instant::now())?;
+                if let Some(session) = &mut self.game {
+                    session.remember_chat(actor, phrase);
+                }
                 Ok(Effect::Chat(phrase))
             }
         }
@@ -486,6 +497,29 @@ impl Room {
             tracing::info!(room = %self.lobby.code(), "ván kết thúc");
             self.lobby.finish_game();
             self.archive_game();
+            self.publish_film();
+        }
+    }
+
+    fn publish_film(&mut self) {
+        let Some(session) = &self.game else {
+            return;
+        };
+        let players = self
+            .lobby
+            .members()
+            .iter()
+            .enumerate()
+            .filter_map(|(place, member)| {
+                let seat = session.game().seat(member.id)?;
+                Some(FilmPlayer::new(seat, &member.nickname, place))
+            })
+            .collect();
+        self.film = session
+            .film(players)
+            .map(|film| ServerMessage::Film(film).to_text());
+        if let Some(text) = &self.film {
+            self.broadcast_text(text);
         }
     }
 
@@ -539,9 +573,14 @@ impl Room {
     }
 
     fn broadcast(&self, message: &ServerMessage) {
-        let text = message.to_text();
+        self.broadcast_text(&message.to_text());
+    }
+
+    fn broadcast_text(&self, text: &str) {
         for connection in self.connections.values() {
-            let _ = connection.outbound.try_send(Outbound::Text(text.clone()));
+            let _ = connection
+                .outbound
+                .try_send(Outbound::Text(text.to_owned()));
         }
     }
 

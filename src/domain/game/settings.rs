@@ -44,6 +44,7 @@ pub struct SettingsPatch {
     pub vote_secs: Option<u16>,
     pub reveal_role_on_death: Option<bool>,
     pub witch_sees_bite_after_save: Option<bool>,
+    pub announce_suspects: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +57,7 @@ pub struct RoomSettings {
     vote_secs: u16,
     reveal_role_on_death: bool,
     witch_sees_bite_after_save: bool,
+    announce_suspects: bool,
 }
 
 impl Default for RoomSettings {
@@ -69,6 +71,7 @@ impl Default for RoomSettings {
             vote_secs: 30,
             reveal_role_on_death: false,
             witch_sees_bite_after_save: true,
+            announce_suspects: true,
         }
     }
 }
@@ -115,6 +118,10 @@ impl RoomSettings {
         self.witch_sees_bite_after_save
     }
 
+    pub fn announce_suspects(&self) -> bool {
+        self.announce_suspects
+    }
+
     pub fn player_count(&self, members: u8) -> u8 {
         if self.moderator_mode.host_is_player() {
             members
@@ -153,6 +160,9 @@ impl RoomSettings {
         }
         if let Some(value) = patch.witch_sees_bite_after_save {
             next.witch_sees_bite_after_save = value;
+        }
+        if let Some(value) = patch.announce_suspects {
+            next.announce_suspects = value;
         }
 
         let players = next.player_count(members);
@@ -494,6 +504,7 @@ mod tests {
             vote_secs: Some(120),
             reveal_role_on_death: Some(true),
             witch_sees_bite_after_save: Some(false),
+            announce_suspects: Some(false),
             roles: None,
         };
         settings.apply(patch, 5).expect("hợp lệ");
@@ -504,6 +515,7 @@ mod tests {
         assert_eq!(settings.vote_secs(), 120);
         assert!(settings.reveal_role_on_death());
         assert!(!settings.witch_sees_bite_after_save());
+        assert!(!settings.announce_suspects());
     }
 
     #[test]
@@ -538,8 +550,9 @@ mod tests {
     }
 
     #[test]
-    fn witch_sees_bite_after_save_by_default() {
+    fn extra_rules_are_on_by_default() {
         assert!(RoomSettings::default().witch_sees_bite_after_save());
+        assert!(RoomSettings::default().announce_suspects());
     }
 
     #[test]

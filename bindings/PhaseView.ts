@@ -3,4 +3,4 @@ import type { NightStepView } from "./NightStepView";
 import type { PhaseKindView } from "./PhaseKindView";
 import type { ResultView } from "./ResultView";
 
-export type PhaseView = { kind: PhaseKindView, night: number | null, step: NightStepView | null, deadline_at: string | null, cutscene_until: string | null, last_deaths: Array<string>, votes: { [key in string]: string | null } | null, result: ResultView | null, };
+export type PhaseView = { kind: PhaseKindView, night: number | null, step: NightStepView | null, deadline_at: string | null, cutscene_until: string | null, last_deaths: Array<string>, suspects: Array<string>, votes: { [key in string]: string | null } | null, result: ResultView | null, };

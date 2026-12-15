@@ -64,6 +64,7 @@ FE (repo `masoibipbom-FE`) không tự viết kiểu cho hợp đồng với ser
   - `deadline(now)`, `cutscene_until(now)`: mốc giờ gửi cho client. Khi tạm dừng, trả `now` + thời gian còn lại.
   - `sync_connections(is_connected) -> PauseChange`: áp quy tắc tạm dừng/tự chạy tiếp theo danh sách kết nối hiện tại. Task phòng gọi trước mỗi lần gửi `state`, nên mọi thay đổi đều được xét.
   - `moderator_pause`, `moderator_resume(is_connected)`, `vote_resume(voter, connected_count, is_connected) -> ResumeVote`, `extend(secs)`: trả `GameError::InvalidPhase` khi không áp dụng được. Kiểm tra quyền (chủ phòng, chế độ quản trò, chủ phòng có đang kết nối) do task phòng làm trước khi gọi.
+  - `remember_chat(player, phrase)` giữ câu chat trong ván; `film(players)` dựng `FilmView`, trả `None` khi ván chưa kết thúc. Chi tiết: [truth-film.md](features/truth-film.md).
   - Hành vi chi tiết: [M3.1](features/realtime-protocol.md#hành-vi-đã-triển-khai-m31), [M3.2](features/realtime-protocol.md#hành-vi-đã-triển-khai-m32).
 - **`chat::ChatPhrase`** (nội bộ `realtime`): enum các câu chat mẫu, dùng cho cả lệnh `chat` lẫn message `chat`. Chữ hiển thị do FE giữ. Cách thêm câu: [quick-chat.md](features/quick-chat.md#danh-sách-câu).
 - **`RoomRegistry::new(timeouts)`**: tạo registry rỗng, không lưu lịch sử ván (dùng cho test không cần DB).

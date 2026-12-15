@@ -9,7 +9,7 @@ use crate::domain::game::{
     settings::{ModeratorMode, RolesPatch, SettingsPatch},
 };
 
-use super::{chat::ChatPhrase, game::Cutscene, view::StateView};
+use super::{chat::ChatPhrase, film::FilmView, game::Cutscene, view::StateView};
 
 pub const PROTOCOL_VERSION: u64 = 1;
 pub const MAX_TEXT_BYTES: usize = 4 * 1024;
@@ -135,6 +135,7 @@ pub enum ServerMessage {
         player_id: Uuid,
         phrase: ChatPhrase,
     },
+    Film(FilmView),
     Ack {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
@@ -254,6 +255,7 @@ struct SettingsData {
     vote_secs: Option<u64>,
     reveal_role_on_death: Option<bool>,
     witch_sees_bite_after_save: Option<bool>,
+    announce_suspects: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -476,6 +478,7 @@ impl From<SettingsData> for SettingsPatch {
             vote_secs: data.vote_secs.map(saturate_u16),
             reveal_role_on_death: data.reveal_role_on_death,
             witch_sees_bite_after_save: data.witch_sees_bite_after_save,
+            announce_suspects: data.announce_suspects,
         }
     }
 }
@@ -565,6 +568,7 @@ mod tests {
                     vote_secs: Some(40),
                     reveal_role_on_death: Some(true),
                     witch_sees_bite_after_save: None,
+                    announce_suspects: Some(false),
                 }),
                 room(RoomAction::UpdateSettings(SettingsPatch {
                     max_players: Some(9),
@@ -582,6 +586,7 @@ mod tests {
                     vote_secs: Some(40),
                     reveal_role_on_death: Some(true),
                     witch_sees_bite_after_save: None,
+                    announce_suspects: Some(false),
                 })),
             ),
             (
@@ -594,6 +599,7 @@ mod tests {
                     vote_secs: None,
                     reveal_role_on_death: None,
                     witch_sees_bite_after_save: None,
+                    announce_suspects: None,
                 }),
                 room(RoomAction::UpdateSettings(SettingsPatch {
                     roles: Some(RolesPatch::Suggested),

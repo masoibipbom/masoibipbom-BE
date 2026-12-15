@@ -144,6 +144,7 @@ async fn five_players_play_a_full_game() {
         assert_eq!(state["phase"]["night"], 1);
     }
 
+    let host_id = players[0].id();
     let seer_id = find(&players, "seer").id();
     let wolf_id = find(&players, "werewolf").id();
     let victim = players
@@ -181,6 +182,7 @@ async fn five_players_play_a_full_game() {
         );
         let state = wait_state(&mut player.socket, phase_is("dawn")).await;
         assert_eq!(state["phase"]["last_deaths"], json!([victim]));
+        assert_eq!(state["phase"]["suspects"], json!([host_id]));
         if player.role == "seer" {
             assert_eq!(
                 state["you"]["knowledge"]["seer_results"],
@@ -267,6 +269,16 @@ async fn five_players_play_a_full_game() {
             next_of(&mut player.socket, "cutscene").await["data"]["id"],
             "win_village"
         );
+        let film = next_of(&mut player.socket, "film").await;
+        let entries = film["data"]["entries"].as_array().expect("mảng");
+        let kinds: Vec<_> = entries.iter().map(|entry| &entry["kind"]).collect();
+        assert_eq!(kinds, ["night", "chat", "vote"]);
+        assert_eq!(
+            entries[0]["deaths"],
+            json!([{"player": victim, "cause": "bitten"}])
+        );
+        assert_eq!(entries[1]["at_night"], false);
+        assert_eq!(entries[2]["lynched"], wolf_id.as_str());
         let state = wait_state(&mut player.socket, phase_is("game_over")).await;
         assert_eq!(state["room"]["status"], "game_over");
         assert_eq!(state["phase"]["result"]["winner"], "village");
@@ -639,5 +651,22 @@ async fn living_players_chat_at_night_but_spectator_waits_for_game_over() {
     }
 
     expect_ack(&mut players[0].socket, json!({"type": "end_game"})).await;
+    for player in &mut players {
+        let film = next_of(&mut player.socket, "film").await;
+        assert_eq!(film["data"]["players"].as_array().map(Vec::len), Some(5));
+        assert_eq!(film["data"]["players"][0]["seat"], 1);
+        assert_eq!(
+            film["data"]["entries"],
+            json!([{"kind": "chat", "player": speaker, "phrase": "suspicious", "at_night": true}])
+        );
+    }
     expect_ack(&mut players[0].socket, chat("laughing")).await;
+
+    let (mut again, _) = server.connect(&code, &players[2].credentials).await;
+    let film = next_of(&mut again, "film").await;
+    assert_eq!(
+        film["data"]["entries"].as_array().map(Vec::len),
+        Some(1),
+        "chat sau khi hết ván không vào phim"
+    );
 }

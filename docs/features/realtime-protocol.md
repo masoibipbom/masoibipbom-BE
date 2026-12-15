@@ -145,6 +145,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
     "deadline_at": "2026-12-14T13:00:25.000Z",
     "cutscene_until": null,           // lúc cutscene đang chiếu xong; null nếu không có
     "last_deaths": [],                // ai chết ở lần công bố gần nhất
+    "suspects": [],                   // ai bị nghi nhất đêm qua, từ lúc trời sáng tới khi đêm sau bắt đầu; xem village-hunch.md
     "votes": {},                      // chỉ có khi kind = vote: {voter_id: target_id | null}, công khai
     "result": null                    // chỉ có khi game_over: {"winner":"village|werewolves|lovers"|null,"winners":[…]}; winner null là không ai thắng
   },
@@ -166,7 +167,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
   - Ván đã kết thúc.
 - `lover_id` không bao giờ bị lộ khi người đó chết, kể cả khi bật lộ vai.
 - `role` có thể là `werewolf`, `villager`, `seer`, `guard`, `witch`, `hunter`, `cupid`, `half_wolf`. `players[].turned` đi cùng `players[].role`: chỉ có thể `true` khi `role` đang hiện là `half_wolf`, còn lại luôn `false`, nên không lộ việc hóa Sói khi vai còn bị ẩn. Luật Bán sói: [game-rules.md](../game-rules.md).
-- **Thao tác giả:** ở mỗi bước đêm, mọi người còn sống đều nhận `prompt` có cùng cấu trúc. Người không có vai thực hiện bước đó nhận `"action": "decoy"`, với nội dung "chọn người bạn nghi ngờ". Kết quả thao tác giả bị bỏ qua.
+- **Thao tác giả:** ở mỗi bước đêm, mọi người còn sống đều nhận `prompt` có cùng cấu trúc. Người không có vai thực hiện bước đó nhận `"action": "decoy"`, với nội dung "chọn người bạn nghi ngờ". Kết quả chỉ dùng để công bố `phase.suspects` ([village-hunch.md](village-hunch.md)) và cho phim cuối ván ([truth-film.md](truth-film.md)).
 - **Không lộ thông tin qua thời gian:** một vai có trong ván thì bước đêm của vai đó **luôn chạy**, kể cả khi người giữ vai đã chết. Bước đêm chỉ kết thúc sớm khi **mọi người còn sống** đã gửi xong. Bước của vai bị tắt trong cài đặt thì bỏ qua hẳn, vì cài đặt là công khai.
   - Ở bước `wolves`, Sói được coi là đã gửi xong khi **tất cả Sói còn sống** chọn trùng một người. Nếu một Sói đổi lựa chọn làm mất sự thống nhất thì cả nhóm Sói trở lại trạng thái chưa gửi xong.
 - `players[].seat` là số thứ tự theo lúc vào phòng, bắt đầu từ 0. Ở lobby, khi có người rời hoặc bị kick, số của những người vào sau được dồn lên để dãy số luôn liền mạch. Trong ván không ai rời phòng nên `seat` không đổi.
@@ -236,6 +237,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | `state` | xem trên | Mỗi khi có thay đổi |
 | `cutscene` | `{id}` | Client phát video tương ứng. Không gửi lại khi vào lại phòng |
 | `chat` | `{player_id, phrase}` | Có người gửi chat mẫu. Không gửi lại khi vào lại phòng |
+| `film` | `{players, entries}` | Diễn biến thật của ván, chỉ gửi khi đã hết ván. Gửi lại khi vào lại phòng ở `game_over`: [truth-film.md](truth-film.md) |
 | `ack` | `{req_id}` | Lệnh hợp lệ đã được nhận |
 | `error` | `{req_id?, code, message}` | Lệnh bị từ chối, kết nối vẫn giữ |
 | `pong` | — | Trả lời `ping` |
@@ -257,6 +259,7 @@ Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Đ�
 | `vote_secs` | số | 30 | 10..=120 |
 | `reveal_role_on_death` | bool | false | — |
 | `witch_sees_bite_after_save` | bool | true | `false` thì Phù thủy đã dùng bình cứu sẽ không còn thấy `bitten_id` ở các đêm sau |
+| `announce_suspects` | bool | true | `false` thì không công bố ai bị nghi nhất đêm qua |
 
 `settings.roles` trong `state` là bộ vai đặc biệt đang áp dụng cho số người chơi hiện tại (dưới 5 người thì theo bộ của 5 người). Server gửi kèm `room.role_setup` chỉ đọc (anh trai chốt ngày 2026-12-14) để FE không phải tự chép bảng số Sói:
 
@@ -327,7 +330,7 @@ Phần này mô tả đúng mã hiện tại: [src/realtime/](../../src/realtime
 
 **Thứ tự phản hồi.** Lệnh hợp lệ: `ack` trước, sau đó `state` mới cho mọi người đang kết nối. Riêng `chat` không kèm `state`: sau `ack` là message `chat` cho mọi người. Lệnh bị từ chối: chỉ người gửi nhận `error`, không ai nhận `state`. `ack` không có `req_id` khi client không gửi `req_id` (`{"type":"ack","data":{}}`). `pong` không kèm `req_id`.
 
-**`state` ở lobby.** `phase.kind = "lobby"`; `night`, `step`, `deadline_at`, `votes`, `result` là `null`; `last_deaths` là `[]`. `prompt`, `room.paused`, `you.role`, `you.lover_id`, `you.knowledge` và `players[].role` là `null`; `alive` luôn `true`. `players[].is_spectator` là `true` với chủ phòng khi `moderator_mode = host_spectates`. Mọi thay đổi (người vào phòng qua HTTP, kết nối, mất kết nối, lệnh lobby) đều tăng `version` một đơn vị cho cả phòng. Token không bao giờ xuất hiện trong `state`.
+**`state` ở lobby.** `phase.kind = "lobby"`; `night`, `step`, `deadline_at`, `votes`, `result` là `null`; `last_deaths` và `suspects` là `[]`. `prompt`, `room.paused`, `you.role`, `you.lover_id`, `you.knowledge` và `players[].role` là `null`; `alive` luôn `true`. `players[].is_spectator` là `true` với chủ phòng khi `moderator_mode = host_spectates`. Mọi thay đổi (người vào phòng qua HTTP, kết nối, mất kết nối, lệnh lobby) đều tăng `version` một đơn vị cho cả phòng. Token không bao giờ xuất hiện trong `state`.
 
 **Lệnh không tồn tại.** `type` không có trong giao thức trả `bad_message` "không hỗ trợ lệnh".
 
@@ -495,7 +498,7 @@ Mã: [src/realtime/game.rs](../../src/realtime/game.rs) (đồng hồ tạm dừ
 - Token là bí mật. Không ghi token vào log, không đưa lên URL.
 - Kiểm tra `Origin` khi upgrade. Giới hạn kích thước frame và tần suất gửi.
 - Mọi hành động đều được kiểm tra ở server: đúng pha, đúng vai, mục tiêu hợp lệ. Client có sửa JS cũng không gian lận được.
-- Kết quả của thao tác giả không bao giờ ảnh hưởng tới ván.
+- Kết quả của thao tác giả không ảnh hưởng tới kết quả đêm hay phiếu treo cổ; chỉ tên người bị nghi nhất được công bố, ai nghi ai chỉ lộ khi hết ván.
 
 ## Kiểm thử
 

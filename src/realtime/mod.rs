@@ -1,5 +1,6 @@
 mod chat;
 pub mod connection;
+mod film;
 mod game;
 pub mod protocol;
 mod room;

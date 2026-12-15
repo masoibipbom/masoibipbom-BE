@@ -1,0 +1,344 @@
+use std::collections::{BTreeMap, VecDeque};
+
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::domain::{
+    game::{
+        log::LogEntry,
+        player::PlayerId,
+        state::{Death, DeathCause, Seat},
+    },
+    history::LoggedEntry,
+    lobby::Nickname,
+};
+
+use super::{
+    chat::ChatPhrase,
+    view::{RoleView, SeerResultView},
+};
+
+pub(super) const MAX_FILM_CHATS: usize = 300;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FilmChat {
+    pub after_events: usize,
+    pub player: PlayerId,
+    pub phrase: ChatPhrase,
+    pub at_night: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct FilmView {
+    players: Vec<FilmPlayer>,
+    entries: Vec<FilmEntry>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct FilmPlayer {
+    id: Uuid,
+    nickname: String,
+    seat: usize,
+    role: RoleView,
+}
+
+impl FilmPlayer {
+    pub fn new(seat: &Seat, nickname: &Nickname, place: usize) -> Self {
+        Self {
+            id: seat.id.as_uuid(),
+            nickname: nickname.as_str().to_owned(),
+            seat: place,
+            role: seat.role.into(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum FilmEntry {
+    Chat {
+        player: Uuid,
+        phrase: ChatPhrase,
+        at_night: bool,
+    },
+    LoversPaired {
+        lovers: [Uuid; 2],
+        random: bool,
+    },
+    Night {
+        night: u16,
+        guard_target: Option<Uuid>,
+        wolf_choices: BTreeMap<Uuid, Uuid>,
+        bitten: Option<Uuid>,
+        witch_saved: bool,
+        witch_poison: Option<Uuid>,
+        seer_check: Option<SeerResultView>,
+        turned: Option<Uuid>,
+        suspicions: BTreeMap<Uuid, Uuid>,
+        deaths: Vec<FilmDeath>,
+    },
+    Vote {
+        day: u16,
+        votes: BTreeMap<Uuid, Option<Uuid>>,
+        lynched: Option<Uuid>,
+        deaths: Vec<FilmDeath>,
+    },
+    HunterShot {
+        hunter: Uuid,
+        target: Option<Uuid>,
+        random: bool,
+        deaths: Vec<FilmDeath>,
+    },
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+struct FilmDeath {
+    player: Uuid,
+    cause: DeathCauseView,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+enum DeathCauseView {
+    Bitten,
+    Poisoned,
+    Heartbreak,
+    Shot,
+    Lynched,
+}
+
+impl FilmView {
+    pub fn new(
+        players: Vec<FilmPlayer>,
+        journal: &[LoggedEntry],
+        chats: &VecDeque<FilmChat>,
+    ) -> Self {
+        let mut entries = Vec::with_capacity(journal.len() + chats.len());
+        let mut pending = chats.iter().peekable();
+        for (index, logged) in journal.iter().enumerate() {
+            while let Some(chat) = pending.next_if(|chat| chat.after_events <= index) {
+                entries.push(chat.into());
+            }
+            entries.push((&logged.entry).into());
+        }
+        entries.extend(pending.map(FilmEntry::from));
+        Self { players, entries }
+    }
+}
+
+impl From<&FilmChat> for FilmEntry {
+    fn from(chat: &FilmChat) -> Self {
+        Self::Chat {
+            player: chat.player.as_uuid(),
+            phrase: chat.phrase,
+            at_night: chat.at_night,
+        }
+    }
+}
+
+impl From<&LogEntry> for FilmEntry {
+    fn from(entry: &LogEntry) -> Self {
+        match entry {
+            LogEntry::LoversPaired { lovers, random } => Self::LoversPaired {
+                lovers: lovers.map(PlayerId::as_uuid),
+                random: *random,
+            },
+            LogEntry::NightResolved {
+                night,
+                guard_target,
+                wolf_choices,
+                bitten,
+                witch_saved,
+                witch_poison,
+                seer_check,
+                turned,
+                suspicions,
+                deaths,
+            } => Self::Night {
+                night: *night,
+                guard_target: uuid(*guard_target),
+                wolf_choices: uuid_map(wolf_choices),
+                bitten: uuid(*bitten),
+                witch_saved: *witch_saved,
+                witch_poison: uuid(*witch_poison),
+                seer_check: seer_check.map(Into::into),
+                turned: uuid(*turned),
+                suspicions: uuid_map(suspicions),
+                deaths: film_deaths(deaths),
+            },
+            LogEntry::VoteResolved {
+                day,
+                votes,
+                lynched,
+                deaths,
+            } => Self::Vote {
+                day: *day,
+                votes: votes
+                    .iter()
+                    .map(|(voter, target)| (voter.as_uuid(), uuid(*target)))
+                    .collect(),
+                lynched: uuid(*lynched),
+                deaths: film_deaths(deaths),
+            },
+            LogEntry::HunterShot {
+                hunter,
+                target,
+                random,
+                deaths,
+            } => Self::HunterShot {
+                hunter: hunter.as_uuid(),
+                target: uuid(*target),
+                random: *random,
+                deaths: film_deaths(deaths),
+            },
+        }
+    }
+}
+
+impl From<DeathCause> for DeathCauseView {
+    fn from(cause: DeathCause) -> Self {
+        match cause {
+            DeathCause::Bitten => Self::Bitten,
+            DeathCause::Poisoned => Self::Poisoned,
+            DeathCause::Heartbreak => Self::Heartbreak,
+            DeathCause::Shot => Self::Shot,
+            DeathCause::Lynched => Self::Lynched,
+        }
+    }
+}
+
+fn uuid(player: Option<PlayerId>) -> Option<Uuid> {
+    player.map(PlayerId::as_uuid)
+}
+
+fn uuid_map(pairs: &BTreeMap<PlayerId, PlayerId>) -> BTreeMap<Uuid, Uuid> {
+    pairs
+        .iter()
+        .map(|(from, to)| (from.as_uuid(), to.as_uuid()))
+        .collect()
+}
+
+fn film_deaths(deaths: &[Death]) -> Vec<FilmDeath> {
+    deaths
+        .iter()
+        .map(|death| FilmDeath {
+            player: death.player.as_uuid(),
+            cause: death.cause.into(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::DateTime;
+    use serde_json::json;
+
+    use super::*;
+
+    fn logged(entry: LogEntry) -> LoggedEntry {
+        LoggedEntry {
+            at: DateTime::UNIX_EPOCH,
+            entry,
+        }
+    }
+
+    fn blank_vote(day: u16) -> LoggedEntry {
+        logged(LogEntry::VoteResolved {
+            day,
+            votes: BTreeMap::new(),
+            lynched: None,
+            deaths: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn chats_stay_between_the_events_they_were_sent_between() {
+        let player = PlayerId::generate();
+        let chat = |after_events, phrase| FilmChat {
+            after_events,
+            player,
+            phrase,
+            at_night: after_events == 1,
+        };
+        let film = FilmView::new(
+            Vec::new(),
+            &[blank_vote(1), blank_vote(2)],
+            &VecDeque::from([
+                chat(0, ChatPhrase::TrustMe),
+                chat(1, ChatPhrase::Liar),
+                chat(1, ChatPhrase::Crying),
+                chat(2, ChatPhrase::Laughing),
+            ]),
+        );
+        let value = serde_json::to_value(film).expect("serialize được");
+        let order: Vec<_> = value["entries"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .map(|entry| match entry["kind"].as_str() {
+                Some("chat") => entry["phrase"].clone(),
+                _ => entry["day"].clone(),
+            })
+            .collect();
+        assert_eq!(
+            order,
+            [
+                json!("trust_me"),
+                json!(1),
+                json!("liar"),
+                json!("crying"),
+                json!(2),
+                json!("laughing"),
+            ]
+        );
+        assert_eq!(value["entries"][2]["at_night"], true);
+    }
+
+    #[test]
+    fn night_entry_carries_actions_suspicions_and_causes() {
+        let (wolf, victim) = (PlayerId::generate(), PlayerId::generate());
+        let film = FilmView::new(
+            Vec::new(),
+            &[logged(LogEntry::NightResolved {
+                night: 2,
+                guard_target: None,
+                wolf_choices: BTreeMap::from([(wolf, victim)]),
+                bitten: Some(victim),
+                witch_saved: false,
+                witch_poison: None,
+                seer_check: None,
+                turned: None,
+                suspicions: BTreeMap::from([(victim, wolf)]),
+                deaths: vec![Death {
+                    player: victim,
+                    cause: DeathCause::Bitten,
+                }],
+            })],
+            &VecDeque::new(),
+        );
+        assert_eq!(
+            serde_json::to_value(film).expect("serialize được"),
+            json!({
+                "players": [],
+                "entries": [{
+                    "kind": "night",
+                    "night": 2,
+                    "guard_target": null,
+                    "wolf_choices": { wolf.as_uuid().to_string(): victim.as_uuid() },
+                    "bitten": victim.as_uuid(),
+                    "witch_saved": false,
+                    "witch_poison": null,
+                    "seer_check": null,
+                    "turned": null,
+                    "suspicions": { victim.as_uuid().to_string(): wolf.as_uuid() },
+                    "deaths": [{ "player": victim.as_uuid(), "cause": "bitten" }],
+                }],
+            })
+        );
+    }
+}

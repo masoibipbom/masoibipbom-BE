@@ -5,7 +5,7 @@
 ## Bối cảnh
 
 - Một nhóm bạn **ngồi chung một chỗ**, nói chuyện trực tiếp. Mỗi người dùng một điện thoại (iOS hoặc Android) để nhận vai, hành động ban đêm và bỏ phiếu. Game không có voice và không có chat tự gõ, chỉ có các câu chat mẫu bấm là gửi cho cả phòng (anh trai chốt ngày 2026-12-15): [quick-chat.md](features/quick-chat.md).
-- "Bịp Bợm" chỉ là tên game, không có cơ chế riêng.
+- "Bịp Bợm" là tên game. Cơ chế riêng so với Ma Sói thường: [linh cảm của làng](features/village-hunch.md) mỗi sáng và [cuốn phim sự thật](features/truth-film.md) khi hết ván (anh trai chốt ngày 2026-12-15).
 
 ## Phòng
 
@@ -71,7 +71,7 @@ Bộ vai gợi ý:
 
 1. **Chia vai**: mỗi người xem vai của mình rồi bấm sẵn sàng. Đủ người sẵn sàng thì sang đêm ngay; tối đa **30 giây**.
 2. **Đêm**: gọi lần lượt Cupid (chỉ đêm 1) → Bảo vệ → Sói → Phù thủy → Tiên tri.
-   - Ban đêm **ai cũng phải bấm** trên điện thoại. Người không có hành động thật thì nhận một thao tác giả, để không ai đoán được vai qua việc người khác đang cầm máy.
+   - Ban đêm **ai cũng phải bấm** trên điện thoại. Người không có hành động thật thì nhận một thao tác giả, để không ai đoán được vai qua việc người khác đang cầm máy. Thao tác giả là chọn người mình nghi ngờ; sáng ra cả làng biết **ai bị nghi nhất** (không có số phiếu), chủ phòng tắt được: [village-hunch.md](features/village-hunch.md).
    - Danh sách mục tiêu trên màn hình **giống nhau cho mọi người**: tất cả người còn sống, kể cả chính mình. Chọn sai luật thì bị từ chối.
    - Mỗi người chỉ gửi **1 lần** mỗi bước. Riêng Sói được đổi lựa chọn tới khi hết giờ.
    - Hết giờ mà chưa gửi thì coi như bỏ qua, trừ Cupid (máy tự ghép).
@@ -96,7 +96,7 @@ Thời gian mặc định (chủ phòng chỉnh được): mỗi bước đêm 2
 ## Lộ vai và thông tin
 
 - Có tùy chọn phòng **lộ vai người chết**, mặc định **không lộ**. Khi bật, chỉ lộ **vai** của người chết, ngay lúc công bố. Không lộ người đó có phải người yêu hay không.
-- Người chết **không** được xem vai của người khác. Hết ván thì mọi người thấy hết vai.
+- Người chết **không** được xem vai của người khác. Hết ván thì mọi người thấy hết vai và xem lại toàn bộ diễn biến thật: [truth-film.md](features/truth-film.md).
 - Bán sói đã hóa Sói được hiển thị là **"Bán sói (đã hóa Sói)"** khi lộ vai người chết và lúc hết ván; chưa hóa thì hiển thị "Bán sói" (anh trai chốt ngày 2026-12-14).
 
 ## Điều kiện thắng

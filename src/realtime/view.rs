@@ -10,7 +10,7 @@ use crate::domain::{
         player::PlayerId,
         role::{Alignment, Role, RoleToggles},
         settings::{ModeratorMode, RoomSettings},
-        state::{Game, Phase, PhaseKind, Seat, Winner, WitchPotions},
+        state::{Game, Phase, PhaseKind, Seat, SeerResult, Winner, WitchPotions},
     },
     lobby::{Lobby, RoomStatus},
 };
@@ -61,6 +61,7 @@ struct SettingsView {
     vote_secs: u16,
     reveal_role_on_death: bool,
     witch_sees_bite_after_save: bool,
+    announce_suspects: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -118,7 +119,7 @@ struct KnowledgeView {
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-struct SeerResultView {
+pub(super) struct SeerResultView {
     target: Uuid,
     alignment: AlignmentView,
 }
@@ -139,6 +140,7 @@ struct PhaseView {
     deadline_at: Option<String>,
     cutscene_until: Option<String>,
     last_deaths: Vec<Uuid>,
+    suspects: Vec<Uuid>,
     votes: Option<BTreeMap<Uuid, Option<Uuid>>>,
     result: Option<ResultView>,
 }
@@ -208,7 +210,7 @@ enum ModeratorModeView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
-enum RoleView {
+pub(super) enum RoleView {
     Werewolf,
     Villager,
     Seer,
@@ -222,7 +224,7 @@ enum RoleView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
-enum AlignmentView {
+pub(super) enum AlignmentView {
     Good,
     Evil,
 }
@@ -467,6 +469,12 @@ fn phase_view(session: &GameSession, now: DateTime<Utc>) -> PhaseView {
             .copied()
             .map(PlayerId::as_uuid)
             .collect(),
+        suspects: game
+            .suspects()
+            .iter()
+            .copied()
+            .map(PlayerId::as_uuid)
+            .collect(),
         votes: game.votes().map(|votes| {
             votes
                 .iter()
@@ -496,6 +504,7 @@ fn lobby_phase() -> PhaseView {
         deadline_at: None,
         cutscene_until: None,
         last_deaths: Vec::new(),
+        suspects: Vec::new(),
         votes: None,
         result: None,
     }
@@ -535,13 +544,8 @@ fn moderator_view(game: &Game) -> ModeratorView {
 fn seer_results(game: &Game) -> Vec<SeerResultView> {
     game.seer_results()
         .iter()
-        .map(|result| SeerResultView {
-            target: result.target.as_uuid(),
-            alignment: match result.alignment {
-                Alignment::Good => AlignmentView::Good,
-                Alignment::Evil => AlignmentView::Evil,
-            },
-        })
+        .copied()
+        .map(Into::into)
         .collect()
 }
 
@@ -574,6 +578,7 @@ fn settings_view(settings: &RoomSettings, roles: RoleToggles) -> SettingsView {
         vote_secs: settings.vote_secs(),
         reveal_role_on_death: settings.reveal_role_on_death(),
         witch_sees_bite_after_save: settings.witch_sees_bite_after_save(),
+        announce_suspects: settings.announce_suspects(),
     }
 }
 
@@ -602,6 +607,18 @@ impl From<Role> for RoleView {
             Role::Hunter => Self::Hunter,
             Role::Cupid => Self::Cupid,
             Role::HalfWolf => Self::HalfWolf,
+        }
+    }
+}
+
+impl From<SeerResult> for SeerResultView {
+    fn from(result: SeerResult) -> Self {
+        Self {
+            target: result.target.as_uuid(),
+            alignment: match result.alignment {
+                Alignment::Good => AlignmentView::Good,
+                Alignment::Evil => AlignmentView::Evil,
+            },
         }
     }
 }
@@ -781,7 +798,7 @@ mod tests {
         assert_eq!(
             state["phase"],
             json!({"kind": "lobby", "night": null, "step": null, "deadline_at": null,
-                   "cutscene_until": null, "last_deaths": [], "votes": null, "result": null})
+                   "cutscene_until": null, "last_deaths": [], "suspects": [], "votes": null, "result": null})
         );
         assert_eq!(state["prompt"], Value::Null);
         assert_eq!(state["moderator"], Value::Null);

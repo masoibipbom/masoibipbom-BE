@@ -160,6 +160,7 @@ fn settings_json(record: &GameRecord) -> Value {
         "vote_secs": settings.vote_secs(),
         "reveal_role_on_death": settings.reveal_role_on_death(),
         "witch_sees_bite_after_save": settings.witch_sees_bite_after_save(),
+        "announce_suspects": settings.announce_suspects(),
     })
 }
 
@@ -178,6 +179,7 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
             witch_poison,
             seer_check,
             turned,
+            suspicions: _,
             deaths,
         } => (
             "night_resolved",
@@ -329,6 +331,7 @@ mod tests {
                 alignment: Alignment::Evil,
             }),
             turned: None,
+            suspicions: BTreeMap::from([(victim, wolf)]),
             deaths: vec![Death {
                 player: victim,
                 cause: DeathCause::Bitten,

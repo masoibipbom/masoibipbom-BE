@@ -1,10 +1,17 @@
-use std::{collections::BTreeSet, time::Duration};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    time::Duration,
+};
 
 use chrono::{DateTime, Utc};
 use rand::Rng;
 use serde::Serialize;
 use tokio::time::Instant;
 
+use super::{
+    chat::ChatPhrase,
+    film::{FilmChat, FilmPlayer, FilmView, MAX_FILM_CHATS},
+};
 use crate::domain::{
     game::{
         GameError,
@@ -157,6 +164,7 @@ pub struct GameSession {
     started_at: DateTime<Utc>,
     ended_by: EndReason,
     journal: Vec<LoggedEntry>,
+    chats: VecDeque<FilmChat>,
 }
 
 impl GameSession {
@@ -172,6 +180,7 @@ impl GameSession {
             started_at: Utc::now(),
             ended_by: EndReason::Rules,
             journal: Vec::new(),
+            chats: VecDeque::new(),
         };
         session.schedule(0);
         session
@@ -347,6 +356,26 @@ impl GameSession {
             events: self.journal.clone(),
         };
         GameRecord::from_finished(&self.game, room_code, timeline, nickname_of)
+    }
+
+    pub fn remember_chat(&mut self, player: PlayerId, phrase: ChatPhrase) {
+        if self.is_over() {
+            return;
+        }
+        if self.chats.len() == MAX_FILM_CHATS {
+            self.chats.pop_front();
+        }
+        self.chats.push_back(FilmChat {
+            after_events: self.journal.len(),
+            player,
+            phrase,
+            at_night: self.game.phase().kind() == PhaseKind::Night,
+        });
+    }
+
+    pub fn film(&self, players: Vec<FilmPlayer>) -> Option<FilmView> {
+        self.is_over()
+            .then(|| FilmView::new(players, &self.journal, &self.chats))
     }
 
     fn must_stay_connected(&self) -> impl Iterator<Item = PlayerId> + '_ {

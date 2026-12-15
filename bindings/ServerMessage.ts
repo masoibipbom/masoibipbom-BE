@@ -2,6 +2,7 @@
 import type { ChatPhrase } from "./ChatPhrase";
 import type { Cutscene } from "./Cutscene";
 import type { ErrorCode } from "./ErrorCode";
+import type { FilmView } from "./FilmView";
 import type { StateView } from "./StateView";
 
-export type ServerMessage = { "type": "welcome", "data": { protocol_version: number, player_id: string, } } | { "type": "state", "data": StateView } | { "type": "cutscene", "data": { id: Cutscene, } } | { "type": "chat", "data": { player_id: string, phrase: ChatPhrase, } } | { "type": "ack", "data": { req_id?: string, } } | { "type": "error", "data": { req_id?: string, code: ErrorCode, message: string, } } | { "type": "pong" };
+export type ServerMessage = { "type": "welcome", "data": { protocol_version: number, player_id: string, } } | { "type": "state", "data": StateView } | { "type": "cutscene", "data": { id: Cutscene, } } | { "type": "chat", "data": { player_id: string, phrase: ChatPhrase, } } | { "type": "film", "data": FilmView } | { "type": "ack", "data": { req_id?: string, } } | { "type": "error", "data": { req_id?: string, code: ErrorCode, message: string, } } | { "type": "pong" };

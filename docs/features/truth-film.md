@@ -1,0 +1,72 @@
+# Cuốn phim sự thật
+
+Anh trai chốt ngày 2026-12-15.
+
+## Mục đích
+
+Hết ván, server gửi toàn bộ diễn biến thật của ván để FE chiếu lại trên cảnh làng 3D: vai, ai bị cắn và chết, hành động của từng vai, câu chat đã gửi, phiếu ban ngày và ai nghi ai mỗi đêm. BE chỉ gửi dữ liệu; cách dựng cảnh, tự chiếu, "Bỏ qua" và "Xem lại" do FE lo.
+
+## Quy tắc
+
+- Chỉ gửi khi ván đã vào `game_over`, vì phim lộ mọi vai và hành động. Ván kết thúc bằng `end_game` cũng có phim, gồm những gì đã xảy ra; đêm đang dở không có mục `night`.
+- Phim được dựng **một lần** lúc hết ván và giữ trong RAM của phòng, nên người rời phòng sau đó vẫn có tên trong phim. Về lobby hoặc bắt đầu ván mới thì phim bị xóa.
+- Mọi người trong phòng đều nhận, kể cả người chết và quản trò đứng ngoài.
+- Chat sau khi hết ván không vào phim. Mỗi ván giữ tối đa **300** câu chat mới nhất (`MAX_FILM_CHATS`) để giới hạn bộ nhớ và kích thước message (Claude chọn).
+
+## Giao thức
+
+Message `film` được gửi:
+
+- Lúc hết ván: sau các `cutscene`, trước `state` có `phase.kind = "game_over"`.
+- Khi kết nối lại trong lúc phòng còn ở `game_over`: sau `welcome` và `state`.
+
+```jsonc
+{
+  "type": "film",
+  "data": {
+    "players": [{ "id": "…", "nickname": "Bình", "seat": 1, "role": "werewolf" }],
+    "entries": [
+      { "kind": "chat", "player": "…", "phrase": "trust_me", "at_night": true },
+      { "kind": "lovers_paired", "lovers": ["…", "…"], "random": false },
+      {
+        "kind": "night", "night": 1,
+        "guard_target": "…", "wolf_choices": { "<wolf>": "<target>" }, "bitten": "…",
+        "witch_saved": false, "witch_poison": null,
+        "seer_check": { "target": "…", "alignment": "evil" },
+        "turned": null,
+        "suspicions": { "<người nghi>": "<người bị nghi>" },
+        "deaths": [{ "player": "…", "cause": "bitten" }]
+      },
+      { "kind": "vote", "day": 1, "votes": { "<voter>": "<target> | null" }, "lynched": "…", "deaths": [] },
+      { "kind": "hunter_shot", "hunter": "…", "target": "…", "random": false, "deaths": [] }
+    ]
+  }
+}
+```
+
+- `players` chỉ gồm người chơi, không có quản trò đứng ngoài. `seat` giống `state.players[].seat`.
+- `role` là vai lúc chia. Bán sói hóa Sói từ mục `night` có `turned` là người đó.
+- `entries` xếp theo thứ tự xảy ra. Câu chat nằm giữa hai sự kiện mà nó được gửi ở giữa; `at_night` là `true` khi gửi trong pha `night`.
+- Ý nghĩa các trường còn lại giống nhật ký ở [game-history.md](game-history.md#game_events).
+
+## Mã nguồn
+
+- [film.rs](../../src/realtime/film.rs): `FilmView`, `FilmEntry`, ghép nhật ký với chat.
+- [game.rs](../../src/realtime/game.rs): `GameSession::remember_chat`, `GameSession::film`.
+- [room.rs](../../src/realtime/room.rs): `Room::publish_film`, gửi lại khi kết nối.
+
+## Dữ liệu
+
+Không thêm bảng hay migration. Chat và ai nghi ai chỉ nằm trong RAM tới khi phòng rời `game_over`.
+
+## Kiểm thử
+
+Không cần DB:
+
+- `cargo test --lib`: thứ tự chat xen giữa sự kiện, hình dạng mục `night`.
+- `cargo test --test game`: phim của ván đủ và ván bị `end_game`, gửi lại khi kết nối lại, chat sau hết ván không lọt vào.
+
+## Giới hạn
+
+- Server khởi động lại thì mất phim, giống mọi dữ liệu phòng khác.
+- Phim không có trong lịch sử ván ở database, nên chưa xem lại được phim của ván cũ.

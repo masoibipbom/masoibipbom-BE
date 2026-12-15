@@ -20,6 +20,7 @@ pub enum LogEntry {
         witch_poison: Option<PlayerId>,
         seer_check: Option<SeerResult>,
         turned: Option<PlayerId>,
+        suspicions: BTreeMap<PlayerId, PlayerId>,
         deaths: Vec<Death>,
     },
     VoteResolved {

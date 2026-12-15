@@ -629,6 +629,7 @@ mod tests {
                         alignment: Role::Werewolf.alignment(),
                     }),
                     turned: None,
+                    suspicions: BTreeMap::new(),
                     deaths: vec![
                         Death {
                             player: ids[1],
