@@ -4,7 +4,7 @@
 
 ## Bối cảnh
 
-- Một nhóm bạn **ngồi chung một chỗ**, nói chuyện trực tiếp. Mỗi người dùng một điện thoại (iOS hoặc Android) để nhận vai, hành động ban đêm và bỏ phiếu. Game không có chat hay voice.
+- Một nhóm bạn **ngồi chung một chỗ**, nói chuyện trực tiếp. Mỗi người dùng một điện thoại (iOS hoặc Android) để nhận vai, hành động ban đêm và bỏ phiếu. Game không có voice và không có chat tự gõ, chỉ có các câu chat mẫu bấm là gửi cho cả phòng (anh trai chốt ngày 2026-12-15): [quick-chat.md](features/quick-chat.md).
 - "Bịp Bợm" chỉ là tên game, không có cơ chế riêng.
 
 ## Phòng

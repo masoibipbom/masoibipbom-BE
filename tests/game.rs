@@ -206,6 +206,20 @@ async fn five_players_play_a_full_game() {
         );
     }
 
+    let chat = json!({"type": "chat", "data": {"phrase": "crying"}});
+    let dead = players
+        .iter()
+        .position(|player| player.id() == victim)
+        .expect("có người chết");
+    expect_error(&mut players[dead].socket, chat.clone(), "not_your_turn").await;
+    let speaker = (dead + 1) % players.len();
+    expect_ack(&mut players[speaker].socket, chat).await;
+    let speaker_id = players[speaker].id();
+    assert_eq!(
+        next_of(&mut players[dead].socket, "chat").await["data"],
+        json!({"player_id": speaker_id, "phrase": "crying"})
+    );
+
     let reconnecting = players
         .iter()
         .position(|player| player.role == "villager" && player.id() != victim)
@@ -590,4 +604,40 @@ async fn playing_host_can_pause_extend_and_skip() {
         next_of(&mut players[0].socket, "cutscene").await["data"]["id"],
         "night_falls"
     );
+}
+
+#[tokio::test]
+async fn living_players_chat_at_night_but_spectator_waits_for_game_over() {
+    let server = fast_server().await;
+    let (code, mut players) = five_connected(&server).await;
+    let sixth = server.join(&code, "P5").await;
+    let (socket, _) = server.connect(&code, &sixth).await;
+    players.push(Player {
+        credentials: sixth,
+        socket,
+        role: String::new(),
+    });
+    expect_ack(
+        &mut players[0].socket,
+        json!({"type": "update_settings", "data": {"moderator_mode": "host_spectates"}}),
+    )
+    .await;
+    start(&mut players).await;
+
+    let chat = |phrase: &str| json!({"type": "chat", "data": {"phrase": phrase}});
+    expect_error(&mut players[0].socket, chat("hurry_up"), "not_your_turn").await;
+    expect_ack(&mut players[0].socket, json!({"type": "mod_skip"})).await;
+    wait_state(&mut players[1].socket, phase_is("night")).await;
+    expect_ack(&mut players[0].socket, json!({"type": "mod_pause"})).await;
+    expect_ack(&mut players[1].socket, chat("suspicious")).await;
+    let speaker = players[1].id();
+    for player in &mut players {
+        assert_eq!(
+            next_of(&mut player.socket, "chat").await["data"],
+            json!({"player_id": speaker, "phrase": "suspicious"})
+        );
+    }
+
+    expect_ack(&mut players[0].socket, json!({"type": "end_game"})).await;
+    expect_ack(&mut players[0].socket, chat("laughing")).await;
 }

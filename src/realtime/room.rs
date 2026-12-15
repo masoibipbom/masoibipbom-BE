@@ -16,6 +16,7 @@ use crate::domain::{
 
 use super::{
     GameArchive, RealtimeTimeouts, RoomRegistry,
+    chat::ChatPhrase,
     game::{Cutscene, GameSession, PauseChange, ResumeVote},
     protocol::{CloseReason, ErrorCode, PROTOCOL_VERSION, RoomAction, ServerMessage},
     view::{self, ViewContext},
@@ -83,6 +84,8 @@ pub(super) fn spawn(
         version: 0,
         idle_timeout: timeouts.room_idle,
         game_second: timeouts.game_second,
+        chat_cooldown: timeouts.chat_cooldown,
+        last_chats: HashMap::new(),
         archive,
         idle_deadline: Some(Instant::now() + timeouts.room_idle),
     };
@@ -103,6 +106,8 @@ struct Room {
     version: u64,
     idle_timeout: Duration,
     game_second: Duration,
+    chat_cooldown: Duration,
+    last_chats: HashMap<PlayerId, Instant>,
     archive: Option<GameArchive>,
     idle_deadline: Option<Instant>,
 }
@@ -117,6 +122,7 @@ enum Effect {
     Kicked(PlayerId),
     Left(LeaveOutcome),
     Game(Vec<Cutscene>),
+    Chat(ChatPhrase),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -127,6 +133,10 @@ enum ActionError {
     Game(#[from] GameError),
     #[error("ván đang tạm dừng")]
     Paused,
+    #[error("trong ván, chỉ người chơi còn sống được chat")]
+    ChatNotAllowed,
+    #[error("chat quá nhanh, chờ một chút rồi gửi tiếp")]
+    ChatTooFast,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -277,6 +287,13 @@ impl Room {
                 }
             }
             Effect::Game(cutscenes) => self.after_game_change(&cutscenes),
+            Effect::Chat(phrase) => {
+                self.broadcast(&ServerMessage::Chat {
+                    player_id: actor.as_uuid(),
+                    phrase,
+                });
+                return Flow::Continue;
+            }
         }
         self.broadcast_state();
         Flow::Continue
@@ -375,7 +392,31 @@ impl Room {
                 }
                 Ok(Effect::None)
             }
+            RoomAction::Chat(phrase) => {
+                self.accept_chat(actor, Instant::now())?;
+                Ok(Effect::Chat(phrase))
+            }
         }
+    }
+
+    fn accept_chat(&mut self, actor: PlayerId, now: Instant) -> Result<(), ActionError> {
+        let can_chat = self.lobby.status() != RoomStatus::InGame
+            || self
+                .game
+                .as_ref()
+                .is_some_and(|session| session.game().is_alive(actor));
+        if !can_chat {
+            return Err(ActionError::ChatNotAllowed);
+        }
+        if self
+            .last_chats
+            .get(&actor)
+            .is_some_and(|&last| now.duration_since(last) < self.chat_cooldown)
+        {
+            return Err(ActionError::ChatTooFast);
+        }
+        self.last_chats.insert(actor, now);
+        Ok(())
     }
 
     fn session(&mut self) -> Result<&mut GameSession, ActionError> {
@@ -474,6 +515,7 @@ impl Room {
     }
 
     fn close_connection(&mut self, player: PlayerId, reason: CloseReason) {
+        self.last_chats.remove(&player);
         if let Some(connection) = self.connections.remove(&player) {
             let _ = connection.outbound.try_send(Outbound::Close(reason));
         }
@@ -556,6 +598,8 @@ fn action_error(req_id: Option<String>, error: &ActionError) -> ServerMessage {
             game_error_code(rule)
         }
         ActionError::Paused => ErrorCode::GamePaused,
+        ActionError::ChatNotAllowed => ErrorCode::NotYourTurn,
+        ActionError::ChatTooFast => ErrorCode::RateLimited,
     };
     ServerMessage::error(req_id, code, error.to_string())
 }

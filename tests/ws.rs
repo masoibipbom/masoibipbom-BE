@@ -377,6 +377,49 @@ async fn transfer_host_requires_connected_target() {
 }
 
 #[tokio::test]
+async fn chat_phrase_reaches_everyone_without_changing_state() {
+    let server = TestServer::with_timeouts(RealtimeTimeouts {
+        chat_cooldown: Duration::from_millis(300),
+        ..RealtimeTimeouts::default()
+    })
+    .await;
+    let (code, host) = server.create("An");
+    let guest = server.join(&code, "Bình").await;
+    let (mut host_socket, _) = server.connect(&code, &host).await;
+    let (mut guest_socket, _) = server.connect(&code, &guest).await;
+    next_of(&mut host_socket, "state").await;
+
+    let chat = json!({"type": "chat", "req_id": "c", "data": {"phrase": "trust_me"}});
+    let expected = json!({"type": "chat", "data": {"player_id": id(&guest), "phrase": "trust_me"}});
+    send(&mut guest_socket, chat.clone()).await;
+    let ack = next_json(&mut guest_socket).await;
+    assert_eq!(ack, json!({"type": "ack", "data": {"req_id": "c"}}));
+    assert_eq!(next_json(&mut guest_socket).await, expected);
+    assert_eq!(next_json(&mut host_socket).await, expected);
+
+    send(&mut guest_socket, chat.clone()).await;
+    let error = next_json(&mut guest_socket).await;
+    assert_eq!(error["type"], "error");
+    assert_eq!(error["data"]["code"], "rate_limited");
+    assert_eq!(error["data"]["req_id"], "c");
+
+    send(
+        &mut host_socket,
+        json!({"type": "chat", "data": {"phrase": "liar"}}),
+    )
+    .await;
+    assert_eq!(next_json(&mut host_socket).await["type"], "ack");
+    let from_host = next_json(&mut host_socket).await;
+    assert_eq!(from_host["data"]["player_id"], id(&host));
+    assert_eq!(next_json(&mut guest_socket).await, from_host);
+
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    send(&mut guest_socket, chat).await;
+    assert_eq!(next_json(&mut guest_socket).await["type"], "ack");
+    assert_eq!(next_json(&mut host_socket).await, expected);
+}
+
+#[tokio::test]
 async fn leaving_passes_host_and_last_leave_closes_room() {
     let server = TestServer::start().await;
     let (code, host) = server.create("An");

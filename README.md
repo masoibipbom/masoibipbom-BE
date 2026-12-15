@@ -11,6 +11,7 @@ Backend cho game **Ma Sói Bịp Bợm**, viết bằng Rust: Axum 0.8, SQLx 0.9
 - [Thành phần dùng chung](docs/shared-functions.md): cấu hình, lỗi, DB, hạ tầng test
 - Tính năng:
   - [Phòng chơi](docs/features/rooms.md): `/api/v1/rooms`
+  - [Chat mẫu](docs/features/quick-chat.md): câu có sẵn gửi cho cả phòng qua WebSocket
   - [Health check](docs/features/health-check.md): `/health/live`, `/health/ready`
   - [Lịch sử ván](docs/features/game-history.md): lưu ván đã kết thúc vào PostgreSQL
 - [Hướng dẫn cho AI agent và quy ước dự án](AGENTS.md)

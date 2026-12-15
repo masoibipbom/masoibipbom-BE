@@ -58,13 +58,14 @@ FE (repo `masoibipbom-FE`) không tự viết kiểu cho hợp đồng với ser
 
 ## Phòng trong RAM — [src/realtime/](../src/realtime/)
 
-- **`RealtimeTimeouts`**: `room_idle` (mặc định 15 phút), `auth` (10 giây), `heartbeat` (60 giây), `game_second` (1 giây: độ dài thật của "một giây" trong đồng hồ ván, áp dụng cho mọi pha và cutscene). App thật dùng `RealtimeTimeouts::default()`; test truyền thời gian ngắn hơn. `deadline_at`/`cutscene_until` gửi cho client cũng tính theo `game_second`.
+- **`RealtimeTimeouts`**: `room_idle` (mặc định 15 phút), `auth` (10 giây), `heartbeat` (60 giây), `game_second` (1 giây: độ dài thật của "một giây" trong đồng hồ ván, áp dụng cho mọi pha và cutscene), `chat_cooldown` (2 giây giữa hai câu chat của một người, không tính theo `game_second`). App thật dùng `RealtimeTimeouts::default()`; test truyền thời gian ngắn hơn. `deadline_at`/`cutscene_until` gửi cho client cũng tính theo `game_second`.
 - **`game::GameSession`** (nội bộ `realtime`): bọc `Game` cùng đồng hồ và trạng thái tạm dừng. Chỉ task phòng gọi.
   - `start`, `on_timer`, `after_command`, `apply_events`, `skip`, `end` trả danh sách `Cutscene` cần phát. `next_wake()` là mốc task phòng cần thức dậy, `None` khi đang tạm dừng. Lỗi khi chuyển pha chỉ được ghi log và đồng hồ dừng.
   - `deadline(now)`, `cutscene_until(now)`: mốc giờ gửi cho client. Khi tạm dừng, trả `now` + thời gian còn lại.
   - `sync_connections(is_connected) -> PauseChange`: áp quy tắc tạm dừng/tự chạy tiếp theo danh sách kết nối hiện tại. Task phòng gọi trước mỗi lần gửi `state`, nên mọi thay đổi đều được xét.
   - `moderator_pause`, `moderator_resume(is_connected)`, `vote_resume(voter, connected_count, is_connected) -> ResumeVote`, `extend(secs)`: trả `GameError::InvalidPhase` khi không áp dụng được. Kiểm tra quyền (chủ phòng, chế độ quản trò, chủ phòng có đang kết nối) do task phòng làm trước khi gọi.
   - Hành vi chi tiết: [M3.1](features/realtime-protocol.md#hành-vi-đã-triển-khai-m31), [M3.2](features/realtime-protocol.md#hành-vi-đã-triển-khai-m32).
+- **`chat::ChatPhrase`** (nội bộ `realtime`): enum các câu chat mẫu, dùng cho cả lệnh `chat` lẫn message `chat`. Chữ hiển thị do FE giữ. Cách thêm câu: [quick-chat.md](features/quick-chat.md#danh-sách-câu).
 - **`RoomRegistry::new(timeouts)`**: tạo registry rỗng, không lưu lịch sử ván (dùng cho test không cần DB).
 - **`RoomRegistry::with_archive(timeouts, archive)`** và **`GameArchive::channel(capacity)`**: registry mà mỗi ván kết thúc sẽ được dựng thành `GameRecord` và `try_send` vào kênh. Task phòng không chờ DB; kênh đầy hoặc đã đóng thì bản ghi bị bỏ, có log ERROR. Đầu nhận của kênh giao cho `service::history::spawn_writer`. Chi tiết: [game-history.md](features/game-history.md).
 - **`create(nickname)`**: sinh mã phòng không trùng, mở task phòng, trả `(RoomCode, Credentials)`. Hàm đồng bộ nhưng phải gọi bên trong tokio runtime vì có `tokio::spawn`.

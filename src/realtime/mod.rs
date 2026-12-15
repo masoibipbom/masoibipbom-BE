@@ -1,3 +1,4 @@
+mod chat;
 pub mod connection;
 mod game;
 pub mod protocol;
@@ -29,6 +30,7 @@ pub struct RealtimeTimeouts {
     pub auth: Duration,
     pub heartbeat: Duration,
     pub game_second: Duration,
+    pub chat_cooldown: Duration,
 }
 
 impl Default for RealtimeTimeouts {
@@ -38,6 +40,7 @@ impl Default for RealtimeTimeouts {
             auth: Duration::from_secs(10),
             heartbeat: Duration::from_secs(60),
             game_second: Duration::from_secs(1),
+            chat_cooldown: Duration::from_secs(2),
         }
     }
 }

@@ -1,6 +1,6 @@
 # Giao thức realtime (WebSocket)
 
-> **Trạng thái: đang triển khai.** Đã có phần HTTP (M2.1), kết nối WebSocket và các lệnh lobby (M2.2, xem [M2.2](#hành-vi-đã-triển-khai-m22)). Đã có vòng lặp ván: `start_game`, đồng hồ, mọi pha, lệnh trong ván, cutscene, góc nhìn riêng, `return_to_lobby` (M3.1, xem [M3.1](#hành-vi-đã-triển-khai-m31)). Đã có tạm dừng khi rớt mạng, quyền quản trò và `vote_resume` (M3.2, xem [M3.2](#hành-vi-đã-triển-khai-m32)). Lưu lịch sử ván khi kết thúc (M4): [game-history.md](game-history.md). Các quyết định nghiệp vụ đã được anh trai chốt ngày 2026-12-14. Luật chơi nằm ở [game-rules.md](../game-rules.md). Những chỗ ghi "Claude chọn" là chi tiết kỹ thuật. Khi triển khai, cập nhật tài liệu này cho khớp với mã.
+> **Trạng thái: đang triển khai.** Đã có phần HTTP (M2.1), kết nối WebSocket và các lệnh lobby (M2.2, xem [M2.2](#hành-vi-đã-triển-khai-m22)). Đã có vòng lặp ván: `start_game`, đồng hồ, mọi pha, lệnh trong ván, cutscene, góc nhìn riêng, `return_to_lobby` (M3.1, xem [M3.1](#hành-vi-đã-triển-khai-m31)). Đã có tạm dừng khi rớt mạng, quyền quản trò và `vote_resume` (M3.2, xem [M3.2](#hành-vi-đã-triển-khai-m32)). Lưu lịch sử ván khi kết thúc (M4): [game-history.md](game-history.md). Đã có chat mẫu: [quick-chat.md](quick-chat.md). Các quyết định nghiệp vụ đã được anh trai chốt ngày 2026-12-14. Luật chơi nằm ở [game-rules.md](../game-rules.md). Những chỗ ghi "Claude chọn" là chi tiết kỹ thuật. Khi triển khai, cập nhật tài liệu này cho khớp với mã.
 
 ## Mục đích và phạm vi
 
@@ -180,6 +180,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | `auth` | `{token, protocol_version}` | Mọi người | Phải là message đầu tiên |
 | `ping` | — | Mọi người | Server trả `pong` |
 | `leave` | — | Mọi người | Rời phòng. Chỉ dùng được ở lobby. Server trả `ack` rồi đóng kết nối với mã 4006. Đang chơi thì đóng app sẽ được tính là rớt mạng |
+| `chat` | `{phrase}` | Mọi người; trong ván chỉ người còn sống | Gửi một câu chat mẫu cho cả phòng. Quy tắc và danh sách câu: [quick-chat.md](quick-chat.md) |
 
 ### Lobby
 
@@ -234,6 +235,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | `welcome` | `{protocol_version, player_id}` | Sau khi `auth` thành công. Ngay sau đó là một `state` |
 | `state` | xem trên | Mỗi khi có thay đổi |
 | `cutscene` | `{id}` | Client phát video tương ứng. Không gửi lại khi vào lại phòng |
+| `chat` | `{player_id, phrase}` | Có người gửi chat mẫu. Không gửi lại khi vào lại phòng |
 | `ack` | `{req_id}` | Lệnh hợp lệ đã được nhận |
 | `error` | `{req_id?, code, message}` | Lệnh bị từ chối, kết nối vẫn giữ |
 | `pong` | — | Trả lời `ping` |
@@ -276,13 +278,13 @@ Các số trong `update_settings` vượt quá kiểu dữ liệu (ví dụ `max
 | `not_authenticated` | Gửi lệnh trước `auth` |
 | `not_host` | Lệnh chỉ dành cho chủ phòng hoặc quản trò |
 | `invalid_phase` | Lệnh không hợp lệ ở pha hiện tại |
-| `not_your_turn` | Không có prompt tương ứng cho người này |
+| `not_your_turn` | Không có prompt tương ứng cho người này, hoặc người này không được `chat` trong ván |
 | `invalid_target` | Mục tiêu không hợp lệ: đã chết, trùng người bảo vệ đêm trước, chọn chính mình khi luật cấm… |
 | `already_submitted` | Đã gửi hành động một lần ở bước chỉ cho gửi một lần |
 | `invalid_settings` | Cài đặt ngoài giới hạn, hoặc bộ vai không hợp lệ với số người |
 | `not_enough_players` | Bắt đầu ván khi chưa đủ 5 người chơi |
 | `game_paused` | Lệnh của người chơi hoặc `mod_skip` gửi khi ván đang tạm dừng (Claude chọn thêm mã này, xem [M3.2](#hành-vi-đã-triển-khai-m32)) |
-| `rate_limited` | Gửi quá nhanh |
+| `rate_limited` | Gửi quá nhanh, hoặc gửi `chat` khi chưa hết 2 giây chờ |
 | `internal_error` | Lỗi phía server. Chi tiết chỉ ghi vào log |
 
 **Mã đóng kết nối** (dải 4000–4999 dành cho ứng dụng):
@@ -323,7 +325,7 @@ Phần này mô tả đúng mã hiện tại: [src/realtime/](../../src/realtime
 - `auth` thành công: server gửi `welcome`, rồi `state` cho người này, đồng thời gửi `state` mới cho mọi người khác (trường `connected` đổi).
 - Gửi `auth` lần nữa trên kết nối đã xác thực thì nhận `bad_message`.
 
-**Thứ tự phản hồi.** Lệnh hợp lệ: `ack` trước, sau đó `state` mới cho mọi người đang kết nối. Lệnh bị từ chối: chỉ người gửi nhận `error`, không ai nhận `state`. `ack` không có `req_id` khi client không gửi `req_id` (`{"type":"ack","data":{}}`). `pong` không kèm `req_id`.
+**Thứ tự phản hồi.** Lệnh hợp lệ: `ack` trước, sau đó `state` mới cho mọi người đang kết nối. Riêng `chat` không kèm `state`: sau `ack` là message `chat` cho mọi người. Lệnh bị từ chối: chỉ người gửi nhận `error`, không ai nhận `state`. `ack` không có `req_id` khi client không gửi `req_id` (`{"type":"ack","data":{}}`). `pong` không kèm `req_id`.
 
 **`state` ở lobby.** `phase.kind = "lobby"`; `night`, `step`, `deadline_at`, `votes`, `result` là `null`; `last_deaths` là `[]`. `prompt`, `room.paused`, `you.role`, `you.lover_id`, `you.knowledge` và `players[].role` là `null`; `alive` luôn `true`. `players[].is_spectator` là `true` với chủ phòng khi `moderator_mode = host_spectates`. Mọi thay đổi (người vào phòng qua HTTP, kết nối, mất kết nối, lệnh lobby) đều tăng `version` một đơn vị cho cả phòng. Token không bao giờ xuất hiện trong `state`.
 
@@ -474,7 +476,7 @@ Mã: [src/realtime/game.rs](../../src/realtime/game.rs) (đồng hồ tạm dừ
 **Lệnh khi đang tạm dừng.**
 
 - `ready`, lệnh đêm, `hunter_shoot`, `vote` và `mod_skip` trả `game_paused`.
-- `mod_extend`, `mod_resume`, `vote_resume`, `end_game` và `transfer_host` vẫn dùng được.
+- `mod_extend`, `mod_resume`, `vote_resume`, `end_game`, `transfer_host` và `chat` vẫn dùng được.
 
 **Quyền quản trò.** Chỉ chủ phòng dùng được (`not_host`). Không có ván hoặc ván đã kết thúc thì trả `invalid_phase`.
 

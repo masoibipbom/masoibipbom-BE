@@ -9,7 +9,7 @@ use crate::domain::game::{
     settings::{ModeratorMode, RolesPatch, SettingsPatch},
 };
 
-use super::{game::Cutscene, view::StateView};
+use super::{chat::ChatPhrase, game::Cutscene, view::StateView};
 
 pub const PROTOCOL_VERSION: u64 = 1;
 pub const MAX_TEXT_BYTES: usize = 4 * 1024;
@@ -46,6 +46,7 @@ pub enum RoomAction {
     ModResume,
     EndGame,
     VoteResume,
+    Chat(ChatPhrase),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,6 +130,10 @@ pub enum ServerMessage {
     State(Box<StateView>),
     Cutscene {
         id: Cutscene,
+    },
+    Chat {
+        player_id: Uuid,
+        phrase: ChatPhrase,
     },
     Ack {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -215,6 +220,13 @@ struct ExtendData {
 struct PairData {
     a: Uuid,
     b: Uuid,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+struct ChatData {
+    phrase: ChatPhrase,
 }
 
 #[derive(Deserialize)]
@@ -402,6 +414,10 @@ pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
         "mod_resume" => no_data_action(data, RoomAction::ModResume).map_err(&reject)?,
         "end_game" => no_data_action(data, RoomAction::EndGame).map_err(&reject)?,
         "vote_resume" => no_data_action(data, RoomAction::VoteResume).map_err(&reject)?,
+        "chat" => {
+            let chat: ChatData = required(data).map_err(&reject)?;
+            ClientCommand::Room(RoomAction::Chat(chat.phrase))
+        }
         other => return Err(reject(format!("không hỗ trợ lệnh `{other}`"))),
     };
 
@@ -505,6 +521,7 @@ mod tests {
         ModResume,
         EndGame,
         VoteResume,
+        Chat(ChatData),
     }
 
     fn parse_value(value: Value) -> Result<ClientRequest, Rejected> {
@@ -648,6 +665,12 @@ mod tests {
             (ClientMessage::ModResume, room(RoomAction::ModResume)),
             (ClientMessage::EndGame, room(RoomAction::EndGame)),
             (ClientMessage::VoteResume, room(RoomAction::VoteResume)),
+            (
+                ClientMessage::Chat(ChatData {
+                    phrase: ChatPhrase::TrustMe,
+                }),
+                room(RoomAction::Chat(ChatPhrase::TrustMe)),
+            ),
         ];
         for (message, expected) in cases {
             let text = serde_json::to_string(&message).expect("serialize được");
@@ -727,6 +750,9 @@ mod tests {
             json!({"type": "witch_act", "data": {"save": "có"}}).to_string(),
             json!({"type": "kick", "data": {"player_id": "không-phải-uuid"}}).to_string(),
             json!({"type": "kick"}).to_string(),
+            json!({"type": "chat"}).to_string(),
+            json!({"type": "chat", "data": {"phrase": "tự gõ"}}).to_string(),
+            json!({"type": "chat", "data": {"phrase": "agree", "text": "tự gõ"}}).to_string(),
             json!({"type": "ping", "req_id": "x".repeat(MAX_REQ_ID_CHARS + 1)}).to_string(),
         ];
         for text in cases {

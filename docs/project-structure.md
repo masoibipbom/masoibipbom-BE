@@ -41,6 +41,7 @@
 │   │   ├── mod.rs             #   RoomRegistry, RealtimeTimeouts, Session, GameArchive
 │   │   ├── room.rs            #   task của từng phòng: lệnh, quyền quản trò, kết nối, broadcast state, đồng hồ ván, đồng hồ xóa phòng
 │   │   ├── game.rs            #   GameSession: đồng hồ ván, tạm dừng/chơi tiếp, ánh xạ sự kiện → cutscene
+│   │   ├── chat.rs            #   ChatPhrase: danh sách câu chat mẫu
 │   │   ├── connection.rs      #   vòng đời một kết nối WS: auth, heartbeat, giới hạn kích thước/tần suất
 │   │   ├── protocol.rs        #   parse lệnh client, message server, mã lỗi, mã đóng
 │   │   └── view.rs            #   dựng state theo góc nhìn từng người (ẩn vai, prompt, bảng quản trò)
