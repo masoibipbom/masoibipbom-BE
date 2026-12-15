@@ -73,6 +73,7 @@ struct RolesView {
     hunter: bool,
     cupid: bool,
     half_wolf: bool,
+    jester: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -219,6 +220,7 @@ pub(super) enum RoleView {
     Hunter,
     Cupid,
     HalfWolf,
+    Jester,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -276,6 +278,7 @@ enum WinnerView {
     Village,
     Werewolves,
     Lovers,
+    Jester,
 }
 
 pub struct ViewContext<'a> {
@@ -571,6 +574,7 @@ fn settings_view(settings: &RoomSettings, roles: RoleToggles) -> SettingsView {
             hunter: roles.hunter,
             cupid: roles.cupid,
             half_wolf: roles.half_wolf,
+            jester: roles.jester,
         },
         roles_customized: settings.roles_customized(),
         night_step_secs: settings.night_step_secs(),
@@ -607,6 +611,7 @@ impl From<Role> for RoleView {
             Role::Hunter => Self::Hunter,
             Role::Cupid => Self::Cupid,
             Role::HalfWolf => Self::HalfWolf,
+            Role::Jester => Self::Jester,
         }
     }
 }
@@ -668,6 +673,7 @@ impl From<Winner> for WinnerView {
             Winner::Village => Self::Village,
             Winner::Werewolves => Self::Werewolves,
             Winner::Lovers => Self::Lovers,
+            Winner::Jester => Self::Jester,
         }
     }
 }
@@ -702,6 +708,8 @@ mod tests {
             (json!(RoleView::Witch), "witch"),
             (json!(RoleView::Hunter), "hunter"),
             (json!(RoleView::Cupid), "cupid"),
+            (json!(RoleView::HalfWolf), "half_wolf"),
+            (json!(RoleView::Jester), "jester"),
             (json!(AlignmentView::Good), "good"),
             (json!(AlignmentView::Evil), "evil"),
             (json!(PhaseKindView::Lobby), "lobby"),
@@ -729,6 +737,7 @@ mod tests {
             (json!(WinnerView::Village), "village"),
             (json!(WinnerView::Werewolves), "werewolves"),
             (json!(WinnerView::Lovers), "lovers"),
+            (json!(WinnerView::Jester), "jester"),
         ];
         for (value, expected) in cases {
             assert_eq!(text(value), expected);
@@ -782,7 +791,7 @@ mod tests {
         assert_eq!(state["room"]["settings"]["moderator_mode"], "auto");
         assert_eq!(
             state["room"]["settings"]["roles"],
-            json!({"seer": true, "guard": true, "witch": false, "hunter": false, "cupid": false, "half_wolf": false})
+            json!({"seer": true, "guard": true, "witch": false, "hunter": false, "cupid": false, "half_wolf": false, "jester": false})
         );
         assert_eq!(
             state["room"]["role_setup"],

@@ -6,7 +6,7 @@ Backend cho game **Ma Sói Bịp Bợm**, viết bằng Rust: Axum 0.8, SQLx 0.9
 
 - [Luật chơi](docs/game-rules.md): đặc tả đã chốt; bộ máy luật đã có, vòng lặp ván qua WebSocket đã xong (M3)
 - [Giao thức realtime](docs/features/realtime-protocol.md): đặc tả WebSocket; đã có lobby, vòng lặp ván, tạm dừng và quyền quản trò
-- [Prompt tạo video cutscene](docs/cutscene-prompt.md): bộ nhận diện chung và prompt cho 12 video
+- [Prompt tạo video cutscene](docs/cutscene-prompt.md): bộ nhận diện chung và prompt cho 13 video
 - [Cấu trúc dự án và luồng xử lý](docs/project-structure.md)
 - [Thành phần dùng chung](docs/shared-functions.md): cấu hình, lỗi, DB, hạ tầng test
 - Tính năng:

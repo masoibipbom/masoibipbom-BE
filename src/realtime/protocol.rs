@@ -293,6 +293,7 @@ struct RoleTogglesData {
     hunter: Option<bool>,
     cupid: Option<bool>,
     half_wolf: Option<bool>,
+    jester: Option<bool>,
 }
 
 pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
@@ -471,6 +472,7 @@ impl From<SettingsData> for SettingsPatch {
                     hunter: toggles.hunter,
                     cupid: toggles.cupid,
                     half_wolf: toggles.half_wolf,
+                    jester: toggles.jester,
                 }),
             }),
             night_step_secs: data.night_step_secs.map(saturate_u16),
@@ -562,6 +564,7 @@ mod tests {
                         hunter: None,
                         cupid: None,
                         half_wolf: None,
+                        jester: Some(true),
                     })),
                     night_step_secs: Some(20),
                     discussion_secs: None,
@@ -580,6 +583,7 @@ mod tests {
                         hunter: None,
                         cupid: None,
                         half_wolf: None,
+                        jester: Some(true),
                     })),
                     night_step_secs: Some(20),
                     discussion_secs: None,

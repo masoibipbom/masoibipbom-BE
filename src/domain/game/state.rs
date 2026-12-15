@@ -74,6 +74,7 @@ pub enum Winner {
     Village,
     Werewolves,
     Lovers,
+    Jester,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

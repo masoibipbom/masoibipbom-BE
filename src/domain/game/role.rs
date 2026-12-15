@@ -8,6 +8,7 @@ pub enum Role {
     Hunter,
     Cupid,
     HalfWolf,
+    Jester,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +38,7 @@ pub struct RoleToggles {
     pub hunter: bool,
     pub cupid: bool,
     pub half_wolf: bool,
+    pub jester: bool,
 }
 
 impl RoleToggles {
@@ -48,6 +50,7 @@ impl RoleToggles {
             (self.hunter, Role::Hunter),
             (self.cupid, Role::Cupid),
             (self.half_wolf, Role::HalfWolf),
+            (self.jester, Role::Jester),
         ]
         .into_iter()
         .filter_map(|(on, role)| on.then_some(role))
@@ -66,6 +69,7 @@ pub struct RoleTogglesPatch {
     pub hunter: Option<bool>,
     pub cupid: Option<bool>,
     pub half_wolf: Option<bool>,
+    pub jester: Option<bool>,
 }
 
 impl RoleTogglesPatch {
@@ -77,6 +81,7 @@ impl RoleTogglesPatch {
             hunter: self.hunter.unwrap_or(base.hunter),
             cupid: self.cupid.unwrap_or(base.cupid),
             half_wolf: self.half_wolf.unwrap_or(base.half_wolf),
+            jester: self.jester.unwrap_or(base.jester),
         }
     }
 }
@@ -95,6 +100,7 @@ mod tests {
             Role::Hunter,
             Role::Cupid,
             Role::HalfWolf,
+            Role::Jester,
         ] {
             assert_eq!(role.alignment(), Alignment::Good, "{role:?}");
         }

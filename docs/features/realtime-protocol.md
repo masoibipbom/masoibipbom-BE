@@ -147,7 +147,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
     "last_deaths": [],                // ai chết ở lần công bố gần nhất
     "suspects": [],                   // ai bị nghi nhất đêm qua, từ lúc trời sáng tới khi đêm sau bắt đầu; xem village-hunch.md
     "votes": {},                      // chỉ có khi kind = vote: {voter_id: target_id | null}, công khai
-    "result": null                    // chỉ có khi game_over: {"winner":"village|werewolves|lovers"|null,"winners":[…]}; winner null là không ai thắng
+    "result": null                    // chỉ có khi game_over: {"winner":"village|werewolves|lovers|jester"|null,"winners":[…]}; winner null là không ai thắng
   },
   "prompt": {                         // việc người này cần làm lúc này, null nếu không có
     "action": "seer_check",
@@ -166,7 +166,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
   - Người xem là quản trò đứng ngoài.
   - Ván đã kết thúc.
 - `lover_id` không bao giờ bị lộ khi người đó chết, kể cả khi bật lộ vai.
-- `role` có thể là `werewolf`, `villager`, `seer`, `guard`, `witch`, `hunter`, `cupid`, `half_wolf`. `players[].turned` đi cùng `players[].role`: chỉ có thể `true` khi `role` đang hiện là `half_wolf`, còn lại luôn `false`, nên không lộ việc hóa Sói khi vai còn bị ẩn. Luật Bán sói: [game-rules.md](../game-rules.md).
+- `role` có thể là `werewolf`, `villager`, `seer`, `guard`, `witch`, `hunter`, `cupid`, `half_wolf`, `jester`. `players[].turned` đi cùng `players[].role`: chỉ có thể `true` khi `role` đang hiện là `half_wolf`, còn lại luôn `false`, nên không lộ việc hóa Sói khi vai còn bị ẩn. Luật Bán sói và Gã hề (`jester`): [game-rules.md](../game-rules.md).
 - **Thao tác giả:** ở mỗi bước đêm, mọi người còn sống đều nhận `prompt` có cùng cấu trúc. Người không có vai thực hiện bước đó nhận `"action": "decoy"`, với nội dung "chọn người bạn nghi ngờ". Kết quả chỉ dùng để công bố `phase.suspects` ([village-hunch.md](village-hunch.md)) và cho phim cuối ván ([truth-film.md](truth-film.md)).
 - **Không lộ thông tin qua thời gian:** một vai có trong ván thì bước đêm của vai đó **luôn chạy**, kể cả khi người giữ vai đã chết. Bước đêm chỉ kết thúc sớm khi **mọi người còn sống** đã gửi xong. Bước của vai bị tắt trong cài đặt thì bỏ qua hẳn, vì cài đặt là công khai.
   - Ở bước `wolves`, Sói được coi là đã gửi xong khi **tất cả Sói còn sống** chọn trùng một người. Nếu một Sói đổi lựa chọn làm mất sự thống nhất thì cả nhóm Sói trở lại trạng thái chưa gửi xong.
@@ -242,7 +242,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | `error` | `{req_id?, code, message}` | Lệnh bị từ chối, kết nối vẫn giữ |
 | `pong` | — | Trả lời `ping` |
 
-**Danh sách `cutscene.id`:** `night_falls`, `dawn_no_death`, `dawn_deaths`, `lynch`, `no_lynch`, `hunter_shot`, `cupid_pair`, `lover_died`, `win_werewolves`, `win_village`, `win_lovers`, `no_winner`. `no_winner` phát khi ván kết thúc không ai thắng, kể cả do `end_game` (anh trai chốt ngày 2026-12-14). Mô tả từng video và prompt để tạo bằng AI: [cutscene-prompt.md](../cutscene-prompt.md).
+**Danh sách `cutscene.id`:** `night_falls`, `dawn_no_death`, `dawn_deaths`, `lynch`, `no_lynch`, `hunter_shot`, `cupid_pair`, `lover_died`, `win_werewolves`, `win_village`, `win_lovers`, `win_jester`, `no_winner`. `win_jester` phát khi Gã hề bị treo cổ, sau `lynch` (và `lover_died` nếu có người chết theo). `no_winner` phát khi ván kết thúc không ai thắng, kể cả do `end_game` (anh trai chốt ngày 2026-12-14). Mô tả từng video và prompt để tạo bằng AI: [cutscene-prompt.md](../cutscene-prompt.md).
 
 Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Đồng hồ của pha chỉ bắt đầu chạy khi video chiếu xong; lệnh gửi trong lúc chiếu vẫn được nhận (anh trai chốt ngày 2026-12-14). Thời lượng từng video là hằng số phía server (`Cutscene::secs`), lấy theo file thật và làm tròn lên theo giây; bảng ở [M3.1](#hành-vi-đã-triển-khai-m31). Ánh xạ sự kiện sang cutscene: cũng xem M3.1.
 
@@ -252,7 +252,7 @@ Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Đ�
 | --- | --- | --- | --- |
 | `max_players` | số | 15 | 5..=15. Chỉ đếm người chơi, không tính quản trò đứng ngoài. Không được nhỏ hơn số người chơi đang trong phòng; vi phạm thì trả `invalid_settings`, chủ phòng phải kick bớt người trước |
 | `moderator_mode` | `host_plays` \| `host_spectates` \| `auto` | `auto` | — |
-| `roles` | `{seer, guard, witch, hunter, cupid, half_wolf}` kiểu bool | theo gợi ý | Số Sói tự tính theo số người ([game-rules.md](../game-rules.md)). Khi gửi lên được bỏ bớt trường; trường không gửi giữ theo bộ đang hiển thị. Gửi chuỗi `"suggested"` để quay lại bộ gợi ý. Bộ vai chỉ bị kiểm tra lúc `start_game` |
+| `roles` | `{seer, guard, witch, hunter, cupid, half_wolf, jester}` kiểu bool | theo gợi ý | Số Sói tự tính theo số người ([game-rules.md](../game-rules.md)). Khi gửi lên được bỏ bớt trường; trường không gửi giữ theo bộ đang hiển thị. Gửi chuỗi `"suggested"` để quay lại bộ gợi ý. Bộ vai chỉ bị kiểm tra lúc `start_game` |
 | `roles_customized` | bool, chỉ đọc | false | `true` khi chủ phòng đã chỉnh tay bộ vai. Gửi trường này lên thì bị `bad_message` |
 | `night_step_secs` | số | 25 | 10..=120 |
 | `discussion_secs` | số | 180 | 30..=900 |
@@ -389,6 +389,7 @@ Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh 
 | `lover_died` | 8,04 s | 9 s |
 | `win_werewolves` | 10,03 s | 11 s |
 | `win_village`, `win_lovers` | 8,04 s | 9 s |
+| `win_jester` | chưa có video | 9 s (tạm, đo lại khi có video) |
 | `no_winner` | 6,04 s | 7 s |
 
 | Khi | `cutscene` |
@@ -399,7 +400,7 @@ Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh 
 | Có người bị treo | `lynch`, thêm `lover_died` nếu có người chết theo |
 | Không ai bị treo | `no_lynch` |
 | Thợ săn bắn, kể cả máy bắn thay khi hết giờ | `hunter_shot`, thêm `lover_died` nếu có người chết theo |
-| Ván kết thúc | `win_village`, `win_werewolves`, `win_lovers` hoặc `no_winner` |
+| Ván kết thúc | `win_village`, `win_werewolves`, `win_lovers`, `win_jester` hoặc `no_winner` |
 
 `lover_died` chỉ phát ban ngày (anh trai chốt ngày 2026-12-14). Người yêu chết theo trong đêm đã nằm trong `dawn_deaths`, vì phát riêng sẽ làm lộ cặp đôi.
 

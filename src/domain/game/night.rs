@@ -1414,4 +1414,29 @@ mod tests {
         assert_eq!(deaths(&outcome), [ids[HALF]]);
         assert_eq!(outcome.turned, None);
     }
+
+    #[test]
+    fn jester_only_gets_decoys_and_looks_good_to_the_seer() {
+        let (mut game, ids) = Game::for_test(
+            &[
+                Role::Werewolf,
+                Role::Jester,
+                Role::Seer,
+                Role::Villager,
+                Role::Villager,
+            ],
+            RoomSettings::default(),
+        );
+        let mut rng = StdRng::seed_from_u64(1);
+        let action = |game: &Game| game.night_prompt(ids[1]).map(|prompt| prompt.action);
+        assert_eq!(action(&game), Some(PromptAction::Decoy), "bước Sói");
+        game.advance(&mut rng).expect("sang bước Tiên tri");
+        assert_eq!(action(&game), Some(PromptAction::Decoy), "bước Tiên tri");
+        game.submit_night_action(ids[2], NightAction::SeerCheck { target: ids[1] })
+            .expect("hợp lệ");
+        assert_eq!(
+            game.seer_results().last().map(|result| result.alignment),
+            Some(Alignment::Good)
+        );
+    }
 }

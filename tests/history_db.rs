@@ -252,3 +252,35 @@ async fn ended_game_is_archived_from_the_room() {
         ["Chủ", "Khách 1", "Khách 2", "Khách 3", "Khách 4"]
     );
 }
+
+#[tokio::test]
+#[ignore = "cần PostgreSQL: đặt TEST_DATABASE_URL"]
+async fn jester_win_is_saved() {
+    let pool = test_pool().await;
+    let mut record = sample_record();
+    record.winner = Some(Winner::Jester);
+    for player in &mut record.players {
+        player.won = player.seat == 3;
+        if player.won {
+            player.role = Role::Jester;
+        }
+    }
+    let id = record.id.as_uuid();
+
+    let saved = save_game(&pool, &record).await;
+    let game = game_row(&pool, id).await;
+    let winners: Vec<(String,)> =
+        sqlx::query_as("SELECT role FROM game_players WHERE game_id = $1 AND won")
+            .bind(id)
+            .fetch_all(&pool)
+            .await
+            .expect("đọc game_players");
+    delete_game(&pool, id).await;
+
+    assert!(saved.expect("ghi được"));
+    assert_eq!(
+        game.and_then(|(_, winner, ..)| winner).as_deref(),
+        Some("jester")
+    );
+    assert_eq!(winners, [("jester".to_owned(),)]);
+}

@@ -1,6 +1,6 @@
 # Prompt tạo video cutscene
 
-Hướng dẫn và prompt để tạo bằng AI 12 video cutscene của game, sao cho mọi video cùng một thế giới, một tông màu và một kiểu quay. Quy cách kỹ thuật và luật ẩn thông tin lấy từ [game-rules.md](game-rules.md#âm-thanh-và-cutscene). Danh sách `cutscene.id` lấy từ [realtime-protocol.md](features/realtime-protocol.md#sự-kiện-server-gửi-xuống).
+Hướng dẫn và prompt để tạo bằng AI 13 video cutscene của game, sao cho mọi video cùng một thế giới, một tông màu và một kiểu quay. Quy cách kỹ thuật và luật ẩn thông tin lấy từ [game-rules.md](game-rules.md#âm-thanh-và-cutscene). Danh sách `cutscene.id` lấy từ [realtime-protocol.md](features/realtime-protocol.md#sự-kiện-server-gửi-xuống).
 
 Anh trai chốt ngày 2026-12-14:
 
@@ -8,6 +8,8 @@ Anh trai chốt ngày 2026-12-14:
 - Tông màu: **đêm xanh lam + ngày vàng hổ phách**; Sói có điểm nhấn đỏ thẫm; Cặp đôi có điểm nhấn hồng.
 - Âm thanh: **nhạc + tiếng động, không có lời thoại hay giọng dẫn**.
 - Thêm video thứ 12 là `no_winner` cho trường hợp không ai thắng.
+
+Anh trai chốt ngày 2026-12-15: thêm video thứ 13 là `win_jester` cho Gã hề. **Video này chưa được tạo.**
 
 Prompt viết bằng tiếng Anh vì các công cụ AI tạo video hiểu tiếng Anh chính xác nhất. Phần giải thích bằng tiếng Việt.
 
@@ -100,7 +102,7 @@ text, letters, subtitles, captions, watermark, logo, modern objects, cars, elect
 3. **Cố định thiết lập.** Cùng một công cụ, cùng một model, cùng tỉ lệ 9:16, cùng độ phân giải. Công cụ có `seed` thì dùng một seed cho cả bộ.
 4. **Dán khối style nguyên văn** và negative prompt chung cho mọi video.
 5. **Tạo nhiều bản rồi chọn.** Mỗi video tạo 3–4 bản, chọn bản hợp tông nhất với các video đã chọn trước. Xếp các video cạnh nhau để so.
-6. **Chỉnh màu đồng bộ lần cuối.** Áp **một LUT/preset màu** giống nhau cho cả 12 video (ví dụ trong CapCut hoặc DaVinci Resolve) để xóa chênh lệch nhỏ còn lại.
+6. **Chỉnh màu đồng bộ lần cuối.** Áp **một LUT/preset màu** giống nhau cho cả 13 video (ví dụ trong CapCut hoặc DaVinci Resolve) để xóa chênh lệch nhỏ còn lại.
 7. **Âm thanh.** Công cụ không tự sinh tiếng thì ghép nhạc và tiếng động theo dòng `Audio` của từng video. Giữ âm lượng các video ngang nhau, khoảng −14 LUFS.
 
 ## 5. Prompt từng video
@@ -246,6 +248,18 @@ SCENE: A colourless grey dawn. The village is completely empty and silent, thick
 Audio: wind, a distant creaking door, one long low drone fading into silence.
 ```
 
+### 5.13 `win_jester`: Gã hề thắng
+
+- **Khi phát:** ván kết thúc vì làng treo cổ Gã hề. Phát ngay sau `lynch` (và `lover_died` nếu có).
+- **Độ dài gợi ý:** 8 giây.
+- **Cảm giác:** tinh quái, rờn rợn, cả làng vừa bị lừa.
+- **Lưu ý:** Gã hề chỉ là bóng người nhìn từ sau lưng, không lộ mặt và không nhắc tới cách chết.
+
+```text
+SCENE: Golden dusk in the empty village square, warm amber light (#F4C97A) with long blue shadows. A lone hooded silhouette in a jester's cap with small bells, seen from behind, stands on the edge of the stone well and takes a slow theatrical bow toward the dark, silent houses. Playing cards and scraps of coloured paper swirl up around the figure in the wind, lanterns flare to life one by one. The figure spins once and dissolves into the drifting fog, leaving only the jester's cap resting on the well. Slow push-in toward the cap.
+Audio: a crooked music-box waltz, tiny jingling bells, a faint echoing chuckle, wind, one last bell chime.
+```
+
 ## 6. Xuất file đúng quy cách
 
 Sau khi chỉnh màu và ghép âm, xuất bằng `ffmpeg` để đúng định dạng, đúng kích thước và dưới 4 MB:
@@ -289,4 +303,4 @@ Bộ lọc nội dung của công cụ AI đọc **toàn bộ** chữ, kể cả
 ## 9. Còn chờ quyết định
 
 - **Tên file:** gợi ý đặt trùng `cutscene.id`, ví dụ `night_falls.mp4`. Video nằm ở repo FE. GIẢ ĐỊNH, cần anh trai xác nhận.
-- **Thời lượng thật:** xuất xong thì gửi độ dài từng file (đọc bằng `ffprobe` ở mục 6). Server dùng số này để chờ hết cutscene rồi mới chuyển pha. Đã đo bộ video ngày 2026-12-14 và cập nhật `Cutscene::secs`; bảng ở [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m31). Đổi video thì đo lại và sửa bảng đó.
+- **Thời lượng thật:** xuất xong thì gửi độ dài từng file (đọc bằng `ffprobe` ở mục 6). Server dùng số này để chờ hết cutscene rồi mới chuyển pha. Đã đo bộ video ngày 2026-12-14 và cập nhật `Cutscene::secs`; bảng ở [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m31). Đổi video thì đo lại và sửa bảng đó. Riêng `win_jester` chưa có video nên server tạm chờ 9 giây.

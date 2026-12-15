@@ -153,6 +153,7 @@ fn settings_json(record: &GameRecord) -> Value {
             "hunter": roles.hunter,
             "cupid": roles.cupid,
             "half_wolf": roles.half_wolf,
+            "jester": roles.jester,
         },
         "roles_customized": settings.roles_customized(),
         "night_step_secs": settings.night_step_secs(),
@@ -286,6 +287,7 @@ fn role_name(role: Role) -> &'static str {
         Role::Hunter => "hunter",
         Role::Cupid => "cupid",
         Role::HalfWolf => "half_wolf",
+        Role::Jester => "jester",
     }
 }
 
@@ -294,6 +296,7 @@ fn winner_name(winner: Winner) -> &'static str {
         Winner::Village => "village",
         Winner::Werewolves => "werewolves",
         Winner::Lovers => "lovers",
+        Winner::Jester => "jester",
     }
 }
 

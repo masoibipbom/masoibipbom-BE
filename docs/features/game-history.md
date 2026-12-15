@@ -18,7 +18,7 @@ Mã nguồn:
 - Bản ghi ván: [domain/history.rs](../../src/domain/history.rs) (`GameRecord`, `GameId`, `EndReason`).
 - Gom nhật ký và dựng bản ghi: [realtime/game.rs](../../src/realtime/game.rs) (`GameSession::record`), [realtime/room.rs](../../src/realtime/room.rs) (`archive_game`), [realtime/mod.rs](../../src/realtime/mod.rs) (`GameArchive`).
 - Ghi DB: [service/history.rs](../../src/service/history.rs) (task nền, transaction, thử lại), [repository/games.rs](../../src/repository/games.rs) (SQL).
-- Schema: [migrations/20261214200000_create_game_history.sql](../../migrations/20261214200000_create_game_history.sql), thêm vai Bán sói ở [migrations/20261214230000_add_half_wolf.sql](../../migrations/20261214230000_add_half_wolf.sql).
+- Schema: [migrations/20261214200000_create_game_history.sql](../../migrations/20261214200000_create_game_history.sql), thêm vai Bán sói ở [migrations/20261214230000_add_half_wolf.sql](../../migrations/20261214230000_add_half_wolf.sql), thêm vai và phe thắng Gã hề ở [migrations/20261215100000_add_jester.sql](../../migrations/20261215100000_add_jester.sql).
 
 ## Luồng xử lý
 
@@ -55,7 +55,7 @@ sequenceDiagram
 | `started_at`, `ended_at` | Lúc `start_game` và lúc vào `game_over` (UTC) |
 | `moderator_mode` | `host_plays` \| `host_spectates` \| `auto` |
 | `settings` | JSONB cài đặt lúc chơi: các trường như `room.settings` của giao thức, `roles` là bộ vai đã áp dụng cho số người chơi thật |
-| `winner` | `village` \| `werewolves` \| `lovers` \| `NULL` (không ai thắng) |
+| `winner` | `village` \| `werewolves` \| `lovers` \| `jester` \| `NULL` (không ai thắng) |
 | `ended_by` | `rules` (luật kết thúc ván) \| `moderator` (`end_game`). `moderator` thì `winner` luôn `NULL` |
 | `nights` | Số đêm đã bắt đầu |
 | `player_count` | Số người chơi, không tính quản trò đứng ngoài |
@@ -68,7 +68,7 @@ Khóa `(game_id, seat)`. `seat` là thứ tự trong ván, bắt đầu từ 0, 
 | --- | --- |
 | `player_id` | Id phiên trong phòng. Không phải tài khoản: cùng một người ở hai phòng có hai id khác nhau |
 | `nickname` | Nickname lúc chơi |
-| `role` | `werewolf`, `villager`, `seer`, `guard`, `witch`, `hunter`, `cupid`, `half_wolf` |
+| `role` | `werewolf`, `villager`, `seer`, `guard`, `witch`, `hunter`, `cupid`, `half_wolf`, `jester` |
 | `turned` | Bán sói đã hóa Sói lúc hết ván. Chỉ có thể `true` khi `role = half_wolf` |
 | `alive_at_end`, `is_lover`, `won` | Còn sống lúc hết ván, là người yêu, nằm trong danh sách thắng |
 
@@ -89,6 +89,7 @@ Không ghi (Claude chọn): thao tác giả (ai nghi ai), câu chat, ai sẵn s�
 
 - Không có biến môi trường mới. Bộ ghi dùng chung pool với app.
 - Migration chạy khi `DATABASE_RUN_MIGRATIONS=true`. Với Neon, chạy migration qua host **không** có `-pooler` (xem AGENTS.md).
+- Migration Gã hề phải chạy **trước khi** có phòng bật vai này. Thiếu migration thì `CHECK` của `role` từ chối và ván đó không được lưu.
 
 ## Kiểm thử
 
@@ -99,6 +100,7 @@ Không ghi (Claude chọn): thao tác giả (ai nghi ai), câu chat, ai sẵn s�
 - Test cần DB, [tests/history_db.rs](../../tests/history_db.rs), chạy bằng `cargo test -- --ignored`:
   - `save_game` ghi đủ 3 bảng; ghi lại cùng ván trả `false` và không lỗi;
   - ván kết thúc bằng `end_game` qua WebSocket được task nền lưu với `ended_by = 'moderator'` và đúng nickname theo ghế.
+  - ván Gã hề thắng lưu đúng `winner = 'jester'` và vai `jester`.
   - Mỗi test tự xóa ván nó tạo (`ON DELETE CASCADE` xóa luôn người chơi và nhật ký).
 
 ## Giới hạn

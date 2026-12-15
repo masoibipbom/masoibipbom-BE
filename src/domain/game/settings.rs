@@ -280,6 +280,7 @@ pub fn suggested_roles(players: u8) -> RoleToggles {
         hunter: players >= 8,
         cupid: players >= 9,
         half_wolf: false,
+        jester: false,
     }
 }
 
@@ -310,6 +311,7 @@ mod tests {
             hunter,
             cupid,
             half_wolf: false,
+            jester: false,
         }
     }
 
@@ -599,5 +601,25 @@ mod tests {
             })
         );
         assert_eq!(settings.moderator_mode(), ModeratorMode::HostSpectates);
+    }
+
+    #[test]
+    fn jester_is_off_until_the_host_enables_it() {
+        let mut settings = RoomSettings::default();
+        for players in MIN_PLAYERS..=MAX_PLAYERS {
+            assert!(!settings.roles_for(players).jester, "{players} người");
+        }
+        let patch = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                jester: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        settings.apply(patch, 5).expect("hợp lệ");
+        let setup = settings.role_setup(5).expect("còn 1 Dân");
+        assert_eq!(setup.villagers, 1);
+        let jesters = setup.deck().iter().filter(|&&r| r == Role::Jester).count();
+        assert_eq!(jesters, 1);
     }
 }
