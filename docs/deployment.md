@@ -4,6 +4,13 @@
 
 Backend chạy trên [Render](https://render.com) dưới dạng một web service Docker. Cấu hình service nằm trong repo tại [render.yaml](../render.yaml) (Render Blueprint), nên thay đổi hạ tầng đi qua review như mã. Chưa có môi trường staging: chỉ nhánh `main` được deploy.
 
+| | |
+| --- | --- |
+| URL production | `https://masoibipbom-be-j0ok.onrender.com` |
+| Service | `masoibipbom-be`, nhãn "Blueprint managed" trên dashboard |
+| Blueprint | `masoibipbom`, liên kết repo `masoibipbom/masoibipbom-BE`, nhánh `main` |
+| FE gọi tới | `https://masoibipbom.vercel.app` (khớp `CORS_ALLOWED_ORIGINS`) |
+
 ## Luồng CI/CD
 
 ```mermaid
@@ -48,17 +55,22 @@ Các biến còn lại dùng mặc định trong [src/config.rs](../src/config.r
 
 Đổi giá trị một biến có `value` thì sửa `render.yaml` rồi merge vào `main`. Sửa trực tiếp trên dashboard sẽ bị ghi đè ở lần sync Blueprint kế tiếp ([tài liệu Render](https://render.com/docs/infrastructure-as-code)).
 
-## Thiết lập lần đầu
+## Tạo service từ Blueprint
 
-Service cũ (`https://masoibipbom-be.onrender.com`) được tạo tay trên dashboard. Cách đã chốt: tạo service mới từ Blueprint, chạy ổn rồi mới xóa service cũ. Các bước làm trên dashboard Render và Vercel:
+Dùng khi cần dựng lại service, ví dụ chuyển workspace hoặc lỡ xóa service. Các bước trên dashboard Render:
 
-1. Merge `render.yaml` vào `main`. Render đọc Blueprint từ nhánh này.
-2. Trên dashboard Render, tạo Blueprint mới từ repo `masoibipbom/masoibipbom-BE`, nhánh `main`.
-3. Render báo trùng với tài nguyên có sẵn thì chọn tạo mới. Tên `masoibipbom-be` đã bị service cũ dùng, nên service mới nhận tên có hậu tố và URL `*.onrender.com` khác.
-4. Nhập giá trị `DATABASE_URL` khi được hỏi.
-5. Chờ deploy xong, kiểm tra `GET <URL mới>/health/ready` trả `{"status":"ok"}`.
-6. Cập nhật URL backend trong FE trên Vercel sang URL mới, rồi thử tạo phòng và chơi một ván.
-7. Xóa service cũ trên dashboard.
+1. Bấm **New > Blueprint**.
+2. Bấm **Connect** cạnh repo `masoibipbom/masoibipbom-BE`.
+3. Đặt tên Blueprint, chọn nhánh `main`. Để trống **Blueprint Path** vì `render.yaml` nằm ở gốc repo.
+4. Xem danh sách thay đổi. Dòng phải là **Create web service**: Render tạo service mới, không nhận service có sẵn trùng tên. Nếu `render.yaml` có lỗi, trang này hiện chi tiết lỗi.
+5. Bấm **Deploy Blueprint**, chờ sync xong.
+6. Mở service mới, vào tab **Environment** kiểm tra `DATABASE_URL` đã có giá trị. Thiếu thì thêm vào, lưu rồi deploy lại: app dừng ngay khi thiếu biến này.
+7. Kiểm tra `GET <URL service>/health/ready` trả `{"status":"ok"}`.
+8. URL `*.onrender.com` được Render gắn hậu tố ngẫu nhiên khi tên service đã có người dùng, nên URL có thể đổi. Cập nhật URL backend trong FE trên Vercel và bảng ở đầu tài liệu này.
+
+### Lịch sử
+
+- 2026-12-15: chuyển từ service tạo tay trên dashboard (`masoibipbom-BE`, URL `https://masoibipbom-be.onrender.com`) sang service do Blueprint quản lý. Service mới giữ tên `masoibipbom-be` nhưng URL có hậu tố `-j0ok`. Service cũ đã bị xóa, URL cũ không còn dùng được.
 
 ## Vận hành
 
