@@ -647,7 +647,8 @@ fn game_error_code(error: &GameError) -> ErrorCode {
     match error {
         GameError::SettingOutOfRange { .. }
         | GameError::MaxPlayersBelowPlayerCount { .. }
-        | GameError::NoVillagerLeft { .. } => ErrorCode::InvalidSettings,
+        | GameError::NoVillagerLeft { .. }
+        | GameError::TooManyWolves { .. } => ErrorCode::InvalidSettings,
         GameError::NotEnoughPlayers { .. } => ErrorCode::NotEnoughPlayers,
         GameError::InvalidPhase => ErrorCode::InvalidPhase,
         GameError::NotYourTurn => ErrorCode::NotYourTurn,

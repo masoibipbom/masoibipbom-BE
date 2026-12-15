@@ -7,6 +7,7 @@ use super::{
 
 pub const MIN_PLAYERS: u8 = 5;
 pub const MAX_PLAYERS: u8 = 15;
+pub const MIN_WOLVES: u8 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ModeratorMode {
@@ -39,6 +40,7 @@ pub struct SettingsPatch {
     pub max_players: Option<u8>,
     pub moderator_mode: Option<ModeratorMode>,
     pub roles: Option<RolesPatch>,
+    pub wolves: Option<u8>,
     pub night_step_secs: Option<u16>,
     pub discussion_secs: Option<u16>,
     pub vote_secs: Option<u16>,
@@ -52,6 +54,7 @@ pub struct RoomSettings {
     max_players: u8,
     moderator_mode: ModeratorMode,
     roles: RoleSelection,
+    wolves: Option<u8>,
     night_step_secs: u16,
     discussion_secs: u16,
     vote_secs: u16,
@@ -66,6 +69,7 @@ impl Default for RoomSettings {
             max_players: MAX_PLAYERS,
             moderator_mode: ModeratorMode::default(),
             roles: RoleSelection::Suggested,
+            wolves: None,
             night_step_secs: 25,
             discussion_secs: 180,
             vote_secs: 30,
@@ -78,6 +82,7 @@ impl Default for RoomSettings {
 
 impl RoomSettings {
     pub const MAX_PLAYERS_RANGE: RangeInclusive<u8> = MIN_PLAYERS..=MAX_PLAYERS;
+    pub const WOLVES_RANGE: RangeInclusive<u8> = MIN_WOLVES..=max_wolves_for(MAX_PLAYERS);
     pub const NIGHT_STEP_SECS_RANGE: RangeInclusive<u16> = 10..=120;
     pub const DISCUSSION_SECS_RANGE: RangeInclusive<u16> = 30..=900;
     pub const VOTE_SECS_RANGE: RangeInclusive<u16> = 10..=120;
@@ -96,6 +101,14 @@ impl RoomSettings {
 
     pub fn roles_customized(&self) -> bool {
         matches!(self.roles, RoleSelection::Custom(_))
+    }
+
+    pub fn wolves_customized(&self) -> bool {
+        self.wolves.is_some()
+    }
+
+    pub fn wolves(&self, players: u8) -> u8 {
+        self.wolves.unwrap_or_else(|| wolves_for(players))
     }
 
     pub fn night_step_secs(&self) -> u16 {
@@ -174,6 +187,12 @@ impl RoomSettings {
                 }
             };
         }
+        if patch.roles == Some(RolesPatch::Suggested) {
+            next.wolves = None;
+        }
+        if let Some(value) = patch.wolves {
+            next.wolves = Some(in_range("wolves", value, Self::WOLVES_RANGE)?);
+        }
         if players > next.max_players {
             return Err(GameError::MaxPlayersBelowPlayerCount {
                 max_players: next.max_players,
@@ -199,7 +218,15 @@ impl RoomSettings {
             });
         }
 
-        let wolves = wolves_for(players);
+        let wolves = self.wolves(players);
+        let max = max_wolves_for(players);
+        if wolves > max {
+            return Err(GameError::TooManyWolves {
+                wolves,
+                max,
+                players,
+            });
+        }
         let specials = self.roles_for(players);
         if wolves + specials.count() > players - 1 {
             return Err(GameError::NoVillagerLeft {
@@ -218,10 +245,11 @@ impl RoomSettings {
 
     pub fn preview(&self, players: u8) -> RolePreview {
         let players = players.max(MIN_PLAYERS);
-        let wolves = wolves_for(players);
+        let wolves = self.wolves(players);
         let specials = self.roles_for(players);
         RolePreview {
             wolves,
+            max_wolves: max_wolves_for(players),
             specials,
             villagers: players.saturating_sub(wolves + specials.count()),
             valid: self.role_setup(players).is_ok(),
@@ -232,6 +260,7 @@ impl RoomSettings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RolePreview {
     pub wolves: u8,
+    pub max_wolves: u8,
     pub specials: RoleToggles,
     pub villagers: u8,
     pub valid: bool,
@@ -270,6 +299,10 @@ pub fn wolves_for(players: u8) -> u8 {
         7..=10 => 2,
         _ => 3,
     }
+}
+
+pub const fn max_wolves_for(players: u8) -> u8 {
+    players.saturating_sub(1) / 2
 }
 
 pub fn suggested_roles(players: u8) -> RoleToggles {
@@ -478,6 +511,20 @@ mod tests {
                 },
                 "vote_secs",
             ),
+            (
+                SettingsPatch {
+                    wolves: Some(0),
+                    ..SettingsPatch::default()
+                },
+                "wolves",
+            ),
+            (
+                SettingsPatch {
+                    wolves: Some(8),
+                    ..SettingsPatch::default()
+                },
+                "wolves",
+            ),
         ];
         for (patch, expected_field) in cases {
             let mut settings = RoomSettings::default();
@@ -508,9 +555,11 @@ mod tests {
             witch_sees_bite_after_save: Some(false),
             announce_suspects: Some(false),
             roles: None,
+            wolves: Some(7),
         };
         settings.apply(patch, 5).expect("hợp lệ");
         assert_eq!(settings.max_players(), 5);
+        assert_eq!(settings.wolves(15), 7);
         assert_eq!(settings.moderator_mode(), ModeratorMode::HostPlays);
         assert_eq!(settings.night_step_secs(), 10);
         assert_eq!(settings.discussion_secs(), 900);
@@ -601,6 +650,87 @@ mod tests {
             })
         );
         assert_eq!(settings.moderator_mode(), ModeratorMode::HostSpectates);
+    }
+
+    fn with_wolves(wolves: u8) -> RoomSettings {
+        let mut settings = RoomSettings::default();
+        let patch = SettingsPatch {
+            wolves: Some(wolves),
+            ..SettingsPatch::default()
+        };
+        settings.apply(patch, 5).expect("trong khoảng cho phép");
+        settings
+    }
+
+    #[test]
+    fn six_players_can_play_with_two_wolves() {
+        let settings = with_wolves(2);
+        assert!(settings.wolves_customized());
+        assert!(!settings.roles_customized(), "bộ vai vẫn theo gợi ý");
+        let setup = settings.role_setup(6).expect("hợp lệ");
+        assert_eq!(
+            setup,
+            RoleSetup {
+                wolves: 2,
+                specials: suggested_roles(6),
+                villagers: 1
+            }
+        );
+        let wolves = setup
+            .deck()
+            .iter()
+            .filter(|&&role| role == Role::Werewolf)
+            .count();
+        assert_eq!(wolves, 2);
+        assert_eq!(setup.deck().len(), 6);
+    }
+
+    #[test]
+    fn wolves_must_be_fewer_than_half_of_the_players() {
+        for (players, max) in [(5, 2), (6, 2), (7, 3), (8, 3), (9, 4), (10, 4), (15, 7)] {
+            assert_eq!(max_wolves_for(players), max, "{players} người");
+            assert!(max < players - max, "{players} người: Sói không thắng ngay");
+        }
+        for players in MIN_PLAYERS..=MAX_PLAYERS {
+            assert!(wolves_for(players) <= max_wolves_for(players));
+        }
+        assert_eq!(
+            with_wolves(3).role_setup(6),
+            Err(GameError::TooManyWolves {
+                wolves: 3,
+                max: 2,
+                players: 6
+            })
+        );
+        let preview = with_wolves(3).preview(6);
+        assert!(!preview.valid);
+        assert_eq!((preview.wolves, preview.max_wolves), (3, 2));
+    }
+
+    #[test]
+    fn chosen_wolves_stay_until_the_suggested_setup_is_restored() {
+        let mut settings = with_wolves(2);
+        assert_eq!(settings.wolves(5), 2);
+        assert_eq!(settings.wolves(12), 2, "không tự cập nhật nữa");
+
+        let toggle = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                witch: Some(false),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        settings.apply(toggle, 6).expect("hợp lệ");
+        assert!(settings.wolves_customized(), "đổi vai không đụng số Sói");
+
+        let reset = SettingsPatch {
+            roles: Some(RolesPatch::Suggested),
+            ..SettingsPatch::default()
+        };
+        settings.apply(reset, 6).expect("hợp lệ");
+        assert!(!settings.wolves_customized());
+        assert_eq!(settings.wolves(6), 1);
+        assert_eq!(settings.wolves(12), 3);
     }
 
     #[test]

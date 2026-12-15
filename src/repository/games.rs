@@ -156,6 +156,8 @@ fn settings_json(record: &GameRecord) -> Value {
             "jester": roles.jester,
         },
         "roles_customized": settings.roles_customized(),
+        "wolves": settings.wolves(count),
+        "wolves_customized": settings.wolves_customized(),
         "night_step_secs": settings.night_step_secs(),
         "discussion_secs": settings.discussion_secs(),
         "vote_secs": settings.vote_secs(),

@@ -135,7 +135,8 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
       "seer_results": [ { "target": "…", "alignment": "evil" } ],   // good | evil
       "wolf_team": [],                // Sói (kể cả Bán sói đã hóa) thấy đồng đội
       "witch": { "save_used": false, "poison_used": false },
-      "guard_last_target": null
+      "guard_last_target": null,
+      "cupid_pair": null              // chỉ Cupid thấy: hai người đã được ghép
     }
   },
   "phase": {
@@ -252,7 +253,9 @@ Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Đ�
 | --- | --- | --- | --- |
 | `max_players` | số | 15 | 5..=15. Chỉ đếm người chơi, không tính quản trò đứng ngoài. Không được nhỏ hơn số người chơi đang trong phòng; vi phạm thì trả `invalid_settings`, chủ phòng phải kick bớt người trước |
 | `moderator_mode` | `host_plays` \| `host_spectates` \| `auto` | `auto` | — |
-| `roles` | `{seer, guard, witch, hunter, cupid, half_wolf, jester}` kiểu bool | theo gợi ý | Số Sói tự tính theo số người ([game-rules.md](../game-rules.md)). Khi gửi lên được bỏ bớt trường; trường không gửi giữ theo bộ đang hiển thị. Gửi chuỗi `"suggested"` để quay lại bộ gợi ý. Bộ vai chỉ bị kiểm tra lúc `start_game` |
+| `roles` | `{seer, guard, witch, hunter, cupid, half_wolf, jester}` kiểu bool | theo gợi ý | Bộ vai theo [game-rules.md](../game-rules.md). Khi gửi lên được bỏ bớt trường; trường không gửi giữ theo bộ đang hiển thị. Gửi chuỗi `"suggested"` để quay lại bộ gợi ý. Bộ vai chỉ bị kiểm tra lúc `start_game` |
+| `wolves` | số, chỉ gửi lên | theo số người | 1..=7. Số Sói chủ phòng tự chọn; ngoài khoảng thì trả `invalid_settings`. Phải ít hơn một nửa số người chơi, nhưng điều này chỉ bị kiểm tra lúc `start_game`. Gửi `roles: "suggested"` thì số Sói cũng về tự động. Số đang áp dụng đọc ở `role_setup.wolves` |
+| `wolves_customized` | bool, chỉ đọc | false | `true` khi chủ phòng đã chỉnh tay số Sói. Gửi trường này lên thì bị `bad_message` |
 | `roles_customized` | bool, chỉ đọc | false | `true` khi chủ phòng đã chỉnh tay bộ vai. Gửi trường này lên thì bị `bad_message` |
 | `night_step_secs` | số | 25 | 10..=120 |
 | `discussion_secs` | số | 180 | 30..=900 |
@@ -265,9 +268,10 @@ Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Đ�
 
 | Trường | Ý nghĩa |
 | --- | --- |
-| `wolves` | Số Sói theo số người chơi hiện tại (dưới 5 người thì tính như 5) |
+| `wolves` | Số Sói đang áp dụng: số chủ phòng chọn, hoặc theo số người chơi hiện tại (dưới 5 người thì tính như 5) |
+| `max_wolves` | Số Sói tối đa với số người hiện tại, tức ít hơn một nửa |
 | `villagers` | Số Dân còn lại sau Sói và vai đặc biệt; 0 khi bộ vai không hợp lệ |
-| `valid` | `false` khi Sói + vai đặc biệt không chừa được ít nhất 1 Dân. Không xét điều kiện đủ 5 người: thiếu người thì `start_game` báo `not_enough_players` |
+| `valid` | `false` khi số Sói vượt `max_wolves`, hoặc Sói + vai đặc biệt không chừa được ít nhất 1 Dân. Không xét điều kiện đủ 5 người: thiếu người thì `start_game` báo `not_enough_players` |
 
 Các số trong `update_settings` vượt quá kiểu dữ liệu (ví dụ `max_players: 300`) vẫn trả `invalid_settings` như số ngoài giới hạn; số âm hoặc sai kiểu thì trả `bad_message`. Trường có giá trị `null` được coi như không gửi.
 
@@ -413,6 +417,7 @@ Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh 
   - `you.turned`: `true` từ sáng sau đêm Bán sói bị cắn và hóa Sói; FE dùng để báo cho người chơi. Đêm hóa Sói không có người chết nên phát `dawn_no_death` như thường.
   - `witch`: chỉ Phù thủy; người khác nhận `null`.
   - `guard_last_target`: chỉ Bảo vệ; người khác nhận `null`.
+  - `cupid_pair`: chỉ Cupid, từ khi bước Cupid kết thúc (kể cả khi máy ghép ngẫu nhiên) tới hết ván; người khác nhận `null` (anh trai yêu cầu ngày 2026-12-15 để FE tô hồng tên cặp đôi). Hai người yêu vẫn chỉ thấy nhau qua `lover_id`.
 - `prompt` theo pha:
   - `role_reveal`: mọi người chơi nhận `{"action":"ready","targets":[],"submitted":…}` (Claude chọn đưa `ready` vào `prompt`).
   - `night`: theo [Thao tác giả](#cấu-trúc-statedata). `bitten_id` chỉ xuất hiện ở `witch_act` (có thể `null`), `wolf_choices` chỉ xuất hiện ở `wolf_choose`; ở prompt khác hai trường này bị bỏ hẳn khỏi JSON. Người chết không có prompt.

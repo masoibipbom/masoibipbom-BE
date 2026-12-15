@@ -264,7 +264,7 @@ async fn host_updates_settings_for_everyone() {
     send(
         &mut host_socket,
         json!({"type": "update_settings", "req_id": "u-1",
-               "data": {"vote_secs": 45, "roles": {"cupid": true}}}),
+               "data": {"vote_secs": 45, "wolves": 2, "roles": {"cupid": true}}}),
     )
     .await;
     assert_eq!(
@@ -277,6 +277,12 @@ async fn host_updates_settings_for_everyone() {
     assert_eq!(settings["vote_secs"], 45);
     assert_eq!(settings["roles"]["cupid"], true);
     assert_eq!(settings["roles_customized"], true);
+    assert_eq!(settings["wolves_customized"], true);
+    let setup = &state["data"]["room"]["role_setup"];
+    assert_eq!(
+        (&setup["wolves"], &setup["max_wolves"]),
+        (&json!(2), &json!(2))
+    );
 
     let guest_view = wait_state(&mut guest_socket, |state| {
         state["room"]["settings"]["vote_secs"] == 45
@@ -294,6 +300,8 @@ async fn host_updates_settings_for_everyone() {
     })
     .await;
     assert_eq!(reset["room"]["settings"]["roles"]["cupid"], false);
+    assert_eq!(reset["room"]["settings"]["wolves_customized"], false);
+    assert_eq!(reset["room"]["role_setup"]["wolves"], 1);
 }
 
 #[tokio::test]

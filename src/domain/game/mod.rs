@@ -24,6 +24,10 @@ pub enum GameError {
         specials: u8,
         players: u8,
     },
+    #[error(
+        "số Sói phải ít hơn một nửa số người: {players} người chơi thì tối đa {max} Sói, đang chọn {wolves}"
+    )]
+    TooManyWolves { wolves: u8, max: u8, players: u8 },
     #[error("cần ít nhất {min} người chơi, hiện có {players}")]
     NotEnoughPlayers { min: u8, players: u8 },
     #[error("lệnh không hợp lệ ở pha hiện tại")]

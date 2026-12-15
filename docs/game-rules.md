@@ -35,7 +35,8 @@ Bộ vai: Sói, Dân, Tiên tri, Bảo vệ, Phù thủy, Thợ săn, Cupid, Bá
 
 - Bán sói và Gã hề **không có trong bộ gợi ý**: chủ phòng tự bật như một vai đặc biệt. Hai vai này tính là vai đặc biệt khi kiểm tra "còn ít nhất 1 Dân", **không** tính vào số Sói.
 
-- Số Sói: 5–6 người có 1 Sói, 7–10 người có 2 Sói, 11–15 người có 3 Sói.
+- Số Sói mặc định: 5–6 người có 1 Sói, 7–10 người có 2 Sói, 11–15 người có 3 Sói.
+- Chủ phòng được **tự chọn số Sói** (anh trai chốt ngày 2026-12-15), từ 1 tới **ít hơn một nửa** số người chơi: 5–6 người tối đa 2, 7–8 người 3, 9–10 người 4, 11–12 người 5, 13–14 người 6, 15 người 7. Ví dụ 6 người, 2 Sói: thêm Tiên tri, Bảo vệ, Phù thủy và 1 Dân. Đã chọn thì số Sói giữ nguyên khi số người thay đổi; vượt mức thì báo `invalid_settings` lúc bấm bắt đầu. Bấm "Dùng bộ gợi ý" thì số Sói cũng về tự động.
 - Hệ thống gợi ý bộ vai theo số người (bảng dưới). Chủ phòng bật/tắt từng vai đặc biệt. Chỗ còn thiếu tự điền Dân.
 - Chủ phòng được **bật thêm** vai ngoài bộ gợi ý, nhưng phải **còn ít nhất 1 Dân**: số Sói + số vai đặc biệt ≤ số người − 1. Vi phạm thì báo lỗi `invalid_settings` **lúc bấm bắt đầu**. Lúc bật/tắt vai thì luôn được nhận, vì số người còn thay đổi.
 - Ở lobby, khi số người thay đổi:
@@ -63,7 +64,7 @@ Bộ vai gợi ý:
 | Bảo vệ | Mỗi đêm bảo vệ 1 người, được tự bảo vệ, **không** được bảo vệ cùng một người 2 đêm liền. Chỉ so với đêm ngay trước: đêm trước không bảo vệ ai thì đêm nay chọn ai cũng được. Chỉ chặn Sói cắn, **không chặn độc** |
 | Phù thủy | Có 1 bình cứu và 1 bình độc cho cả ván. Được biết ai vừa bị Sói cắn, **kể cả khi Bảo vệ đã đỡ đúng người đó** (nên có thể dùng phí bình cứu). Mặc định vẫn biết ai bị cắn sau khi đã dùng bình cứu; phòng có tùy chọn tắt điều này. Được dùng cả 2 bình trong cùng 1 đêm. Được tự cứu, **không** được tự đầu độc |
 | Thợ săn | Chết vì **bất kỳ lý do gì** thì **bắt buộc** bắn 1 người, có 20 giây. Hết giờ mà chưa chọn thì hệ thống chọn ngẫu nhiên |
-| Cupid | Đêm 1 ghép 2 người yêu, được ghép chính mình. Hết giờ mà chưa ghép thì máy ghép ngẫu nhiên 2 người khác nhau trong số người còn sống, có thể gồm Cupid. Hai người yêu biết nhau là ai nhưng không biết vai của nhau. Một người chết thì người kia chết theo |
+| Cupid | Đêm 1 ghép 2 người yêu, được ghép chính mình. Hết giờ mà chưa ghép thì máy ghép ngẫu nhiên 2 người khác nhau trong số người còn sống, có thể gồm Cupid. Hai người yêu biết nhau là ai nhưng không biết vai của nhau. Cupid biết cặp đôi gồm ai, kể cả khi máy ghép. Một người chết thì người kia chết theo |
 | Dân | Không có hành động |
 | Bán sói | Bắt đầu thuộc **phe Dân**, ban đêm chỉ nhận thao tác giả. Bị Sói cắn mà **không** được Bảo vệ đỡ hay Phù thủy cứu thì **không chết** mà **hóa Sói**: từ đêm sau thức dậy cùng bầy Sói, phải thống nhất mục tiêu cùng bầy, thuộc phe Sói và được tính là Sói khi kiểm tra thắng. Đêm hóa Sói, cả làng chỉ thấy không ai chết. Sáng hôm sau Bán sói được báo mình đã hóa Sói kèm danh sách đồng đội, các Sói thấy người này trong bầy. Tiên tri soi trước khi hóa ra **Tốt**, sau khi hóa ra **Xấu**. Phù thủy vẫn được biết ai bị cắn như thường. Đã hóa Sói mà bị bầy cắn tiếp thì chết như Sói thường. Cùng đêm bị cắn và bị đầu độc thì chết, không hóa Sói (Claude chọn, anh trai chưa duyệt) |
 | Gã hề | Chơi một mình, không thuộc phe nào. Ban đêm chỉ nhận thao tác giả, Tiên tri soi ra **Tốt**. **Bị làng treo cổ thì thắng một mình và ván kết thúc ngay**, kể cả ngày đầu. Chết kiểu khác (bị cắn, đầu độc, Thợ săn bắn, chết theo người yêu bị treo) thì không thắng. Anh trai chốt ngày 2026-12-15 |
@@ -154,14 +155,14 @@ Lộ trình anh trai chốt ngày 2026-12-14:
   - Kiểm tra toàn bộ thay đổi rồi mới ghi. Có lỗi thì cài đặt giữ nguyên, không ghi một nửa.
   - Đổi chế độ quản trò có thể làm đổi số người chơi, nên giới hạn `max_players` được kiểm tra theo chế độ mới.
   - Bộ vai không bị kiểm tra lúc chỉnh.
-- Bảng số Sói và bộ vai gợi ý: `wolves_for`, `suggested_roles`. Dưới 5 người dùng mức của 5 người.
-- Kiểm tra bộ vai lúc bắt đầu (đủ 5 người, không vượt `max_players`, còn ít nhất 1 Dân): `RoomSettings::role_setup`. Kết quả `RoleSetup::deck()` là danh sách vai chưa xáo, đủ cho mọi người chơi.
+- Bảng số Sói mặc định, mức tối đa và bộ vai gợi ý: `wolves_for`, `max_wolves_for`, `suggested_roles`. Số chủ phòng chọn: `RoomSettings::wolves`. Dưới 5 người dùng mức của 5 người.
+- Kiểm tra bộ vai lúc bắt đầu (đủ 5 người, không vượt `max_players`, Sói ít hơn một nửa, còn ít nhất 1 Dân): `RoomSettings::role_setup`. Kết quả `RoleSetup::deck()` là danh sách vai chưa xáo, đủ cho mọi người chơi.
 - Vai và phe Tốt/Xấu: [role.rs](../src/domain/game/role.rs).
 - Lỗi của bộ máy luật: `GameError` trong [mod.rs](../src/domain/game/mod.rs). Lớp realtime ([room.rs](../src/realtime/room.rs)) đổi sang `code` lỗi như sau:
 
 | `GameError` | `code` |
 | --- | --- |
-| `SettingOutOfRange`, `MaxPlayersBelowPlayerCount`, `NoVillagerLeft` | `invalid_settings` |
+| `SettingOutOfRange`, `MaxPlayersBelowPlayerCount`, `NoVillagerLeft`, `TooManyWolves` | `invalid_settings` |
 | `NotEnoughPlayers` | `not_enough_players` |
 | `InvalidPhase` | `invalid_phase` |
 | `NotYourTurn` | `not_your_turn` |

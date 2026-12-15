@@ -56,6 +56,7 @@ struct SettingsView {
     moderator_mode: ModeratorModeView,
     roles: RolesView,
     roles_customized: bool,
+    wolves_customized: bool,
     night_step_secs: u16,
     discussion_secs: u16,
     vote_secs: u16,
@@ -80,6 +81,7 @@ struct RolesView {
 #[cfg_attr(test, derive(ts_rs::TS))]
 struct RoleSetupView {
     wolves: u8,
+    max_wolves: u8,
     villagers: u8,
     valid: bool,
 }
@@ -116,6 +118,7 @@ struct KnowledgeView {
     wolf_team: Vec<Uuid>,
     witch: Option<WitchView>,
     guard_last_target: Option<Uuid>,
+    cupid_pair: Option<[Uuid; 2]>,
 }
 
 #[derive(Debug, Serialize)]
@@ -311,6 +314,7 @@ pub fn room_state(
             settings: settings_view(settings, preview.specials),
             role_setup: RoleSetupView {
                 wolves: preview.wolves,
+                max_wolves: preview.max_wolves,
                 villagers: preview.villagers,
                 valid: preview.valid,
             },
@@ -407,6 +411,11 @@ fn knowledge(game: &Game, seat: &Seat) -> KnowledgeView {
         witch: (seat.role == Role::Witch).then(|| witch_view(game.witch_potions())),
         guard_last_target: if seat.role == Role::Guard {
             game.guard_last_target().map(PlayerId::as_uuid)
+        } else {
+            None
+        },
+        cupid_pair: if seat.role == Role::Cupid {
+            game.lovers().map(|pair| pair.map(PlayerId::as_uuid))
         } else {
             None
         },
@@ -577,6 +586,7 @@ fn settings_view(settings: &RoomSettings, roles: RoleToggles) -> SettingsView {
             jester: roles.jester,
         },
         roles_customized: settings.roles_customized(),
+        wolves_customized: settings.wolves_customized(),
         night_step_secs: settings.night_step_secs(),
         discussion_secs: settings.discussion_secs(),
         vote_secs: settings.vote_secs(),
@@ -795,7 +805,7 @@ mod tests {
         );
         assert_eq!(
             state["room"]["role_setup"],
-            json!({"wolves": 1, "villagers": 2, "valid": true})
+            json!({"wolves": 1, "max_wolves": 2, "villagers": 2, "valid": true})
         );
         assert_eq!(state["players"][0]["id"], host_id.as_str());
         assert_eq!(state["players"][1]["seat"], 1);
@@ -877,6 +887,40 @@ mod tests {
             .expect("có người tốt");
         let state = render(&lobby, Some(&session), villager.id);
         assert_eq!(state["you"]["knowledge"]["wolf_team"], json!([]));
+    }
+
+    #[test]
+    fn only_cupid_sees_the_whole_couple() {
+        let (mut lobby, members, mut rng) = lobby_of(9);
+        let game = lobby
+            .start_game(members[0].player_id, &mut rng)
+            .expect("đủ người");
+        let mut session = GameSession::start(game, Duration::from_secs(1));
+        let cupid = session
+            .game()
+            .seats()
+            .iter()
+            .find(|seat| seat.role == Role::Cupid)
+            .expect("9 người có Cupid")
+            .id;
+        let before = render(&lobby, Some(&session), cupid);
+        assert_eq!(before["you"]["knowledge"]["cupid_pair"], Value::Null);
+
+        for _ in 0..4 {
+            if session.game().lovers().is_none() {
+                session.skip(&mut rng).expect("bỏ qua được");
+            }
+        }
+        let pair = session.game().lovers().expect("máy đã ghép đôi");
+        for member in &members {
+            let state = render(&lobby, Some(&session), member.player_id);
+            let expected = if member.player_id == cupid {
+                json!(pair.map(PlayerId::as_uuid))
+            } else {
+                Value::Null
+            };
+            assert_eq!(state["you"]["knowledge"]["cupid_pair"], expected);
+        }
     }
 
     #[test]
