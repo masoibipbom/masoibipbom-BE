@@ -58,7 +58,7 @@ impl Cutscene {
             Cutscene::WinWerewolves => 11,
             Cutscene::WinVillage => 9,
             Cutscene::WinLovers => 9,
-            Cutscene::WinJester => 9,
+            Cutscene::WinJester => 12,
             Cutscene::NoWinner => 7,
         }
     }
@@ -712,6 +712,7 @@ mod tests {
         assert_eq!(Cutscene::NoLynch.secs(), 13);
         assert_eq!(Cutscene::WinWerewolves.secs(), 11);
         assert_eq!(Cutscene::WinVillage.secs(), 9);
+        assert_eq!(Cutscene::WinJester.secs(), 12);
         assert_eq!(Cutscene::NoWinner.secs(), 7);
     }
 

@@ -375,7 +375,7 @@ Mã: [src/realtime/game.rs](../../src/realtime/game.rs) (đồng hồ ván, ánh
 - Thời lượng pha: `role_reveal` 30 giây; mỗi bước đêm `night_step_secs`; `dawn` **5 giây sau video** (`DAWN_HOLD_SECS`, anh trai chốt); `hunter_shot` 20 giây; `discussion` `discussion_secs`; `vote` `vote_secs`.
 - Chuyển giữa các bước trong cùng một đêm không có cutscene.
 
-Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh trai giao ngày 2026-12-14 (nằm ở repo FE, `public/cutscenes/`; `dawn_no_death`, `lynch`, `night_falls`, `no_lynch`, `win_werewolves` được thay bản mới cùng ngày và đo lại) rồi làm tròn lên theo giây để video chắc chắn chiếu xong trước khi đồng hồ pha chạy. Đổi video thì cập nhật bảng này và mã:
+Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh trai giao ngày 2026-12-14 (nằm ở repo FE, `public/cutscenes/`; `dawn_no_death`, `lynch`, `night_falls`, `no_lynch`, `win_werewolves` được thay bản mới cùng ngày và đo lại; `win_jester` thêm và đo ngày 2026-12-15) rồi làm tròn lên theo giây để video chắc chắn chiếu xong trước khi đồng hồ pha chạy. Đổi video thì cập nhật bảng này và mã:
 
 | `cutscene` | Video thật | Server chờ |
 | --- | --- | --- |
@@ -389,7 +389,7 @@ Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh 
 | `lover_died` | 8,04 s | 9 s |
 | `win_werewolves` | 10,03 s | 11 s |
 | `win_village`, `win_lovers` | 8,04 s | 9 s |
-| `win_jester` | chưa có video | 9 s (tạm, đo lại khi có video) |
+| `win_jester` | 11,03 s | 12 s |
 | `no_winner` | 6,04 s | 7 s |
 
 | Khi | `cutscene` |
