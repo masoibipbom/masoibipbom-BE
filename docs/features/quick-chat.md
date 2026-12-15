@@ -1,10 +1,10 @@
 # Chat mẫu
 
-> **Trạng thái:** backend đã triển khai. Nút chat và bong bóng ở FE chưa có.
+> **Trạng thái:** đã triển khai ở cả backend và FE. Giao diện: `docs/features/quick-chat.md` trong repo `masoibipbom-FE`.
 
 ## Mục đích
 
-Người chơi bấm một câu có sẵn để gửi cho cả phòng, không tự gõ chữ. Câu chat hiện thành bong bóng cạnh người gửi vài giây rồi biến mất. Anh trai chốt luật ngày 2026-12-15.
+Người chơi bấm một câu có sẵn để gửi cho cả phòng, không tự gõ chữ. Câu chat hiện vài giây rồi biến mất. Anh trai chốt luật ngày 2026-12-15.
 
 ## Quy tắc
 
