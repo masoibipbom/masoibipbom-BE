@@ -66,7 +66,7 @@ Dùng khi cần dựng lại service, ví dụ chuyển workspace hoặc lỡ x�
 5. Bấm **Deploy Blueprint**, chờ sync xong.
 6. Mở service mới, vào tab **Environment** kiểm tra `DATABASE_URL` đã có giá trị. Thiếu thì thêm vào, lưu rồi deploy lại: app dừng ngay khi thiếu biến này.
 7. Kiểm tra `GET <URL service>/health/ready` trả `{"status":"ok"}`.
-8. URL `*.onrender.com` được Render gắn hậu tố ngẫu nhiên khi tên service đã có người dùng, nên URL có thể đổi. Cập nhật URL backend trong FE trên Vercel và bảng ở đầu tài liệu này.
+8. Service mới có thể nhận URL `*.onrender.com` kèm hậu tố khác, như lần tạo ngày 2026-12-15 nhận `-j0ok`. Cập nhật URL backend trong FE trên Vercel và bảng ở đầu tài liệu này.
 
 ### Lịch sử
 
