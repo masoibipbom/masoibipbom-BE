@@ -9,6 +9,9 @@ pub enum Role {
     Cupid,
     HalfWolf,
     Jester,
+    Traitor,
+    BearTamer,
+    Elder,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +31,13 @@ impl Role {
     pub fn is_werewolf(self) -> bool {
         self == Self::Werewolf
     }
+
+    pub fn loses_power_when_elder_lynched(self) -> bool {
+        matches!(
+            self,
+            Self::Seer | Self::Guard | Self::Witch | Self::Hunter | Self::BearTamer
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -39,6 +49,9 @@ pub struct RoleToggles {
     pub cupid: bool,
     pub half_wolf: bool,
     pub jester: bool,
+    pub traitor: bool,
+    pub bear_tamer: bool,
+    pub elder: bool,
 }
 
 impl RoleToggles {
@@ -51,6 +64,9 @@ impl RoleToggles {
             (self.cupid, Role::Cupid),
             (self.half_wolf, Role::HalfWolf),
             (self.jester, Role::Jester),
+            (self.traitor, Role::Traitor),
+            (self.bear_tamer, Role::BearTamer),
+            (self.elder, Role::Elder),
         ]
         .into_iter()
         .filter_map(|(on, role)| on.then_some(role))
@@ -70,6 +86,9 @@ pub struct RoleTogglesPatch {
     pub cupid: Option<bool>,
     pub half_wolf: Option<bool>,
     pub jester: Option<bool>,
+    pub traitor: Option<bool>,
+    pub bear_tamer: Option<bool>,
+    pub elder: Option<bool>,
 }
 
 impl RoleTogglesPatch {
@@ -82,6 +101,9 @@ impl RoleTogglesPatch {
             cupid: self.cupid.unwrap_or(base.cupid),
             half_wolf: self.half_wolf.unwrap_or(base.half_wolf),
             jester: self.jester.unwrap_or(base.jester),
+            traitor: self.traitor.unwrap_or(base.traitor),
+            bear_tamer: self.bear_tamer.unwrap_or(base.bear_tamer),
+            elder: self.elder.unwrap_or(base.elder),
         }
     }
 }
@@ -101,10 +123,44 @@ mod tests {
             Role::Cupid,
             Role::HalfWolf,
             Role::Jester,
+            Role::Traitor,
+            Role::BearTamer,
+            Role::Elder,
         ] {
             assert_eq!(role.alignment(), Alignment::Good, "{role:?}");
         }
         assert_eq!(Role::Werewolf.alignment(), Alignment::Evil);
+    }
+
+    #[test]
+    fn only_village_power_roles_lose_power_when_elder_is_lynched() {
+        let silenced: Vec<Role> = [
+            Role::Werewolf,
+            Role::Villager,
+            Role::Seer,
+            Role::Guard,
+            Role::Witch,
+            Role::Hunter,
+            Role::Cupid,
+            Role::HalfWolf,
+            Role::Jester,
+            Role::Traitor,
+            Role::BearTamer,
+            Role::Elder,
+        ]
+        .into_iter()
+        .filter(|role| role.loses_power_when_elder_lynched())
+        .collect();
+        assert_eq!(
+            silenced,
+            [
+                Role::Seer,
+                Role::Guard,
+                Role::Witch,
+                Role::Hunter,
+                Role::BearTamer
+            ]
+        );
     }
 
     #[test]

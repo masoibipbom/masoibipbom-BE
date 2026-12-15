@@ -314,6 +314,9 @@ pub fn suggested_roles(players: u8) -> RoleToggles {
         cupid: players >= 9,
         half_wolf: false,
         jester: false,
+        traitor: false,
+        bear_tamer: false,
+        elder: false,
     }
 }
 
@@ -345,6 +348,9 @@ mod tests {
             cupid,
             half_wolf: false,
             jester: false,
+            traitor: false,
+            bear_tamer: false,
+            elder: false,
         }
     }
 
@@ -751,5 +757,55 @@ mod tests {
         assert_eq!(setup.villagers, 1);
         let jesters = setup.deck().iter().filter(|&&r| r == Role::Jester).count();
         assert_eq!(jesters, 1);
+    }
+
+    #[test]
+    fn traitor_bear_tamer_and_elder_are_off_until_enabled_and_count_as_specials() {
+        let mut settings = RoomSettings::default();
+        for players in MIN_PLAYERS..=MAX_PLAYERS {
+            let roles = settings.roles_for(players);
+            assert!(
+                !roles.traitor && !roles.bear_tamer && !roles.elder,
+                "{players} người"
+            );
+        }
+        let patch = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                seer: Some(false),
+                guard: Some(false),
+                traitor: Some(true),
+                bear_tamer: Some(true),
+                elder: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        settings.apply(patch, 5).expect("hợp lệ");
+        let setup = settings
+            .role_setup(5)
+            .expect("1 Sói + 3 vai đặc biệt, còn 1 Dân");
+        assert_eq!(setup.wolves, 1);
+        assert_eq!(setup.villagers, 1);
+        let deck = setup.deck();
+        for role in [Role::Traitor, Role::BearTamer, Role::Elder] {
+            assert_eq!(deck.iter().filter(|&&r| r == role).count(), 1, "{role:?}");
+        }
+
+        let one_more = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                seer: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        settings.apply(one_more, 5).expect("lúc chỉnh luôn nhận");
+        assert_eq!(
+            settings.role_setup(5),
+            Err(GameError::NoVillagerLeft {
+                wolves: 1,
+                specials: 4,
+                players: 5
+            })
+        );
     }
 }

@@ -154,6 +154,9 @@ fn settings_json(record: &GameRecord) -> Value {
             "cupid": roles.cupid,
             "half_wolf": roles.half_wolf,
             "jester": roles.jester,
+            "traitor": roles.traitor,
+            "bear_tamer": roles.bear_tamer,
+            "elder": roles.elder,
         },
         "roles_customized": settings.roles_customized(),
         "wolves": settings.wolves(count),
@@ -182,6 +185,8 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
             witch_poison,
             seer_check,
             turned,
+            elder_survived,
+            bear_growl,
             suspicions: _,
             deaths,
         } => (
@@ -195,6 +200,8 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
                 "witch_poison": uuid(*witch_poison),
                 "seer_check": seer_check.map(seer_check_json),
                 "turned": uuid(*turned),
+                "elder_survived": uuid(*elder_survived),
+                "bear_growl": bear_growl,
                 "deaths": deaths_json(deaths),
             }),
         ),
@@ -202,6 +209,7 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
             day,
             votes,
             lynched,
+            powers_lost,
             deaths,
         } => (
             "vote_resolved",
@@ -209,6 +217,7 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
                 "day": day,
                 "votes": votes_json(votes),
                 "lynched": uuid(*lynched),
+                "powers_lost": powers_lost,
                 "deaths": deaths_json(deaths),
             }),
         ),
@@ -290,6 +299,9 @@ fn role_name(role: Role) -> &'static str {
         Role::Cupid => "cupid",
         Role::HalfWolf => "half_wolf",
         Role::Jester => "jester",
+        Role::Traitor => "traitor",
+        Role::BearTamer => "bear_tamer",
+        Role::Elder => "elder",
     }
 }
 
@@ -336,6 +348,8 @@ mod tests {
                 alignment: Alignment::Evil,
             }),
             turned: None,
+            elder_survived: None,
+            bear_growl: true,
             suspicions: BTreeMap::from([(victim, wolf)]),
             deaths: vec![Death {
                 player: victim,
@@ -354,9 +368,42 @@ mod tests {
                 "witch_poison": null,
                 "seer_check": { "target": wolf.as_uuid(), "alignment": "evil" },
                 "turned": null,
+                "elder_survived": null,
+                "bear_growl": true,
                 "deaths": [ { "player": victim.as_uuid(), "cause": "bitten" } ],
             })
         );
+    }
+
+    #[test]
+    fn elder_events_keep_survival_and_lost_powers() {
+        let (wolf, elder) = (PlayerId::generate(), PlayerId::generate());
+        let (_, night) = event_json(&LogEntry::NightResolved {
+            night: 1,
+            guard_target: None,
+            wolf_choices: BTreeMap::from([(wolf, elder)]),
+            bitten: Some(elder),
+            witch_saved: false,
+            witch_poison: None,
+            seer_check: None,
+            turned: None,
+            elder_survived: Some(elder),
+            bear_growl: false,
+            suspicions: BTreeMap::new(),
+            deaths: Vec::new(),
+        });
+        assert_eq!(night["elder_survived"], json!(elder.as_uuid()));
+        let (_, vote) = event_json(&LogEntry::VoteResolved {
+            day: 1,
+            votes: BTreeMap::from([(wolf, Some(elder))]),
+            lynched: Some(elder),
+            powers_lost: true,
+            deaths: vec![Death {
+                player: elder,
+                cause: DeathCause::Lynched,
+            }],
+        });
+        assert_eq!(vote["powers_lost"], true);
     }
 
     #[test]
@@ -366,6 +413,7 @@ mod tests {
             day: 1,
             votes: BTreeMap::from([(a, Some(b)), (b, None)]),
             lynched: None,
+            powers_lost: false,
             deaths: Vec::new(),
         });
         assert_eq!(kind, "vote_resolved");

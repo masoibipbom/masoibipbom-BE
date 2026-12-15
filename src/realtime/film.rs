@@ -77,6 +77,8 @@ enum FilmEntry {
         witch_poison: Option<Uuid>,
         seer_check: Option<SeerResultView>,
         turned: Option<Uuid>,
+        elder_survived: Option<Uuid>,
+        bear_growl: bool,
         suspicions: BTreeMap<Uuid, Uuid>,
         deaths: Vec<FilmDeath>,
     },
@@ -84,6 +86,7 @@ enum FilmEntry {
         day: u16,
         votes: BTreeMap<Uuid, Option<Uuid>>,
         lynched: Option<Uuid>,
+        powers_lost: bool,
         deaths: Vec<FilmDeath>,
     },
     HunterShot {
@@ -157,6 +160,8 @@ impl From<&LogEntry> for FilmEntry {
                 witch_poison,
                 seer_check,
                 turned,
+                elder_survived,
+                bear_growl,
                 suspicions,
                 deaths,
             } => Self::Night {
@@ -168,6 +173,8 @@ impl From<&LogEntry> for FilmEntry {
                 witch_poison: uuid(*witch_poison),
                 seer_check: seer_check.map(Into::into),
                 turned: uuid(*turned),
+                elder_survived: uuid(*elder_survived),
+                bear_growl: *bear_growl,
                 suspicions: uuid_map(suspicions),
                 deaths: film_deaths(deaths),
             },
@@ -175,6 +182,7 @@ impl From<&LogEntry> for FilmEntry {
                 day,
                 votes,
                 lynched,
+                powers_lost,
                 deaths,
             } => Self::Vote {
                 day: *day,
@@ -183,6 +191,7 @@ impl From<&LogEntry> for FilmEntry {
                     .map(|(voter, target)| (voter.as_uuid(), uuid(*target)))
                     .collect(),
                 lynched: uuid(*lynched),
+                powers_lost: *powers_lost,
                 deaths: film_deaths(deaths),
             },
             LogEntry::HunterShot {
@@ -252,6 +261,7 @@ mod tests {
             day,
             votes: BTreeMap::new(),
             lynched: None,
+            powers_lost: false,
             deaths: Vec::new(),
         })
     }
@@ -313,6 +323,8 @@ mod tests {
                 witch_poison: None,
                 seer_check: None,
                 turned: None,
+                elder_survived: None,
+                bear_growl: true,
                 suspicions: BTreeMap::from([(victim, wolf)]),
                 deaths: vec![Death {
                     player: victim,
@@ -335,10 +347,65 @@ mod tests {
                     "witch_poison": null,
                     "seer_check": null,
                     "turned": null,
+                    "elder_survived": null,
+                    "bear_growl": true,
                     "suspicions": { victim.as_uuid().to_string(): wolf.as_uuid() },
                     "deaths": [{ "player": victim.as_uuid(), "cause": "bitten" }],
                 }],
             })
         );
+    }
+
+    #[test]
+    fn elder_survival_and_lost_powers_reach_the_film() {
+        let (wolf, elder, hunter) = (
+            PlayerId::generate(),
+            PlayerId::generate(),
+            PlayerId::generate(),
+        );
+        let film = FilmView::new(
+            Vec::new(),
+            &[
+                logged(LogEntry::NightResolved {
+                    night: 1,
+                    guard_target: None,
+                    wolf_choices: BTreeMap::from([(wolf, elder)]),
+                    bitten: Some(elder),
+                    witch_saved: false,
+                    witch_poison: None,
+                    seer_check: None,
+                    turned: None,
+                    elder_survived: Some(elder),
+                    bear_growl: false,
+                    suspicions: BTreeMap::new(),
+                    deaths: Vec::new(),
+                }),
+                logged(LogEntry::VoteResolved {
+                    day: 1,
+                    votes: BTreeMap::from([(wolf, Some(elder))]),
+                    lynched: Some(elder),
+                    powers_lost: true,
+                    deaths: vec![
+                        Death {
+                            player: elder,
+                            cause: DeathCause::Lynched,
+                        },
+                        Death {
+                            player: hunter,
+                            cause: DeathCause::Heartbreak,
+                        },
+                    ],
+                }),
+            ],
+            &VecDeque::new(),
+        );
+        let value = serde_json::to_value(film).expect("serialize được");
+        assert_eq!(
+            value["entries"][0]["elder_survived"],
+            json!(elder.as_uuid())
+        );
+        assert_eq!(value["entries"][0]["deaths"], json!([]));
+        assert_eq!(value["entries"][1]["kind"], "vote");
+        assert_eq!(value["entries"][1]["powers_lost"], true);
     }
 }

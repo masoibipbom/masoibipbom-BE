@@ -72,6 +72,8 @@ fn sample_record() -> GameRecord {
                     witch_poison: None,
                     seer_check: None,
                     turned: None,
+                    elder_survived: None,
+                    bear_growl: false,
                     suspicions: BTreeMap::new(),
                     deaths: vec![Death {
                         player: villager,
@@ -89,6 +91,7 @@ fn sample_record() -> GameRecord {
                         .map(|&voter| (voter, Some(wolf)))
                         .collect(),
                     lynched: Some(wolf),
+                    powers_lost: false,
                     deaths: vec![Death {
                         player: wolf,
                         cause: DeathCause::Lynched,
@@ -283,4 +286,38 @@ async fn jester_win_is_saved() {
         Some("jester")
     );
     assert_eq!(winners, [("jester".to_owned(),)]);
+}
+
+#[tokio::test]
+#[ignore = "cần PostgreSQL: đặt TEST_DATABASE_URL"]
+async fn traitor_bear_tamer_and_elder_roles_are_saved() {
+    let pool = test_pool().await;
+    let mut record = sample_record();
+    let new_roles = [(1, Role::Traitor), (2, Role::BearTamer), (3, Role::Elder)];
+    for player in &mut record.players {
+        if let Some(&(_, role)) = new_roles.iter().find(|(seat, _)| *seat == player.seat) {
+            player.role = role;
+        }
+    }
+    let id = record.id.as_uuid();
+
+    let saved = save_game(&pool, &record).await;
+    let roles: Vec<(i16, String)> = sqlx::query_as(
+        "SELECT seat, role FROM game_players WHERE game_id = $1 AND seat BETWEEN 1 AND 3 ORDER BY seat",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .expect("đọc game_players");
+    delete_game(&pool, id).await;
+
+    assert!(saved.expect("ghi được"));
+    assert_eq!(
+        roles,
+        [
+            (1, "traitor".to_owned()),
+            (2, "bear_tamer".to_owned()),
+            (3, "elder".to_owned()),
+        ]
+    );
 }

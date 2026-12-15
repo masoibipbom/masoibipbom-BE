@@ -33,6 +33,10 @@ impl Seat {
         self.role.is_werewolf() || (self.role == Role::HalfWolf && self.turned)
     }
 
+    pub fn sides_with_wolves(&self) -> bool {
+        self.is_wolf() || self.role == Role::Traitor
+    }
+
     pub fn alignment(&self) -> Alignment {
         if self.is_wolf() {
             Alignment::Evil
@@ -146,6 +150,9 @@ pub struct Game {
     pub(super) nights_started: u16,
     pub(super) last_deaths: Vec<PlayerId>,
     pub(super) suspects: Vec<PlayerId>,
+    pub(super) bear_growl: bool,
+    pub(super) elder_bitten: bool,
+    pub(super) powers_lost: bool,
     pub(super) phase: Phase,
     pub(super) log: Vec<LogEntry>,
 }
@@ -181,6 +188,9 @@ impl Game {
             nights_started: 0,
             last_deaths: Vec::new(),
             suspects: Vec::new(),
+            bear_growl: false,
+            elder_bitten: false,
+            powers_lost: false,
             log: Vec::new(),
             phase: Phase::RoleReveal {
                 ready: BTreeSet::new(),
@@ -202,6 +212,22 @@ impl Game {
 
     pub fn suspects(&self) -> &[PlayerId] {
         &self.suspects
+    }
+
+    pub fn bear_growl(&self) -> bool {
+        self.bear_growl
+    }
+
+    pub fn elder_bitten(&self) -> bool {
+        self.elder_bitten
+    }
+
+    pub fn powers_lost(&self) -> bool {
+        self.powers_lost
+    }
+
+    pub fn has_power(&self, role: Role) -> bool {
+        !(self.powers_lost && role.loses_power_when_elder_lynched())
     }
 
     pub fn seats(&self) -> &[Seat] {

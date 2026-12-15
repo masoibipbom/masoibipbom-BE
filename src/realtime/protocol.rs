@@ -295,6 +295,9 @@ struct RoleTogglesData {
     cupid: Option<bool>,
     half_wolf: Option<bool>,
     jester: Option<bool>,
+    traitor: Option<bool>,
+    bear_tamer: Option<bool>,
+    elder: Option<bool>,
 }
 
 pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
@@ -474,6 +477,9 @@ impl From<SettingsData> for SettingsPatch {
                     cupid: toggles.cupid,
                     half_wolf: toggles.half_wolf,
                     jester: toggles.jester,
+                    traitor: toggles.traitor,
+                    bear_tamer: toggles.bear_tamer,
+                    elder: toggles.elder,
                 }),
             }),
             wolves: data.wolves.map(saturate_u8),
@@ -567,6 +573,9 @@ mod tests {
                         cupid: None,
                         half_wolf: None,
                         jester: Some(true),
+                        traitor: Some(true),
+                        bear_tamer: Some(false),
+                        elder: None,
                     })),
                     wolves: Some(2),
                     night_step_secs: Some(20),
@@ -587,6 +596,9 @@ mod tests {
                         cupid: None,
                         half_wolf: None,
                         jester: Some(true),
+                        traitor: Some(true),
+                        bear_tamer: Some(false),
+                        elder: None,
                     })),
                     wolves: Some(2),
                     night_step_secs: Some(20),
@@ -868,7 +880,7 @@ mod tests {
         let patch = settings_patch(json!({
             "vote_secs": 45,
             "moderator_mode": "host_spectates",
-            "roles": {"cupid": true, "half_wolf": true}
+            "roles": {"cupid": true, "half_wolf": true, "bear_tamer": true, "elder": false}
         }));
         assert_eq!(patch.vote_secs, Some(45));
         assert_eq!(patch.moderator_mode, Some(ModeratorMode::HostSpectates));
@@ -877,6 +889,8 @@ mod tests {
             Some(RolesPatch::Custom(RoleTogglesPatch {
                 cupid: Some(true),
                 half_wolf: Some(true),
+                bear_tamer: Some(true),
+                elder: Some(false),
                 ..RoleTogglesPatch::default()
             }))
         );

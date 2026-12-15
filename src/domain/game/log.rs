@@ -20,6 +20,8 @@ pub enum LogEntry {
         witch_poison: Option<PlayerId>,
         seer_check: Option<SeerResult>,
         turned: Option<PlayerId>,
+        elder_survived: Option<PlayerId>,
+        bear_growl: bool,
         suspicions: BTreeMap<PlayerId, PlayerId>,
         deaths: Vec<Death>,
     },
@@ -27,6 +29,7 @@ pub enum LogEntry {
         day: u16,
         votes: BTreeMap<PlayerId, Option<PlayerId>>,
         lynched: Option<PlayerId>,
+        powers_lost: bool,
         deaths: Vec<Death>,
     },
     HunterShot {

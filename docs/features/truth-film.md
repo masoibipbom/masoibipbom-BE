@@ -33,11 +33,11 @@ Message `film` được gửi:
         "guard_target": "…", "wolf_choices": { "<wolf>": "<target>" }, "bitten": "…",
         "witch_saved": false, "witch_poison": null,
         "seer_check": { "target": "…", "alignment": "evil" },
-        "turned": null,
+        "turned": null, "elder_survived": null, "bear_growl": false,
         "suspicions": { "<người nghi>": "<người bị nghi>" },
         "deaths": [{ "player": "…", "cause": "bitten" }]
       },
-      { "kind": "vote", "day": 1, "votes": { "<voter>": "<target> | null" }, "lynched": "…", "deaths": [] },
+      { "kind": "vote", "day": 1, "votes": { "<voter>": "<target> | null" }, "lynched": "…", "powers_lost": false, "deaths": [] },
       { "kind": "hunter_shot", "hunter": "…", "target": "…", "random": false, "deaths": [] }
     ]
   }
@@ -45,7 +45,7 @@ Message `film` được gửi:
 ```
 
 - `players` chỉ gồm người chơi, không có quản trò đứng ngoài. `seat` giống `state.players[].seat`.
-- `role` là vai lúc chia. Bán sói hóa Sói từ mục `night` có `turned` là người đó.
+- `role` là vai lúc chia. Bán sói hóa Sói từ mục `night` có `turned` là người đó. Già làng sống sót qua lần cắn đầu từ mục `night` có `elder_survived` là người đó; gấu gầm sáng nào thì mục `night` đó có `bear_growl: true`; làng treo Già làng thì mục `vote` có `powers_lost: true`.
 - `entries` xếp theo thứ tự xảy ra. Câu chat nằm giữa hai sự kiện mà nó được gửi ở giữa; `at_night` là `true` khi gửi trong pha `night`.
 - Ý nghĩa các trường còn lại giống nhật ký ở [game-history.md](game-history.md#game_events).
 
@@ -63,7 +63,7 @@ Không thêm bảng hay migration. Chat và ai nghi ai chỉ nằm trong RAM t�
 
 Không cần DB:
 
-- `cargo test --lib`: thứ tự chat xen giữa sự kiện, hình dạng mục `night`.
+- `cargo test --lib`: thứ tự chat xen giữa sự kiện, hình dạng mục `night`, Già làng sống sót và mất năng lực trong phim.
 - `cargo test --test game`: phim của ván đủ và ván bị `end_game`, gửi lại khi kết nối lại, chat sau hết ván không lọt vào.
 
 ## Giới hạn

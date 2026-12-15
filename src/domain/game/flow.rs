@@ -203,12 +203,12 @@ impl Game {
         let others = alive.len() - wolves;
         if wolves > 0 && wolves >= others {
             return Some(self.result(Winner::Werewolves, |seat| {
-                seat.is_wolf() && !in_cross(seat.id)
+                seat.sides_with_wolves() && !in_cross(seat.id)
             }));
         }
         if wolves == 0 {
             return Some(self.result(Winner::Village, |seat| {
-                !seat.is_wolf()
+                !seat.sides_with_wolves()
                     && seat.role != Role::Jester
                     && !in_cross(seat.id)
                     && !(cross.is_some() && seat.role == Role::Cupid)
@@ -227,7 +227,7 @@ impl Game {
             }
             self.mark_dead(death.player);
             deaths.push(death);
-            if self.role_of(death.player) == Some(Role::Hunter) {
+            if self.role_of(death.player) == Some(Role::Hunter) && self.has_power(Role::Hunter) {
                 hunter = Some(death.player);
             }
             if let Some(lover) = self.lover_of(death.player)
@@ -261,6 +261,7 @@ impl Game {
                 day,
                 votes,
                 lynched: None,
+                powers_lost: false,
                 deaths: Vec::new(),
             });
             self.last_deaths.clear();
@@ -269,6 +270,10 @@ impl Game {
             return Ok(events);
         };
 
+        let elder_lynched = self.role_of(player) == Some(Role::Elder);
+        if elder_lynched {
+            self.powers_lost = true;
+        }
         let report = self.kill(vec![Death {
             player,
             cause: DeathCause::Lynched,
@@ -277,6 +282,7 @@ impl Game {
             day,
             votes,
             lynched: Some(player),
+            powers_lost: elder_lynched,
             deaths: report.deaths.clone(),
         });
         let deaths: Vec<PlayerId> = report.deaths.iter().map(|death| death.player).collect();
@@ -356,8 +362,11 @@ impl Game {
 
     fn cross_faction_lovers(&self) -> Option<[PlayerId; 2]> {
         let [a, b] = self.lovers?;
-        let (wolf_a, wolf_b) = (self.seat(a)?.is_wolf(), self.seat(b)?.is_wolf());
-        (wolf_a != wolf_b).then_some([a, b])
+        let (seat_a, seat_b) = (self.seat(a)?, self.seat(b)?);
+        if seat_a.role == Role::Traitor || seat_b.role == Role::Traitor {
+            return None;
+        }
+        (seat_a.is_wolf() != seat_b.is_wolf()).then_some([a, b])
     }
 
     fn result(&self, winner: Winner, wins: impl Fn(&Seat) -> bool) -> GameResult {
@@ -636,6 +645,8 @@ mod tests {
                         alignment: Role::Werewolf.alignment(),
                     }),
                     turned: None,
+                    elder_survived: None,
+                    bear_growl: false,
                     suspicions: BTreeMap::new(),
                     deaths: vec![
                         Death {
@@ -677,6 +688,7 @@ mod tests {
                     day: 1,
                     votes,
                     lynched: Some(ids[3]),
+                    powers_lost: false,
                     deaths: vec![Death {
                         player: ids[3],
                         cause: DeathCause::Lynched,
@@ -1137,5 +1149,241 @@ mod tests {
         let result = game.check_win().expect("1 Sói, 1 Gã hề");
         assert_eq!(result.winner, Some(Winner::Werewolves));
         assert_eq!(result.winners, [ids[0]]);
+    }
+
+    const WITH_TRAITOR: [Role; 6] = [
+        Role::Werewolf,
+        Role::Traitor,
+        Role::Cupid,
+        Role::Seer,
+        Role::Villager,
+        Role::Villager,
+    ];
+
+    #[test]
+    fn traitor_counts_with_the_others_and_wins_with_the_wolves() {
+        let (mut game, ids) = game(&WITH_TRAITOR);
+        for &dead in &ids[2..5] {
+            game.mark_dead(dead);
+        }
+        assert_eq!(game.check_win(), None, "1 Sói với Kẻ phản bội và 1 Dân");
+        game.mark_dead(ids[5]);
+        let result = game.check_win().expect("1 Sói, 1 Kẻ phản bội");
+        assert_eq!(result.winner, Some(Winner::Werewolves));
+        assert_eq!(result.winners, [ids[0], ids[1]]);
+    }
+
+    #[test]
+    fn dead_traitor_still_wins_with_the_wolves() {
+        let (mut game, ids) = game(&WITH_TRAITOR);
+        let mut rng = rng();
+        game.mark_dead(ids[1]);
+        game.mark_dead(ids[2]);
+        game.mark_dead(ids[4]);
+        start_vote(&mut game);
+        vote_all(&mut game, ids[3]);
+        let result = winner(&game.advance(&mut rng).expect("hợp lệ"))
+            .cloned()
+            .expect("1 Sói, 1 Dân");
+        assert_eq!(result.winner, Some(Winner::Werewolves));
+        assert_eq!(result.winners, [ids[0], ids[1]]);
+    }
+
+    #[test]
+    fn living_traitor_loses_when_the_wolves_are_gone() {
+        let (mut game, ids) = game(&WITH_TRAITOR);
+        let mut rng = rng();
+        start_vote(&mut game);
+        vote_all(&mut game, ids[0]);
+        let result = winner(&game.advance(&mut rng).expect("hợp lệ"))
+            .cloned()
+            .expect("hết Sói");
+        assert!(game.is_alive(ids[1]));
+        assert_eq!(result.winner, Some(Winner::Village));
+        assert_eq!(result.winners, ids[2..].to_vec());
+    }
+
+    #[test]
+    fn traitor_paired_with_a_wolf_wins_with_the_pack() {
+        let (mut game, ids) = game(&WITH_TRAITOR);
+        game.lovers = Some([ids[0], ids[1]]);
+        assert_eq!(game.cross_faction_lovers(), None);
+        for &dead in &ids[2..] {
+            game.mark_dead(dead);
+        }
+        let result = game.check_win().expect("chỉ còn cặp Sói và Kẻ phản bội");
+        assert_eq!(result.winner, Some(Winner::Werewolves));
+        assert_eq!(result.winners, [ids[0], ids[1]]);
+    }
+
+    #[test]
+    fn traitor_paired_with_a_villager_never_forms_a_cross_faction_couple() {
+        let (mut game, ids) = game(&WITH_TRAITOR);
+        game.lovers = Some([ids[1], ids[4]]);
+        assert_eq!(game.cross_faction_lovers(), None);
+
+        game.mark_dead(ids[0]);
+        game.mark_dead(ids[2]);
+        game.mark_dead(ids[3]);
+        game.mark_dead(ids[5]);
+        let result = game.check_win().expect("chỉ còn cặp đôi, hết Sói");
+        assert_eq!(result.winner, Some(Winner::Village), "không phải Cặp đôi");
+        assert_eq!(
+            result.winners,
+            [ids[2], ids[3], ids[4], ids[5]],
+            "Dân trong cặp và Cupid thắng cùng làng, Kẻ phản bội thua"
+        );
+    }
+
+    #[test]
+    fn traitor_and_villager_lovers_split_when_the_wolves_win() {
+        let (mut game, ids) = game(&WITH_TRAITOR);
+        game.lovers = Some([ids[1], ids[4]]);
+        for &dead in &ids[1..5] {
+            game.mark_dead(dead);
+        }
+        let result = game.check_win().expect("1 Sói, 1 Dân");
+        assert_eq!(result.winner, Some(Winner::Werewolves));
+        assert_eq!(
+            result.winners,
+            [ids[0], ids[1]],
+            "người yêu là Dân thì thua"
+        );
+    }
+
+    const WITH_ELDER: [Role; 7] = [
+        Role::Werewolf,
+        Role::Elder,
+        Role::Hunter,
+        Role::Seer,
+        Role::BearTamer,
+        Role::Villager,
+        Role::Villager,
+    ];
+    const ELDER: usize = 1;
+    const HUNTER: usize = 2;
+
+    fn vote_log(game: &mut Game) -> bool {
+        game.take_log()
+            .into_iter()
+            .rev()
+            .find_map(|entry| match entry {
+                LogEntry::VoteResolved { powers_lost, .. } => Some(powers_lost),
+                _ => None,
+            })
+            .expect("có bản ghi bỏ phiếu")
+    }
+
+    #[test]
+    fn lynching_the_elder_strips_village_powers_for_the_rest_of_the_game() {
+        let (mut game, ids) = game(&WITH_ELDER);
+        let mut rng = rng();
+        start_vote(&mut game);
+        vote_all(&mut game, ids[ELDER]);
+        let events = game.advance(&mut rng).expect("hợp lệ");
+        assert!(matches!(
+            events.as_slice(),
+            [GameEvent::Lynched { .. }, GameEvent::NightFell { .. }]
+        ));
+        assert!(game.powers_lost());
+        assert!(vote_log(&mut game));
+        for role in [
+            Role::Seer,
+            Role::Guard,
+            Role::Witch,
+            Role::Hunter,
+            Role::BearTamer,
+        ] {
+            assert!(!game.has_power(role), "{role:?}");
+        }
+        for role in [Role::Werewolf, Role::Cupid, Role::HalfWolf, Role::Traitor] {
+            assert!(game.has_power(role), "{role:?}");
+        }
+
+        start_vote(&mut game);
+        vote_all(&mut game, ids[HUNTER]);
+        let events = game.advance(&mut rng).expect("hợp lệ");
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, GameEvent::HunterMustShoot { .. })),
+            "Thợ săn mất năng lực thì không bắn: {events:?}"
+        );
+        assert!(game.powers_lost(), "mất tới hết ván");
+        assert!(!vote_log(&mut game), "chỉ lần treo Già làng mới ghi");
+    }
+
+    #[test]
+    fn hunter_lover_dying_with_the_lynched_elder_cannot_shoot() {
+        let (mut game, ids) = game(&WITH_ELDER);
+        let mut rng = rng();
+        game.lovers = Some([ids[ELDER], ids[HUNTER]]);
+        start_vote(&mut game);
+        vote_all(&mut game, ids[ELDER]);
+        assert_eq!(
+            game.advance(&mut rng),
+            Ok(vec![
+                GameEvent::Lynched {
+                    player: ids[ELDER],
+                    deaths: vec![ids[ELDER], ids[HUNTER]]
+                },
+                GameEvent::NightFell {
+                    night: 2,
+                    step: NightStep::Wolves
+                }
+            ])
+        );
+    }
+
+    #[test]
+    fn elder_dying_with_a_lynched_lover_brings_no_penalty() {
+        let (mut game, ids) = game(&WITH_ELDER);
+        let mut rng = rng();
+        game.lovers = Some([ids[ELDER], ids[5]]);
+        start_vote(&mut game);
+        vote_all(&mut game, ids[5]);
+        game.advance(&mut rng).expect("hợp lệ");
+        assert!(!game.is_alive(ids[ELDER]));
+        assert!(!game.powers_lost());
+        assert!(!vote_log(&mut game));
+    }
+
+    #[test]
+    fn elder_shot_by_the_hunter_brings_no_penalty() {
+        let (mut game, ids) = game(&WITH_ELDER);
+        let mut rng = rng();
+        start_vote(&mut game);
+        vote_all(&mut game, ids[HUNTER]);
+        game.advance(&mut rng).expect("treo Thợ săn");
+        game.hunter_shoot(ids[HUNTER], ids[ELDER])
+            .expect("bắn Già làng");
+        assert!(!game.is_alive(ids[ELDER]));
+        assert!(!game.powers_lost());
+    }
+
+    #[test]
+    fn bear_growl_is_decided_before_the_hunter_shoots() {
+        let roles = [
+            Role::Hunter,
+            Role::BearTamer,
+            Role::Werewolf,
+            Role::Seer,
+            Role::Villager,
+            Role::Villager,
+        ];
+        let (mut game, ids) = game(&roles);
+        let mut rng = rng();
+        game.submit_night_action(ids[2], NightAction::WolfChoose { target: ids[0] })
+            .expect("hợp lệ");
+        game.advance(&mut rng).expect("bước Tiên tri");
+        game.advance(&mut rng).expect("trời sáng");
+        assert!(game.bear_growl());
+        game.advance(&mut rng).expect("Thợ săn tới lượt");
+        let events = game.hunter_shoot(ids[0], ids[2]).expect("bắn Sói");
+        assert_eq!(
+            winner(&events).map(|result| result.winner),
+            Some(Some(Winner::Village))
+        );
+        assert!(game.bear_growl(), "không tính lại sau phát bắn");
     }
 }

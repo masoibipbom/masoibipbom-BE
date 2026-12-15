@@ -58,7 +58,7 @@
 │   ├── game.rs                # nhiều client giả chơi trọn ván với đồng hồ chạy nhanh, không cần DB
 │   ├── health_db.rs           # test với PostgreSQL thật (#[ignore] mặc định)
 │   └── history_db.rs          # lưu lịch sử ván vào PostgreSQL thật (#[ignore] mặc định)
-├── docs/                      # tài liệu chi tiết (file này, shared-functions, features/)
+├── docs/                      # tài liệu chi tiết (file này, shared-functions, features/; plans/ là kế hoạch chưa triển khai)
 ├── Dockerfile                 # multi-stage → distroless/cc, user nonroot
 ├── docker-compose.yml         # Postgres local (+ API)
 └── .github/workflows/ci.yml   # fmt + clippy + test (kèm Postgres service)

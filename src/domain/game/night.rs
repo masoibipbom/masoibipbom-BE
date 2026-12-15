@@ -192,6 +192,7 @@ impl Game {
         }
         self.nights_started += 1;
         self.suspects.clear();
+        self.bear_growl = false;
         let number = self.nights_started;
         let step = NightStep::ORDER
             .into_iter()
@@ -219,7 +220,7 @@ impl Game {
         let step = night.step;
         let is_actor = match step {
             NightStep::Wolves => seat.is_wolf(),
-            _ => seat.role == step.actor_role(),
+            _ => seat.role == step.actor_role() && self.has_power(seat.role),
         };
 
         let submitted = if is_actor && step == NightStep::Wolves {
@@ -435,12 +436,16 @@ impl Game {
 
         let mut primary: Vec<Death> = Vec::new();
         let mut turned = None;
+        let mut elder_survived = None;
         if let Some(bitten) = night.bitten
             && night.guard_target != Some(bitten)
             && !night.witch_save
         {
-            if self.turns_when_bitten(bitten) && night.witch_poison != Some(bitten) {
+            let poisoned = night.witch_poison == Some(bitten);
+            if self.turns_when_bitten(bitten) && !poisoned {
                 turned = Some(bitten);
+            } else if self.survives_bite(bitten) {
+                elder_survived = (!poisoned).then_some(bitten);
             } else {
                 primary.push(Death {
                     player: bitten,
@@ -450,6 +455,9 @@ impl Game {
         }
         if let Some(player) = turned {
             self.turn_into_wolf(player);
+        }
+        if elder_survived.is_some() {
+            self.elder_bitten = true;
         }
         if let Some(poisoned) = night.witch_poison
             && primary.iter().all(|death| death.player != poisoned)
@@ -470,6 +478,7 @@ impl Game {
         if self.settings.announce_suspects() {
             self.suspects = self.most_suspected(&night.suspicions);
         }
+        self.bear_growl = self.bear_growls();
         self.log.push(LogEntry::NightResolved {
             night: night.number,
             guard_target: night.guard_target,
@@ -479,6 +488,8 @@ impl Game {
             witch_poison: night.witch_poison,
             seer_check: night.seer_check,
             turned,
+            elder_survived,
+            bear_growl: self.bear_growl,
             suspicions: night.suspicions,
             deaths: deaths.clone(),
         });
@@ -528,6 +539,28 @@ impl Game {
     fn turns_when_bitten(&self, player: PlayerId) -> bool {
         self.seat(player)
             .is_some_and(|seat| seat.role == Role::HalfWolf && !seat.turned)
+    }
+
+    fn survives_bite(&self, player: PlayerId) -> bool {
+        !self.elder_bitten && self.role_of(player) == Some(Role::Elder)
+    }
+
+    fn bear_growls(&self) -> bool {
+        if !self.has_power(Role::BearTamer) {
+            return false;
+        }
+        let count = self.seats.len();
+        self.seats
+            .iter()
+            .enumerate()
+            .filter(|(_, seat)| seat.alive && seat.role == Role::BearTamer)
+            .any(|(index, _)| {
+                [(index + count - 1) % count, (index + 1) % count]
+                    .into_iter()
+                    .filter(|&neighbor| neighbor != index)
+                    .filter_map(|neighbor| self.seats.get(neighbor))
+                    .any(|seat| seat.alive && seat.is_wolf())
+            })
     }
 
     fn witch_sees_bite(&self) -> bool {
@@ -1438,5 +1471,327 @@ mod tests {
             game.seer_results().last().map(|result| result.alignment),
             Some(Alignment::Good)
         );
+    }
+
+    #[test]
+    fn traitor_only_gets_decoys_is_not_in_the_pack_and_looks_good_to_the_seer() {
+        let (mut game, ids) = Game::for_test(
+            &[
+                Role::Werewolf,
+                Role::Traitor,
+                Role::Seer,
+                Role::Villager,
+                Role::Villager,
+            ],
+            RoomSettings::default(),
+        );
+        let mut rng = rng();
+        let traitor_prompt = game.night_prompt(ids[1]).expect("còn sống");
+        assert_eq!(traitor_prompt.action, PromptAction::Decoy, "bước Sói");
+        assert!(traitor_prompt.wolf_choices.is_empty());
+        game.submit_night_action(ids[0], NightAction::WolfChoose { target: ids[1] })
+            .expect("Sói không biết ai là Kẻ phản bội nên cắn được");
+        decoy_everyone_else(&mut game);
+        assert!(
+            game.night_step_complete(),
+            "Kẻ phản bội không phải thống nhất cùng bầy"
+        );
+        advance_to(&mut game, NightStep::Seer, &mut rng);
+        game.submit_night_action(ids[2], NightAction::SeerCheck { target: ids[1] })
+            .expect("soi hợp lệ");
+        assert_eq!(
+            game.seer_results().last().map(|result| result.alignment),
+            Some(Alignment::Good)
+        );
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_eq!(deaths(&outcome), [ids[1]], "Sói cắn nhầm đồng minh");
+    }
+
+    const ELDER_GAME: [Role; 6] = [
+        Role::Werewolf,
+        Role::Elder,
+        Role::Guard,
+        Role::Witch,
+        Role::Villager,
+        Role::Villager,
+    ];
+    const ELDER_WOLF: usize = 0;
+    const ELDER: usize = 1;
+    const ELDER_GUARD: usize = 2;
+    const ELDER_WITCH: usize = 3;
+
+    fn elder_game() -> (Game, Vec<PlayerId>) {
+        Game::for_test(&ELDER_GAME, RoomSettings::default())
+    }
+
+    fn bite_elder(game: &mut Game, ids: &[PlayerId], rng: &mut StdRng) {
+        advance_to(game, NightStep::Wolves, rng);
+        game.submit_night_action(
+            ids[ELDER_WOLF],
+            NightAction::WolfChoose { target: ids[ELDER] },
+        )
+        .expect("Sói chọn hợp lệ");
+    }
+
+    fn night_log(game: &mut Game) -> (Option<PlayerId>, bool) {
+        game.take_log()
+            .into_iter()
+            .rev()
+            .find_map(|entry| match entry {
+                LogEntry::NightResolved {
+                    elder_survived,
+                    bear_growl,
+                    ..
+                } => Some((elder_survived, bear_growl)),
+                _ => None,
+            })
+            .expect("có bản ghi đêm")
+    }
+
+    #[test]
+    fn elder_survives_the_first_bite_and_dies_on_the_second() {
+        let (mut game, ids) = elder_game();
+        let mut rng = rng();
+        bite_elder(&mut game, &ids, &mut rng);
+        let outcome = finish_night(&mut game, &mut rng);
+        assert!(deaths(&outcome).is_empty(), "không ai chết");
+        assert!(game.is_alive(ids[ELDER]));
+        assert!(game.elder_bitten());
+        assert_eq!(night_log(&mut game), (Some(ids[ELDER]), false));
+
+        next_night(&mut game);
+        bite_elder(&mut game, &ids, &mut rng);
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_eq!(
+            outcome.deaths,
+            [Death {
+                player: ids[ELDER],
+                cause: DeathCause::Bitten,
+            }]
+        );
+        assert_eq!(night_log(&mut game).0, None);
+    }
+
+    #[test]
+    fn guarded_or_saved_elder_keeps_the_spare_life() {
+        let (mut game, ids) = elder_game();
+        let mut rng = rng();
+        game.submit_night_action(
+            ids[ELDER_GUARD],
+            NightAction::GuardProtect { target: ids[ELDER] },
+        )
+        .expect("Bảo vệ hợp lệ");
+        bite_elder(&mut game, &ids, &mut rng);
+        let outcome = finish_night(&mut game, &mut rng);
+        assert!(deaths(&outcome).is_empty());
+        assert!(!game.elder_bitten(), "vết cắn không trúng");
+        assert_eq!(night_log(&mut game).0, None);
+
+        let (mut game, ids) = elder_game();
+        bite_elder(&mut game, &ids, &mut rng);
+        advance_to(&mut game, NightStep::Witch, &mut rng);
+        game.submit_night_action(
+            ids[ELDER_WITCH],
+            NightAction::WitchAct {
+                save: true,
+                poison: None,
+            },
+        )
+        .expect("cứu hợp lệ");
+        let outcome = finish_night(&mut game, &mut rng);
+        assert!(deaths(&outcome).is_empty());
+        assert!(!game.elder_bitten(), "được cứu nên vẫn còn mạng dự phòng");
+
+        next_night(&mut game);
+        bite_elder(&mut game, &ids, &mut rng);
+        let outcome = finish_night(&mut game, &mut rng);
+        assert!(deaths(&outcome).is_empty(), "lần cắn trúng đầu tiên");
+        assert!(game.elder_bitten());
+    }
+
+    #[test]
+    fn elder_bitten_and_poisoned_the_same_night_dies_of_poison() {
+        let (mut game, ids) = elder_game();
+        let mut rng = rng();
+        bite_elder(&mut game, &ids, &mut rng);
+        advance_to(&mut game, NightStep::Witch, &mut rng);
+        game.submit_night_action(
+            ids[ELDER_WITCH],
+            NightAction::WitchAct {
+                save: false,
+                poison: Some(ids[ELDER]),
+            },
+        )
+        .expect("độc hợp lệ");
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_eq!(
+            outcome.deaths,
+            [Death {
+                player: ids[ELDER],
+                cause: DeathCause::Poisoned,
+            }]
+        );
+        assert!(!game.powers_lost(), "chết vì độc không bị phạt");
+        assert_eq!(night_log(&mut game).0, None);
+    }
+
+    #[test]
+    fn roles_without_power_get_decoys_but_keep_their_step_and_old_results() {
+        let (mut game, ids) = Game::for_test(
+            &[
+                Role::Werewolf,
+                Role::Seer,
+                Role::Guard,
+                Role::Witch,
+                Role::Villager,
+                Role::Villager,
+            ],
+            RoomSettings::default(),
+        );
+        let mut rng = rng();
+        advance_to(&mut game, NightStep::Seer, &mut rng);
+        game.submit_night_action(ids[1], NightAction::SeerCheck { target: ids[0] })
+            .expect("soi hợp lệ");
+        finish_night(&mut game, &mut rng);
+        game.powers_lost = true;
+
+        next_night(&mut game);
+        let mut steps = Vec::new();
+        loop {
+            let step = step(&game);
+            steps.push(step);
+            if step != NightStep::Wolves {
+                for actor in [1, 2, 3] {
+                    let prompt = game.night_prompt(ids[actor]).expect("còn sống");
+                    assert_eq!(prompt.action, PromptAction::Decoy, "{step:?}");
+                    assert_eq!(prompt.bitten, None);
+                }
+            }
+            if let NightProgress::Dawn(_) = game.advance_night(&mut rng).expect("đang là đêm") {
+                break;
+            }
+        }
+        assert_eq!(
+            steps,
+            [
+                NightStep::Guard,
+                NightStep::Wolves,
+                NightStep::Witch,
+                NightStep::Seer
+            ],
+            "nhịp ván không đổi"
+        );
+        assert_eq!(game.seer_results().len(), 1, "kết quả cũ vẫn còn");
+    }
+
+    #[test]
+    fn witch_without_power_cannot_use_potions() {
+        let (mut game, ids) = elder_game();
+        let mut rng = rng();
+        game.powers_lost = true;
+        bite_elder(&mut game, &ids, &mut rng);
+        advance_to(&mut game, NightStep::Witch, &mut rng);
+        assert_eq!(
+            game.submit_night_action(
+                ids[ELDER_WITCH],
+                NightAction::WitchAct {
+                    save: true,
+                    poison: None,
+                },
+            ),
+            Err(GameError::NotYourTurn)
+        );
+    }
+
+    fn growls(roles: &[Role], dead: &[usize]) -> bool {
+        let (mut game, ids) = Game::for_test(roles, RoomSettings::default());
+        for &index in dead {
+            game.mark_dead(ids[index]);
+        }
+        reach_dawn(&mut game, &mut rng());
+        game.bear_growl()
+    }
+
+    #[test]
+    fn bear_growls_only_for_a_living_wolf_in_the_two_adjacent_seats() {
+        use Role::{BearTamer as B, Traitor as T, Villager as V, Werewolf as W};
+        assert!(growls(&[B, W, V, V, V], &[]), "ghế phải");
+        assert!(growls(&[W, B, V, V, V], &[]), "ghế trái");
+        assert!(growls(&[B, V, V, V, W], &[]), "ghế cuối sát ghế đầu");
+        assert!(growls(&[W, V, V, V, B], &[]), "ghế đầu sát ghế cuối");
+        assert!(!growls(&[B, V, W, V, V], &[]), "cách một ghế");
+        assert!(
+            !growls(&[V, B, T, W, V], &[]),
+            "Kẻ phản bội không làm gấu gầm"
+        );
+        assert!(!growls(&[V, B, W, V, V], &[2]), "Sói sát bên đã chết");
+        assert!(
+            !growls(&[V, B, V, W, V], &[2]),
+            "ghế sát bên đã chết thì không xét người kế tiếp"
+        );
+        assert!(!growls(&[W, V, V, V, V], &[]), "không có Người nuôi gấu");
+    }
+
+    #[test]
+    fn bear_tamer_killed_tonight_does_not_growl() {
+        let (mut game, ids) = Game::for_test(
+            &[
+                Role::Werewolf,
+                Role::BearTamer,
+                Role::Villager,
+                Role::Villager,
+                Role::Villager,
+            ],
+            RoomSettings::default(),
+        );
+        let mut rng = rng();
+        game.submit_night_action(ids[0], NightAction::WolfChoose { target: ids[1] })
+            .expect("Sói chọn hợp lệ");
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_eq!(deaths(&outcome), [ids[1]]);
+        assert!(!game.bear_growl());
+        assert!(!night_log(&mut game).1);
+    }
+
+    #[test]
+    fn bear_growls_at_a_half_wolf_that_turned_tonight_until_the_next_night() {
+        let (mut game, ids) = Game::for_test(
+            &[
+                Role::Werewolf,
+                Role::Villager,
+                Role::BearTamer,
+                Role::HalfWolf,
+                Role::Villager,
+            ],
+            RoomSettings::default(),
+        );
+        let mut rng = rng();
+        game.submit_night_action(ids[0], NightAction::WolfChoose { target: ids[3] })
+            .expect("Sói chọn hợp lệ");
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_eq!(outcome.turned, Some(ids[3]));
+        assert!(game.bear_growl());
+        assert!(night_log(&mut game).1);
+
+        game.phase = Phase::Discussion;
+        next_night(&mut game);
+        assert!(!game.bear_growl(), "đêm mới thì tắt");
+    }
+
+    #[test]
+    fn bear_without_power_never_growls() {
+        let (mut game, _) = Game::for_test(
+            &[
+                Role::BearTamer,
+                Role::Werewolf,
+                Role::Villager,
+                Role::Villager,
+                Role::Villager,
+            ],
+            RoomSettings::default(),
+        );
+        game.powers_lost = true;
+        reach_dawn(&mut game, &mut rng());
+        assert!(!game.bear_growl());
     }
 }

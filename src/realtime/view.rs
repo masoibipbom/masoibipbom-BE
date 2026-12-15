@@ -75,6 +75,9 @@ struct RolesView {
     cupid: bool,
     half_wolf: bool,
     jester: bool,
+    traitor: bool,
+    bear_tamer: bool,
+    elder: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -119,6 +122,7 @@ struct KnowledgeView {
     witch: Option<WitchView>,
     guard_last_target: Option<Uuid>,
     cupid_pair: Option<[Uuid; 2]>,
+    elder_bitten: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -145,6 +149,8 @@ struct PhaseView {
     cutscene_until: Option<String>,
     last_deaths: Vec<Uuid>,
     suspects: Vec<Uuid>,
+    bear_growl: bool,
+    powers_lost: bool,
     votes: Option<BTreeMap<Uuid, Option<Uuid>>>,
     result: Option<ResultView>,
 }
@@ -224,6 +230,9 @@ pub(super) enum RoleView {
     Cupid,
     HalfWolf,
     Jester,
+    Traitor,
+    BearTamer,
+    Elder,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -399,7 +408,7 @@ fn knowledge(game: &Game, seat: &Seat) -> KnowledgeView {
         } else {
             Vec::new()
         },
-        wolf_team: if seat.is_wolf() {
+        wolf_team: if seat.is_wolf() || seat.role == Role::Traitor {
             game.seats()
                 .iter()
                 .filter(|other| other.is_wolf() && other.id != seat.id)
@@ -419,6 +428,7 @@ fn knowledge(game: &Game, seat: &Seat) -> KnowledgeView {
         } else {
             None
         },
+        elder_bitten: (seat.role == Role::Elder).then(|| game.elder_bitten()),
     }
 }
 
@@ -487,6 +497,8 @@ fn phase_view(session: &GameSession, now: DateTime<Utc>) -> PhaseView {
             .copied()
             .map(PlayerId::as_uuid)
             .collect(),
+        bear_growl: game.bear_growl(),
+        powers_lost: game.powers_lost(),
         votes: game.votes().map(|votes| {
             votes
                 .iter()
@@ -517,6 +529,8 @@ fn lobby_phase() -> PhaseView {
         cutscene_until: None,
         last_deaths: Vec::new(),
         suspects: Vec::new(),
+        bear_growl: false,
+        powers_lost: false,
         votes: None,
         result: None,
     }
@@ -584,6 +598,9 @@ fn settings_view(settings: &RoomSettings, roles: RoleToggles) -> SettingsView {
             cupid: roles.cupid,
             half_wolf: roles.half_wolf,
             jester: roles.jester,
+            traitor: roles.traitor,
+            bear_tamer: roles.bear_tamer,
+            elder: roles.elder,
         },
         roles_customized: settings.roles_customized(),
         wolves_customized: settings.wolves_customized(),
@@ -622,6 +639,9 @@ impl From<Role> for RoleView {
             Role::Cupid => Self::Cupid,
             Role::HalfWolf => Self::HalfWolf,
             Role::Jester => Self::Jester,
+            Role::Traitor => Self::Traitor,
+            Role::BearTamer => Self::BearTamer,
+            Role::Elder => Self::Elder,
         }
     }
 }
@@ -697,7 +717,10 @@ mod tests {
 
     use super::*;
     use crate::domain::{
-        game::settings::SettingsPatch,
+        game::{
+            role::RoleTogglesPatch,
+            settings::{RolesPatch, SettingsPatch},
+        },
         lobby::{Credentials, Nickname, RoomCode},
     };
 
@@ -720,6 +743,9 @@ mod tests {
             (json!(RoleView::Cupid), "cupid"),
             (json!(RoleView::HalfWolf), "half_wolf"),
             (json!(RoleView::Jester), "jester"),
+            (json!(RoleView::Traitor), "traitor"),
+            (json!(RoleView::BearTamer), "bear_tamer"),
+            (json!(RoleView::Elder), "elder"),
             (json!(AlignmentView::Good), "good"),
             (json!(AlignmentView::Evil), "evil"),
             (json!(PhaseKindView::Lobby), "lobby"),
@@ -801,7 +827,8 @@ mod tests {
         assert_eq!(state["room"]["settings"]["moderator_mode"], "auto");
         assert_eq!(
             state["room"]["settings"]["roles"],
-            json!({"seer": true, "guard": true, "witch": false, "hunter": false, "cupid": false, "half_wolf": false, "jester": false})
+            json!({"seer": true, "guard": true, "witch": false, "hunter": false, "cupid": false, "half_wolf": false, "jester": false,
+                   "traitor": false, "bear_tamer": false, "elder": false})
         );
         assert_eq!(
             state["room"]["role_setup"],
@@ -817,7 +844,8 @@ mod tests {
         assert_eq!(
             state["phase"],
             json!({"kind": "lobby", "night": null, "step": null, "deadline_at": null,
-                   "cutscene_until": null, "last_deaths": [], "suspects": [], "votes": null, "result": null})
+                   "cutscene_until": null, "last_deaths": [], "suspects": [], "bear_growl": false,
+                   "powers_lost": false, "votes": null, "result": null})
         );
         assert_eq!(state["prompt"], Value::Null);
         assert_eq!(state["moderator"], Value::Null);
@@ -887,6 +915,69 @@ mod tests {
             .expect("có người tốt");
         let state = render(&lobby, Some(&session), villager.id);
         assert_eq!(state["you"]["knowledge"]["wolf_team"], json!([]));
+    }
+
+    #[test]
+    fn traitor_sees_the_pack_and_only_the_elder_learns_about_the_bite() {
+        let (mut lobby, members, mut rng) = lobby_of(7);
+        let host = members[0].player_id;
+        let roles = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                guard: Some(false),
+                witch: Some(false),
+                traitor: Some(true),
+                elder: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        lobby.update_settings(host, roles).expect("hợp lệ");
+        let game = lobby.start_game(host, &mut rng).expect("đủ người");
+        let session = GameSession::start(game, Duration::from_secs(1));
+        let holder = |role: Role| -> Vec<PlayerId> {
+            session
+                .game()
+                .seats()
+                .iter()
+                .filter(|seat| seat.role == role)
+                .map(|seat| seat.id)
+                .collect()
+        };
+        let wolves = holder(Role::Werewolf);
+        let (traitor, elder) = (holder(Role::Traitor)[0], holder(Role::Elder)[0]);
+        let ids = |list: &Value| -> Vec<String> {
+            let mut ids: Vec<String> = list
+                .as_array()
+                .expect("mảng")
+                .iter()
+                .map(|id| id.as_str().expect("uuid").to_owned())
+                .collect();
+            ids.sort();
+            ids
+        };
+        let mut pack: Vec<String> = wolves.iter().map(|id| id.as_uuid().to_string()).collect();
+        pack.sort();
+
+        let traitor_state = render(&lobby, Some(&session), traitor);
+        assert_eq!(ids(&traitor_state["you"]["knowledge"]["wolf_team"]), pack);
+        let wolf_state = render(&lobby, Some(&session), wolves[0]);
+        assert_eq!(
+            wolf_state["you"]["knowledge"]["wolf_team"],
+            json!([wolves[1].as_uuid()]),
+            "Sói không thấy Kẻ phản bội"
+        );
+
+        for member in &members {
+            let state = render(&lobby, Some(&session), member.player_id);
+            let expected = if member.player_id == elder {
+                json!(false)
+            } else {
+                Value::Null
+            };
+            assert_eq!(state["you"]["knowledge"]["elder_bitten"], expected);
+            assert_eq!(state["phase"]["bear_growl"], false);
+            assert_eq!(state["phase"]["powers_lost"], false);
+        }
     }
 
     #[test]
