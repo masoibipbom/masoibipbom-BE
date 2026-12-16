@@ -1,6 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rand::{Rng, seq::SliceRandom};
+use rand::{
+    Rng,
+    seq::{IteratorRandom, SliceRandom},
+};
 
 use super::{
     GameError,
@@ -17,6 +20,7 @@ pub struct Seat {
     pub role: Role,
     pub alive: bool,
     pub turned: bool,
+    pub charmed: bool,
 }
 
 impl Seat {
@@ -26,6 +30,7 @@ impl Seat {
             role,
             alive: true,
             turned: false,
+            charmed: false,
         }
     }
 
@@ -52,6 +57,19 @@ pub struct SeerResult {
     pub alignment: Alignment,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DetectiveResult {
+    pub targets: [PlayerId; 2],
+    pub same_side: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Side {
+    Village,
+    Wolves,
+    Alone(PlayerId),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct WitchPotions {
     pub save_used: bool,
@@ -65,6 +83,19 @@ pub enum DeathCause {
     Heartbreak,
     Shot,
     Lynched,
+    Trapped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrapOutcome {
+    KilledWolf,
+    BlockedKill,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeadhunterContract {
+    pub target: PlayerId,
+    pub joined_village: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,7 +109,9 @@ pub enum Winner {
     Village,
     Werewolves,
     Lovers,
-    Jester,
+    Fool,
+    Piper,
+    Headhunter,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,13 +120,11 @@ pub struct GameResult {
     pub winners: Vec<PlayerId>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AfterShot {
-    Discussion,
-    Night,
-}
-
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "mỗi ván chỉ giữ một Phase và ván ở pha đêm nhiều nhất"
+)]
 pub enum Phase {
     RoleReveal {
         ready: BTreeSet<PlayerId>,
@@ -101,11 +132,6 @@ pub enum Phase {
     Night(Night),
     Dawn {
         deaths: Vec<PlayerId>,
-        pending_hunter: Option<PlayerId>,
-    },
-    HunterShot {
-        hunter: PlayerId,
-        then: AfterShot,
     },
     Discussion,
     Vote {
@@ -119,7 +145,6 @@ pub enum PhaseKind {
     RoleReveal,
     Night,
     Dawn,
-    HunterShot,
     Discussion,
     Vote,
     GameOver,
@@ -131,7 +156,6 @@ impl Phase {
             Self::RoleReveal { .. } => PhaseKind::RoleReveal,
             Self::Night(_) => PhaseKind::Night,
             Self::Dawn { .. } => PhaseKind::Dawn,
-            Self::HunterShot { .. } => PhaseKind::HunterShot,
             Self::Discussion => PhaseKind::Discussion,
             Self::Vote { .. } => PhaseKind::Vote,
             Self::GameOver(_) => PhaseKind::GameOver,
@@ -146,7 +170,12 @@ pub struct Game {
     pub(super) lovers: Option<[PlayerId; 2]>,
     pub(super) witch: WitchPotions,
     pub(super) guard_last_target: Option<PlayerId>,
+    pub(super) hunter_target: Option<PlayerId>,
+    pub(super) trap: Option<PlayerId>,
+    pub(super) trap_outcome: Option<TrapOutcome>,
+    pub(super) headhunter: Option<HeadhunterContract>,
     pub(super) seer_results: Vec<SeerResult>,
+    pub(super) detective_results: Vec<DetectiveResult>,
     pub(super) nights_started: u16,
     pub(super) last_deaths: Vec<PlayerId>,
     pub(super) suspects: Vec<PlayerId>,
@@ -174,7 +203,31 @@ impl Game {
             .zip(deck)
             .map(|(&id, role)| Seat::new(id, role))
             .collect();
-        Ok(Self::with_seats(settings, seats))
+        let mut game = Self::with_seats(settings, seats);
+        game.assign_headhunter_target(rng);
+        Ok(game)
+    }
+
+    pub(super) fn assign_headhunter_target<R>(&mut self, rng: &mut R)
+    where
+        R: Rng + ?Sized,
+    {
+        if !self.has_role(Role::Headhunter) {
+            return;
+        }
+        let target = self
+            .seats
+            .iter()
+            .filter(|seat| seat.role.starts_in_village())
+            .map(|seat| seat.id)
+            .choose(rng);
+        if let Some(target) = target {
+            self.headhunter = Some(HeadhunterContract {
+                target,
+                joined_village: false,
+            });
+            self.log.push(LogEntry::HeadhunterTarget { target });
+        }
     }
 
     pub(super) fn with_seats(settings: RoomSettings, seats: Vec<Seat>) -> Self {
@@ -184,7 +237,12 @@ impl Game {
             lovers: None,
             witch: WitchPotions::default(),
             guard_last_target: None,
+            hunter_target: None,
+            trap: None,
+            trap_outcome: None,
+            headhunter: None,
             seer_results: Vec::new(),
+            detective_results: Vec::new(),
             nights_started: 0,
             last_deaths: Vec::new(),
             suspects: Vec::new(),
@@ -277,8 +335,45 @@ impl Game {
         self.guard_last_target
     }
 
+    pub fn hunter_target(&self) -> Option<PlayerId> {
+        self.hunter_target
+            .filter(|&target| self.has_power(Role::Hunter) && self.is_alive(target))
+    }
+
+    pub fn trap_target(&self) -> Option<PlayerId> {
+        self.trap.filter(|_| self.has_power(Role::BeastHunter))
+    }
+
+    pub fn trap_outcome(&self) -> Option<TrapOutcome> {
+        self.trap_outcome
+    }
+
+    pub fn headhunter(&self) -> Option<HeadhunterContract> {
+        self.headhunter
+    }
+
     pub fn seer_results(&self) -> &[SeerResult] {
         &self.seer_results
+    }
+
+    pub fn detective_results(&self) -> &[DetectiveResult] {
+        &self.detective_results
+    }
+
+    pub(super) fn side_of(&self, id: PlayerId) -> Option<Side> {
+        let seat = self.seat(id)?;
+        let headhunter_joined = self
+            .headhunter
+            .is_some_and(|contract| contract.joined_village);
+        Some(if seat.sides_with_wolves() {
+            Side::Wolves
+        } else {
+            match seat.role {
+                Role::Fool | Role::Piper => Side::Alone(id),
+                Role::Headhunter if !headhunter_joined => Side::Alone(id),
+                _ => Side::Village,
+            }
+        })
     }
 
     pub fn nights_started(&self) -> u16 {
@@ -299,6 +394,13 @@ impl Game {
 
     pub fn is_wolf(&self, id: PlayerId) -> bool {
         self.seat(id).is_some_and(Seat::is_wolf)
+    }
+
+    pub fn charmed(&self) -> impl Iterator<Item = PlayerId> + '_ {
+        self.seats
+            .iter()
+            .filter(|seat| seat.charmed)
+            .map(|seat| seat.id)
     }
 
     pub(super) fn turn_into_wolf(&mut self, id: PlayerId) {
@@ -406,5 +508,64 @@ mod tests {
         assert_eq!(game.lover_of(ids[0]), Some(ids[1]));
         assert_eq!(game.lover_of(ids[1]), Some(ids[0]));
         assert_eq!(game.lover_of(ids[2]), None);
+    }
+
+    const EVERY_ROLE: [Role; 15] = [
+        Role::Werewolf,
+        Role::Villager,
+        Role::Seer,
+        Role::Guard,
+        Role::Witch,
+        Role::Hunter,
+        Role::Cupid,
+        Role::HalfWolf,
+        Role::Fool,
+        Role::Traitor,
+        Role::BearTamer,
+        Role::Elder,
+        Role::Piper,
+        Role::BeastHunter,
+        Role::Headhunter,
+    ];
+
+    #[test]
+    fn headhunter_target_is_always_on_the_village_side_and_can_be_any_of_them() {
+        let mut targeted = BTreeSet::new();
+        for seed in 0..500 {
+            let (mut game, _) = Game::for_test(&EVERY_ROLE, RoomSettings::default());
+            game.assign_headhunter_target(&mut StdRng::seed_from_u64(seed));
+            let contract = game.headhunter().expect("có Thợ săn người");
+            assert!(!contract.joined_village);
+            assert_eq!(
+                game.take_log(),
+                [LogEntry::HeadhunterTarget {
+                    target: contract.target
+                }]
+            );
+            targeted.insert(game.role_of(contract.target).expect("có trong ván"));
+        }
+        assert_eq!(
+            targeted,
+            BTreeSet::from([
+                Role::Villager,
+                Role::Seer,
+                Role::Guard,
+                Role::Witch,
+                Role::Hunter,
+                Role::Cupid,
+                Role::HalfWolf,
+                Role::BearTamer,
+                Role::Elder,
+                Role::BeastHunter,
+            ])
+        );
+    }
+
+    #[test]
+    fn no_target_is_picked_without_a_headhunter() {
+        let mut rng = StdRng::seed_from_u64(3);
+        let mut game = Game::start(&ids(9), RoomSettings::default(), &mut rng).expect("hợp lệ");
+        assert_eq!(game.headhunter(), None);
+        assert!(game.take_log().is_empty());
     }
 }

@@ -2,11 +2,18 @@ use std::collections::BTreeMap;
 
 use super::{
     player::PlayerId,
-    state::{Death, SeerResult},
+    state::{Death, DetectiveResult, SeerResult},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "mỗi ván chỉ có vài chục mục và mục đêm chiếm đa số"
+)]
 pub enum LogEntry {
+    HeadhunterTarget {
+        target: PlayerId,
+    },
     LoversPaired {
         lovers: [PlayerId; 2],
         random: bool,
@@ -14,14 +21,20 @@ pub enum LogEntry {
     NightResolved {
         night: u16,
         guard_target: Option<PlayerId>,
+        trap_target: Option<PlayerId>,
+        hunter_target: Option<PlayerId>,
         wolf_choices: BTreeMap<PlayerId, PlayerId>,
         bitten: Option<PlayerId>,
         witch_saved: bool,
         witch_poison: Option<PlayerId>,
         seer_check: Option<SeerResult>,
+        detective_check: Option<DetectiveResult>,
         turned: Option<PlayerId>,
         elder_survived: Option<PlayerId>,
         bear_growl: bool,
+        charmed: Vec<PlayerId>,
+        trapped_wolf: Option<PlayerId>,
+        trap_saved: Option<PlayerId>,
         suspicions: BTreeMap<PlayerId, PlayerId>,
         deaths: Vec<Death>,
     },
@@ -30,12 +43,6 @@ pub enum LogEntry {
         votes: BTreeMap<PlayerId, Option<PlayerId>>,
         lynched: Option<PlayerId>,
         powers_lost: bool,
-        deaths: Vec<Death>,
-    },
-    HunterShot {
-        hunter: PlayerId,
-        target: Option<PlayerId>,
-        random: bool,
         deaths: Vec<Death>,
     },
 }

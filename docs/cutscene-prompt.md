@@ -1,6 +1,6 @@
 # Prompt tạo video cutscene
 
-Hướng dẫn và prompt để tạo bằng AI 13 video cutscene của game, sao cho mọi video cùng một thế giới, một tông màu và một kiểu quay. Quy cách kỹ thuật và luật ẩn thông tin lấy từ [game-rules.md](game-rules.md#âm-thanh-và-cutscene). Danh sách `cutscene.id` lấy từ [realtime-protocol.md](features/realtime-protocol.md#sự-kiện-server-gửi-xuống).
+Hướng dẫn và prompt để tạo bằng AI 15 video cutscene của game, sao cho mọi video cùng một thế giới, một tông màu và một kiểu quay. Quy cách kỹ thuật và luật ẩn thông tin lấy từ [game-rules.md](game-rules.md#âm-thanh-và-cutscene). Danh sách `cutscene.id` lấy từ [realtime-protocol.md](features/realtime-protocol.md#sự-kiện-server-gửi-xuống).
 
 Anh trai chốt ngày 2026-12-14:
 
@@ -9,7 +9,9 @@ Anh trai chốt ngày 2026-12-14:
 - Âm thanh: **nhạc + tiếng động, không có lời thoại hay giọng dẫn**.
 - Thêm video thứ 12 là `no_winner` cho trường hợp không ai thắng.
 
-Anh trai chốt ngày 2026-12-15: thêm video thứ 13 là `win_jester` cho Gã hề.
+Anh trai chốt ngày 2026-12-15: thêm video thứ 13 là `win_fool` cho Gã hề.
+
+Anh trai chốt ngày 2026-12-16: thêm video thứ 14 là `win_piper` cho Kẻ thổi sáo. Cùng ngày chốt thêm video thứ 15 là `win_headhunter` cho Thợ săn người, luật ở [game-rules.md](game-rules.md#mục-tiêu-của-thợ-săn-người).
 
 Prompt viết bằng tiếng Anh vì các công cụ AI tạo video hiểu tiếng Anh chính xác nhất. Phần giải thích bằng tiếng Việt.
 
@@ -102,7 +104,7 @@ text, letters, subtitles, captions, watermark, logo, modern objects, cars, elect
 3. **Cố định thiết lập.** Cùng một công cụ, cùng một model, cùng tỉ lệ 9:16, cùng độ phân giải. Công cụ có `seed` thì dùng một seed cho cả bộ.
 4. **Dán khối style nguyên văn** và negative prompt chung cho mọi video.
 5. **Tạo nhiều bản rồi chọn.** Mỗi video tạo 3–4 bản, chọn bản hợp tông nhất với các video đã chọn trước. Xếp các video cạnh nhau để so.
-6. **Chỉnh màu đồng bộ lần cuối.** Áp **một LUT/preset màu** giống nhau cho cả 13 video (ví dụ trong CapCut hoặc DaVinci Resolve) để xóa chênh lệch nhỏ còn lại.
+6. **Chỉnh màu đồng bộ lần cuối.** Áp **một LUT/preset màu** giống nhau cho cả 15 video (ví dụ trong CapCut hoặc DaVinci Resolve) để xóa chênh lệch nhỏ còn lại.
 7. **Âm thanh.** Công cụ không tự sinh tiếng thì ghép nhạc và tiếng động theo dòng `Audio` của từng video. Giữ âm lượng các video ngang nhau, khoảng −14 LUFS.
 
 ## 5. Prompt từng video
@@ -169,7 +171,7 @@ Audio: crowd murmurs fading away, the gate creaking in the wind, one unresolved 
 
 ### 5.6 `hunter_shot`: Thợ săn bắn
 
-- **Khi phát:** Thợ săn chết và bắn một người.
+- **Khi phát:** Thợ săn chết ban ngày và kéo một người chết theo. Chết ban đêm thì không phát.
 - **Độ dài gợi ý:** 6 giây.
 - **Cảm giác:** kịch tính, dứt khoát.
 - **Lưu ý:** không chiếu người bị bắn.
@@ -248,7 +250,7 @@ SCENE: A colourless grey dawn. The village is completely empty and silent, thick
 Audio: wind, a distant creaking door, one long low drone fading into silence.
 ```
 
-### 5.13 `win_jester`: Gã hề thắng
+### 5.13 `win_fool`: Gã hề thắng
 
 - **Khi phát:** ván kết thúc vì làng treo cổ Gã hề. Phát ngay sau `lynch` (và `lover_died` nếu có).
 - **Độ dài gợi ý:** 8 giây.
@@ -259,6 +261,41 @@ Audio: wind, a distant creaking door, one long low drone fading into silence.
 SCENE: Golden dusk in the empty village square, warm amber light (#F4C97A) with long blue shadows. A lone hooded silhouette in a jester's cap with small bells, seen from behind, stands on the edge of the stone well and takes a slow theatrical bow toward the dark, silent houses. Playing cards and scraps of coloured paper swirl up around the figure in the wind, lanterns flare to life one by one. The figure spins once and dissolves into the drifting fog, leaving only the jester's cap resting on the well. Slow push-in toward the cap.
 Audio: a crooked music-box waltz, tiny jingling bells, a faint echoing chuckle, wind, one last bell chime.
 ```
+
+### 5.14 `win_piper`: Kẻ thổi sáo thắng
+
+- **Trạng thái (2026-12-16):** đã có video, dài 10,03 giây, server chờ 11 giây.
+- **Khi phát:** ván kết thúc vì mọi người khác còn sống đều đã bị mê hoặc.
+- **Độ dài gợi ý:** 10 giây.
+- **Cảm giác:** thôi miên, đẹp mà rợn người, cả làng đi theo tiếng sáo.
+- **Lưu ý:** Kẻ thổi sáo chỉ là bóng người nhìn từ sau lưng. Dân làng đi thành đoàn chìm trong sương, không đếm được số người. Dấu hiệu mê hoặc là sợi sáng vàng nhạt `#F4C97A`, không dùng đỏ (của Sói) hay hồng (của Cặp đôi).
+
+```text
+SCENE: Deep blue night in the foggy village square under a huge full moon. A lone hooded piper in a long tattered cloak, seen only from behind as a silhouette, walks slowly past the old stone well playing a slender wooden flute. Thin glowing ribbons of soft gold light (#F4C97A) drift out of the flute like visible music and curl through the fog toward the houses. Doors open by themselves, and hooded villagers, seen from behind, step out in a dreamlike trance, each with a faint golden thread of light floating around their shoulders. They follow the piper in one long slow procession whose end is lost in the fog, along the forest path into the pine trees. The lanterns go dark one by one as the procession passes, until only the drifting golden ribbons remain above the empty square. Slow tracking shot behind the piper, then a slow crane-up revealing the procession vanishing into the misty forest.
+Audio: a haunting solo wooden flute melody, hypnotic and slow, soft footsteps moving in perfect unison, a low string drone, wind through the pines; the flute fades into the distance and ends on one unresolved note.
+```
+
+### 5.15 `win_headhunter`: Thợ săn người thắng
+
+- **Trạng thái (2026-12-16):** đã có video dài 10,03 giây, tạo từ prompt dưới đây. Server chờ 11 giây.
+- **Khi phát:** ván kết thúc vì làng treo cổ đúng mục tiêu của Thợ săn người. Phát sau `lynch` (và `lover_died`, `hunter_shot` nếu có).
+- **Độ dài gợi ý:** 10 giây, chia ba cảnh 4, 3 và 3 giây (anh trai chốt ngày 2026-12-16). Khi dán khối style thì sửa dòng `VIDEO LENGTH` thành `10 seconds`.
+- **Cảm giác:** lạnh lùng, tính toán, xong việc thì nhận tiền, cả làng không hề hay biết.
+- **Bối cảnh:** trong quán rượu của làng, thay cho cảnh quảng trường ở bản đầu (anh trai chốt ngày 2026-12-16). Quán là một ngôi nhà trong cùng ngôi làng: gỗ sẫm, đèn lồng, sương xanh ngoài cửa sổ.
+- **Ngoại hình:** Thợ săn người có tóc trắng dài, nửa trên buộc ra sau, không đội mũ trùm (anh trai chốt ngày 2026-12-16, lấy cảm hứng từ Geralt of Rivia). Prompt chỉ tả tóc, không ghi tên nhân vật.
+- **Bản thử đầu bị lỗi (anh trai báo ngày 2026-12-16):** người đưa tiền đặt túi xuống rồi tự lấy lại, Thợ săn người với tay vào chỗ trống, tờ giấy cháy ở góc không chạm lửa. Bản dưới đây tách ba cảnh, mỗi cảnh một hành động và một bàn tay: giấy cháy từ đúng góc chạm nến, tay người đưa tiền rời khung hình trước khi Thợ săn người lấy túi.
+- **Lưu ý:** Thợ săn người quay lưng về máy quay, người đưa tiền chìm trong bóng tối dưới mũ trùm. Chân dung trên giấy không có mặt, không có chữ. Không nhắc tới cách chết và không có vũ khí.
+
+```text
+SCENE: Night inside the village's small old tavern: dark timber beams, rough wooden tables, hanging lanterns, a low stone hearth, pipe smoke drifting through warm amber light (#E8A33D), cold blue moonlit fog (#1C3A5E) at the small windows. Main character: a lean, broad-shouldered bounty hunter with long straight ash-white hair falling past the shoulders, the upper half tied back with a leather cord, hood down, wearing a long charcoal-black leather coat with a high collar and black leather gloves. The bounty hunter sits at a small corner table, always seen from behind, face never visible. On the table: one lit candle standing in a wide pewter dish, nothing else. Three calm shots joined by slow cuts, one single action per shot.
+Shot 1 (0-4 s): Medium shot over the bounty hunter's shoulder, the long white hair clearly visible in the candlelight, a few hooded villagers drinking by the hearth in the blurred background with their backs turned. The bounty hunter's right hand holds an old parchment by its top edge, showing a simple painted portrait of an anonymous hooded figure with no facial features. Its bottom corner is already touching the candle flame. Fire starts only at that one corner, exactly where the flame touches it, and climbs upward from there; the top edge and the other corners stay whole and unburned. The shot ends while the parchment is still burning in the hand.
+Shot 2 (4-7 s): Same table, same angle, the parchment gone, only ash in the pewter dish. The bounty hunter sits completely still, both hands out of frame. One heavy brown leather pouch of gold coins is already at the center of the table, under the gloved hand of a hooded stranger sitting on the dark opposite side, face lost in shadow. The hand opens, lets go and slides back into the darkness empty, leaving the frame completely. The pouch stays on the table, full and motionless.
+Shot 3 (7-10 s): Close shot of the same pouch resting alone in the center of the table beside the candle, the stranger gone. Only the bounty hunter's black-gloved right hand enters, from the bottom of the frame, closes firmly around the pouch and carries it toward the camera, out of the bottom of the frame. The table is left empty except for the candle and the ash, and the candle goes out with a thin ribbon of smoke.
+Audio: soft clinking of wooden cups, a creaking chair, a crackling hearth, soft hiss of burning paper, a slow cold low cello motif, the heavy clink of coins as the pouch is lifted; everything fades out and one deep bell note closes the scene.
+```
+
+Negative prompt thêm: `pouch moving by itself, pouch disappearing, two pouches, stranger taking the pouch back, empty hand closing on nothing, two hands on the pouch, fire starting at the top of the parchment, fire away from the candle, several fires, parchment burning all at once, short hair, dark hair, hood over the hair`.
+
 
 ## 6. Xuất file đúng quy cách
 
@@ -303,4 +340,4 @@ Bộ lọc nội dung của công cụ AI đọc **toàn bộ** chữ, kể cả
 ## 9. Còn chờ quyết định
 
 - **Tên file:** gợi ý đặt trùng `cutscene.id`, ví dụ `night_falls.mp4`. Video nằm ở repo FE. GIẢ ĐỊNH, cần anh trai xác nhận.
-- **Thời lượng thật:** xuất xong thì gửi độ dài từng file (đọc bằng `ffprobe` ở mục 6). Server dùng số này để chờ hết cutscene rồi mới chuyển pha. Đã đo bộ video ngày 2026-12-14 và cập nhật `Cutscene::secs`; bảng ở [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m31). Đổi video thì đo lại và sửa bảng đó. `win_jester` thêm và đo ngày 2026-12-15.
+- **Thời lượng thật:** xuất xong thì gửi độ dài từng file (đọc bằng `ffprobe` ở mục 6). Server dùng số này để chờ hết cutscene rồi mới chuyển pha. Đã đo bộ video ngày 2026-12-14 và cập nhật `Cutscene::secs`; bảng ở [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m31). Đổi video thì đo lại và sửa bảng đó. `win_fool` thêm và đo ngày 2026-12-15.

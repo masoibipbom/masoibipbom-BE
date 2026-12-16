@@ -15,17 +15,46 @@ Backend chạy trên [Render](https://render.com) dưới dạng một web servi
 
 ```mermaid
 flowchart LR
-    push["push / merge vào main"] --> ci["GitHub Actions: fmt, clippy, test"]
+    push["merge PR vào main"] --> ci["GitHub Actions: fmt, clippy, test"]
     ci -- "mọi check qua" --> render["Render build Dockerfile và deploy"]
     ci -- "có check fail" --> stop["không deploy"]
 ```
 
-1. Push hoặc merge vào `main` kích hoạt [CI](../.github/workflows/ci.yml).
+1. Merge PR vào `main` kích hoạt [CI](../.github/workflows/ci.yml). Chỉ admin mới push thẳng được lên `main`, xem [Bảo vệ nhánh `main`](#bảo-vệ-nhánh-main).
 2. `autoDeployTrigger: checksPass` khiến Render chỉ deploy khi **mọi** GitHub check của commit đó có kết quả `success`, `neutral` hoặc `skipped`. Commit không có check nào, hoặc có check fail, sẽ không được deploy ([tài liệu Render](https://render.com/docs/deploys)).
 3. Render build [Dockerfile](../Dockerfile) rồi chạy container, dùng `GET /health/live` làm health check của service.
 4. Khi khởi động, app tự chạy migration vì `DATABASE_RUN_MIGRATIONS=true`.
 
 Push lên `dev` không chạy CI và không deploy.
+
+## Bảo vệ nhánh `main`
+
+`main` được bảo vệ bằng ruleset `protect-main` trên GitHub (tạo ngày 2026-12-16), xem và sửa tại **Settings > Rules > Rulesets** của repo. Ruleset nhắm vào default branch (`~DEFAULT_BRANCH`) thay vì ghi cứng tên `main`.
+
+| Luật | Cấu hình |
+| --- | --- |
+| Bắt buộc qua Pull Request | Không push thẳng lên `main`. Số approve tối thiểu là `0`, vì GitHub không cho tác giả tự approve PR của mình |
+| Status check bắt buộc | Job `check` trong [ci.yml](../.github/workflows/ci.yml), chỉ nhận kết quả từ app GitHub Actions. Không bắt branch phải cập nhật theo `main` trước khi merge |
+| Chặn force push | Có |
+| Chặn xóa nhánh | Có |
+| Bypass | Role **Repository admin**, luôn được bypass |
+
+Quy trình làm việc:
+
+1. Tạo nhánh từ `main`, commit và push nhánh đó.
+2. Mở PR vào `main`. CI chạy với sự kiện `pull_request`.
+3. Job `check` xanh thì merge được. Merge xong, CI chạy lại trên `main` và Render deploy theo [Luồng CI/CD](#luồng-cicd).
+
+Lưu ý:
+
+- **Đổi tên job CI:** status check bắt buộc khớp theo tên job (`check`). Đổi tên job hay tách job trong `ci.yml` mà không cập nhật ruleset thì mọi PR bị treo ở trạng thái chờ check, không merge được.
+- **Admin push thẳng lên `main`:** vẫn được vì có bypass. Render vẫn chỉ deploy khi CI của commit đó xanh.
+
+Kiểm tra các luật đang áp lên `main` bằng GitHub CLI:
+
+```bash
+gh api repos/masoibipbom/masoibipbom-BE/rules/branches/main
+```
 
 ## Cấu hình trong `render.yaml`
 

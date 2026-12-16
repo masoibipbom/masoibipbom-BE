@@ -15,7 +15,7 @@ use crate::domain::{
 
 use super::{
     chat::ChatPhrase,
-    view::{RoleView, SeerResultView},
+    view::{DetectiveResultView, RoleView, SeerResultView},
 };
 
 pub(super) const MAX_FILM_CHATS: usize = 300;
@@ -58,11 +58,18 @@ impl FilmPlayer {
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "mỗi ván chỉ có vài chục mục và mục đêm chiếm đa số"
+)]
 enum FilmEntry {
     Chat {
         player: Uuid,
         phrase: ChatPhrase,
         at_night: bool,
+    },
+    HeadhunterTarget {
+        target: Uuid,
     },
     LoversPaired {
         lovers: [Uuid; 2],
@@ -71,14 +78,20 @@ enum FilmEntry {
     Night {
         night: u16,
         guard_target: Option<Uuid>,
+        trap_target: Option<Uuid>,
+        hunter_target: Option<Uuid>,
         wolf_choices: BTreeMap<Uuid, Uuid>,
         bitten: Option<Uuid>,
         witch_saved: bool,
         witch_poison: Option<Uuid>,
         seer_check: Option<SeerResultView>,
+        detective_check: Option<DetectiveResultView>,
         turned: Option<Uuid>,
         elder_survived: Option<Uuid>,
         bear_growl: bool,
+        charmed: Vec<Uuid>,
+        trapped_wolf: Option<Uuid>,
+        trap_saved: Option<Uuid>,
         suspicions: BTreeMap<Uuid, Uuid>,
         deaths: Vec<FilmDeath>,
     },
@@ -87,12 +100,6 @@ enum FilmEntry {
         votes: BTreeMap<Uuid, Option<Uuid>>,
         lynched: Option<Uuid>,
         powers_lost: bool,
-        deaths: Vec<FilmDeath>,
-    },
-    HunterShot {
-        hunter: Uuid,
-        target: Option<Uuid>,
-        random: bool,
         deaths: Vec<FilmDeath>,
     },
 }
@@ -113,6 +120,7 @@ enum DeathCauseView {
     Heartbreak,
     Shot,
     Lynched,
+    Trapped,
 }
 
 impl FilmView {
@@ -147,6 +155,9 @@ impl From<&FilmChat> for FilmEntry {
 impl From<&LogEntry> for FilmEntry {
     fn from(entry: &LogEntry) -> Self {
         match entry {
+            LogEntry::HeadhunterTarget { target } => Self::HeadhunterTarget {
+                target: target.as_uuid(),
+            },
             LogEntry::LoversPaired { lovers, random } => Self::LoversPaired {
                 lovers: lovers.map(PlayerId::as_uuid),
                 random: *random,
@@ -154,27 +165,39 @@ impl From<&LogEntry> for FilmEntry {
             LogEntry::NightResolved {
                 night,
                 guard_target,
+                trap_target,
+                hunter_target,
                 wolf_choices,
                 bitten,
                 witch_saved,
                 witch_poison,
                 seer_check,
+                detective_check,
                 turned,
                 elder_survived,
                 bear_growl,
+                charmed,
+                trapped_wolf,
+                trap_saved,
                 suspicions,
                 deaths,
             } => Self::Night {
                 night: *night,
                 guard_target: uuid(*guard_target),
+                trap_target: uuid(*trap_target),
+                hunter_target: uuid(*hunter_target),
                 wolf_choices: uuid_map(wolf_choices),
                 bitten: uuid(*bitten),
                 witch_saved: *witch_saved,
                 witch_poison: uuid(*witch_poison),
                 seer_check: seer_check.map(Into::into),
+                detective_check: detective_check.map(Into::into),
                 turned: uuid(*turned),
                 elder_survived: uuid(*elder_survived),
                 bear_growl: *bear_growl,
+                charmed: charmed.iter().copied().map(PlayerId::as_uuid).collect(),
+                trapped_wolf: uuid(*trapped_wolf),
+                trap_saved: uuid(*trap_saved),
                 suspicions: uuid_map(suspicions),
                 deaths: film_deaths(deaths),
             },
@@ -194,17 +217,6 @@ impl From<&LogEntry> for FilmEntry {
                 powers_lost: *powers_lost,
                 deaths: film_deaths(deaths),
             },
-            LogEntry::HunterShot {
-                hunter,
-                target,
-                random,
-                deaths,
-            } => Self::HunterShot {
-                hunter: hunter.as_uuid(),
-                target: uuid(*target),
-                random: *random,
-                deaths: film_deaths(deaths),
-            },
         }
     }
 }
@@ -217,6 +229,7 @@ impl From<DeathCause> for DeathCauseView {
             DeathCause::Heartbreak => Self::Heartbreak,
             DeathCause::Shot => Self::Shot,
             DeathCause::Lynched => Self::Lynched,
+            DeathCause::Trapped => Self::Trapped,
         }
     }
 }
@@ -311,20 +324,31 @@ mod tests {
 
     #[test]
     fn night_entry_carries_actions_suspicions_and_causes() {
+        use crate::domain::game::state::DetectiveResult;
+
         let (wolf, victim) = (PlayerId::generate(), PlayerId::generate());
         let film = FilmView::new(
             Vec::new(),
             &[logged(LogEntry::NightResolved {
                 night: 2,
                 guard_target: None,
+                trap_target: Some(wolf),
+                hunter_target: Some(victim),
                 wolf_choices: BTreeMap::from([(wolf, victim)]),
                 bitten: Some(victim),
                 witch_saved: false,
                 witch_poison: None,
                 seer_check: None,
+                detective_check: Some(DetectiveResult {
+                    targets: [wolf, victim],
+                    same_side: false,
+                }),
                 turned: None,
                 elder_survived: None,
                 bear_growl: true,
+                charmed: vec![victim, wolf],
+                trapped_wolf: None,
+                trap_saved: Some(wolf),
                 suspicions: BTreeMap::from([(victim, wolf)]),
                 deaths: vec![Death {
                     player: victim,
@@ -341,14 +365,23 @@ mod tests {
                     "kind": "night",
                     "night": 2,
                     "guard_target": null,
+                    "trap_target": wolf.as_uuid(),
+                    "hunter_target": victim.as_uuid(),
                     "wolf_choices": { wolf.as_uuid().to_string(): victim.as_uuid() },
                     "bitten": victim.as_uuid(),
                     "witch_saved": false,
                     "witch_poison": null,
                     "seer_check": null,
+                    "detective_check": {
+                        "targets": [wolf.as_uuid(), victim.as_uuid()],
+                        "same_side": false,
+                    },
                     "turned": null,
                     "elder_survived": null,
                     "bear_growl": true,
+                    "charmed": [victim.as_uuid(), wolf.as_uuid()],
+                    "trapped_wolf": null,
+                    "trap_saved": wolf.as_uuid(),
                     "suspicions": { victim.as_uuid().to_string(): wolf.as_uuid() },
                     "deaths": [{ "player": victim.as_uuid(), "cause": "bitten" }],
                 }],
@@ -369,14 +402,20 @@ mod tests {
                 logged(LogEntry::NightResolved {
                     night: 1,
                     guard_target: None,
+                    trap_target: None,
+                    hunter_target: None,
                     wolf_choices: BTreeMap::from([(wolf, elder)]),
                     bitten: Some(elder),
                     witch_saved: false,
                     witch_poison: None,
                     seer_check: None,
+                    detective_check: None,
                     turned: None,
                     elder_survived: Some(elder),
                     bear_growl: false,
+                    charmed: Vec::new(),
+                    trapped_wolf: None,
+                    trap_saved: None,
                     suspicions: BTreeMap::new(),
                     deaths: Vec::new(),
                 }),
@@ -407,5 +446,42 @@ mod tests {
         assert_eq!(value["entries"][0]["deaths"], json!([]));
         assert_eq!(value["entries"][1]["kind"], "vote");
         assert_eq!(value["entries"][1]["powers_lost"], true);
+    }
+
+    #[test]
+    fn headhunter_target_opens_the_film_before_first_night_chats() {
+        use crate::{
+            domain::game::{
+                role::RoleTogglesPatch,
+                settings::{RolesPatch, RoomSettings, SettingsPatch},
+                state::Game,
+            },
+            realtime::game::GameSession,
+        };
+        use rand::{SeedableRng, rngs::StdRng};
+
+        let players: Vec<PlayerId> = (0..6).map(|_| PlayerId::generate()).collect();
+        let mut settings = RoomSettings::default();
+        let patch = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                headhunter: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        settings.apply(patch, 6).expect("hợp lệ");
+        let game =
+            Game::start(&players, settings, &mut StdRng::seed_from_u64(4)).expect("đủ người");
+        let target = game.headhunter().expect("có mục tiêu").target;
+        let mut session = GameSession::start(game, std::time::Duration::from_secs(1));
+        session.remember_chat(players[0], ChatPhrase::TrustMe);
+        session.end().expect("kết thúc được");
+        let film = session.film(Vec::new()).expect("ván đã xong");
+        let value = serde_json::to_value(film).expect("serialize được");
+        assert_eq!(
+            value["entries"][0],
+            json!({"kind": "headhunter_target", "target": target.as_uuid()})
+        );
+        assert_eq!(value["entries"][1]["kind"], "chat");
     }
 }

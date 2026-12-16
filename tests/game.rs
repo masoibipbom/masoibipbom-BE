@@ -672,14 +672,14 @@ async fn living_players_chat_at_night_but_spectator_waits_for_game_over() {
 }
 
 #[tokio::test]
-async fn lynched_jester_wins_alone() {
+async fn lynched_fool_wins_alone() {
     let server = fast_server().await;
     let (_, mut players) = five_connected(&server).await;
     expect_ack(
         &mut players[0].socket,
         json!({"type": "update_settings", "data": {
             "discussion_secs": 30,
-            "roles": {"guard": false, "jester": true}
+            "roles": {"guard": false, "fool": true}
         }}),
     )
     .await;
@@ -688,17 +688,17 @@ async fn lynched_jester_wins_alone() {
         let state = wait_state(&mut player.socket, phase_is("role_reveal")).await;
         player.role = state["you"]["role"].as_str().expect("có vai").to_owned();
     }
-    let jester_id = find(&players, "jester").id();
+    let fool_id = find(&players, "fool").id();
     for player in &mut players {
         send(&mut player.socket, json!({"type": "ready"})).await;
     }
 
     for player in &mut players {
         wait_state(&mut player.socket, phase_is("vote")).await;
-        if player.role != "jester" {
+        if player.role != "fool" {
             send(
                 &mut player.socket,
-                json!({"type": "vote", "data": {"target": jester_id}}),
+                json!({"type": "vote", "data": {"target": fool_id}}),
             )
             .await;
         }
@@ -711,12 +711,12 @@ async fn lynched_jester_wins_alone() {
         );
         assert_eq!(
             next_of(&mut player.socket, "cutscene").await["data"]["id"],
-            "win_jester"
+            "win_fool"
         );
         let state = wait_state(&mut player.socket, phase_is("game_over")).await;
         assert_eq!(
             state["phase"]["result"],
-            json!({"winner": "jester", "winners": [jester_id]})
+            json!({"winner": "fool", "winners": [fool_id]})
         );
     }
 }
@@ -853,5 +853,369 @@ async fn traitor_knows_the_pack_and_the_bear_growls_only_beside_a_wolf() {
         let state = wait_state(&mut player.socket, phase_is("discussion")).await;
         assert_eq!(state["phase"]["last_deaths"], json!([]));
         assert_eq!(state["phase"]["bear_growl"], adjacent);
+    }
+}
+
+#[tokio::test]
+async fn piper_charms_the_village_and_wins_alone() {
+    let server = fast_server().await;
+    let (_, mut players) = five_connected(&server).await;
+    start_with_roles(&mut players, json!({"guard": false, "piper": true})).await;
+    let piper_id = find(&players, "piper").id();
+    let wolf_id = find(&players, "werewolf").id();
+    let seer_id = find(&players, "seer").id();
+    let villagers: Vec<String> = players
+        .iter()
+        .filter(|player| player.role == "villager")
+        .map(Player::id)
+        .collect();
+    let (victim, survivor) = (&villagers[0], &villagers[1]);
+
+    play_night_step(&mut players, "wolves", |role, _| {
+        (role == "werewolf").then(|| json!({"type": "wolf_choose", "data": {"target": victim}}))
+    })
+    .await;
+    play_night_step(&mut players, "seer", |role, _| {
+        (role == "seer").then(|| json!({"type": "seer_check", "data": {"target": piper_id}}))
+    })
+    .await;
+    play_night_step(&mut players, "piper", |role, action| {
+        (role == "piper").then(|| {
+            assert_eq!(action, "piper_charm");
+            json!({"type": "piper_charm", "data": {"targets": [wolf_id, seer_id]}})
+        })
+    })
+    .await;
+
+    let mut charmed: Vec<(usize, &String)> = vec![
+        (seat_of(&players, "werewolf"), &wolf_id),
+        (seat_of(&players, "seer"), &seer_id),
+    ];
+    charmed.sort();
+    let charmed: Vec<&String> = charmed.into_iter().map(|(_, id)| id).collect();
+    for player in &mut players {
+        let state = wait_state(&mut player.socket, phase_is("dawn")).await;
+        assert_eq!(state["phase"]["last_deaths"], json!([victim]));
+        let expected = match player.role.as_str() {
+            "villager" => json!([]),
+            _ => json!(charmed),
+        };
+        assert_eq!(
+            state["you"]["knowledge"]["charmed"], expected,
+            "{}",
+            player.role
+        );
+    }
+    players.retain(|player| player.id() != *victim);
+
+    play_night_step(&mut players, "wolves", |role, _| {
+        (role == "werewolf").then(|| json!({"type": "wolf_choose", "data": {"target": seer_id}}))
+    })
+    .await;
+    play_night_step(&mut players, "seer", |role, _| {
+        (role == "seer").then(|| json!({"type": "seer_check", "data": {"target": wolf_id}}))
+    })
+    .await;
+    let piper = seat_of(&players, "piper");
+    let state = wait_state(&mut players[piper].socket, step_is("piper")).await;
+    assert_eq!(state["prompt"]["charm_count"], 1);
+    expect_error(
+        &mut players[piper].socket,
+        json!({"type": "piper_charm", "data": {"targets": [wolf_id]}}),
+        "invalid_target",
+    )
+    .await;
+    expect_ack(
+        &mut players[piper].socket,
+        json!({"type": "piper_charm", "data": {"targets": [survivor]}}),
+    )
+    .await;
+
+    for player in &mut players {
+        loop {
+            let cutscene = next_of(&mut player.socket, "cutscene").await;
+            if cutscene["data"]["id"] == "win_piper" {
+                break;
+            }
+        }
+        let film = next_of(&mut player.socket, "film").await;
+        let nights: Vec<&Value> = film["data"]["entries"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .filter(|entry| entry["kind"] == "night")
+            .map(|entry| &entry["charmed"])
+            .collect();
+        assert_eq!(nights, [&json!(charmed), &json!([survivor])]);
+        let state = wait_state(&mut player.socket, phase_is("game_over")).await;
+        assert_eq!(
+            state["phase"]["result"],
+            json!({"winner": "piper", "winners": [piper_id]})
+        );
+    }
+}
+
+#[tokio::test]
+async fn detective_learns_whether_two_players_share_a_side() {
+    let server = fast_server().await;
+    let (_, mut players) = five_connected(&server).await;
+    start_with_roles(&mut players, json!({"guard": false, "detective": true})).await;
+    let wolf_id = find(&players, "werewolf").id();
+    let seer_id = find(&players, "seer").id();
+    let detective_id = find(&players, "detective").id();
+
+    play_night_step(&mut players, "wolves", |role, _| {
+        (role == "werewolf").then(|| json!({"type": "wolf_choose", "data": {"target": seer_id}}))
+    })
+    .await;
+    play_night_step(&mut players, "seer", |role, _| {
+        (role == "seer").then(|| json!({"type": "seer_check", "data": {"target": detective_id}}))
+    })
+    .await;
+
+    let expected = json!([{"targets": [wolf_id, seer_id], "same_side": false}]);
+    for player in &mut players {
+        let state = wait_state(&mut player.socket, step_is("detective")).await;
+        if player.role != "detective" {
+            assert_eq!(state["prompt"]["action"], "decoy", "{}", player.role);
+            send(
+                &mut player.socket,
+                json!({"type": "decoy", "data": {"target": state["prompt"]["targets"][0]}}),
+            )
+            .await;
+            continue;
+        }
+        assert_eq!(state["prompt"]["action"], "detective_check");
+        expect_error(
+            &mut player.socket,
+            json!({"type": "detective_check", "data": {"targets": [wolf_id]}}),
+            "bad_message",
+        )
+        .await;
+        expect_error(
+            &mut player.socket,
+            json!({"type": "detective_check", "data": {"targets": [wolf_id, wolf_id]}}),
+            "invalid_target",
+        )
+        .await;
+        expect_error(
+            &mut player.socket,
+            json!({"type": "detective_check", "data": {"targets": [wolf_id, detective_id]}}),
+            "invalid_target",
+        )
+        .await;
+        expect_ack(
+            &mut player.socket,
+            json!({"type": "detective_check", "data": {"targets": [wolf_id, seer_id]}}),
+        )
+        .await;
+        let state = wait_state(&mut player.socket, |state| {
+            state["you"]["knowledge"]["detective_results"] != json!([])
+        })
+        .await;
+        assert_eq!(state["you"]["knowledge"]["detective_results"], expected);
+    }
+
+    for player in &mut players {
+        let state = wait_state(&mut player.socket, phase_is("dawn")).await;
+        assert_eq!(state["phase"]["last_deaths"], json!([seer_id]));
+        let seen = &state["you"]["knowledge"]["detective_results"];
+        if player.role == "detective" {
+            assert_eq!(seen, &expected);
+        } else {
+            assert_eq!(seen, &json!([]), "{}", player.role);
+        }
+    }
+}
+
+#[tokio::test]
+async fn trap_set_last_night_kills_the_wolf_and_only_its_owner_is_told() {
+    let server = fast_server().await;
+    let (_, mut players) = five_connected(&server).await;
+    start_with_roles(
+        &mut players,
+        json!({"guard": false, "seer": false, "beast_hunter": true}),
+    )
+    .await;
+    let wolf_id = find(&players, "werewolf").id();
+    let trapper_id = find(&players, "beast_hunter").id();
+    let villagers: Vec<String> = players
+        .iter()
+        .filter(|player| player.role == "villager")
+        .map(Player::id)
+        .collect();
+    let (victim, prey) = (&villagers[0], &villagers[1]);
+
+    play_night_step(&mut players, "beast_hunter", |role, action| {
+        (role == "beast_hunter").then(|| {
+            assert_eq!(action, "beast_hunter_trap");
+            json!({"type": "beast_hunter_trap", "data": {"target": prey}})
+        })
+    })
+    .await;
+    play_night_step(&mut players, "wolves", |role, _| {
+        (role == "werewolf").then(|| json!({"type": "wolf_choose", "data": {"target": victim}}))
+    })
+    .await;
+    for player in &mut players {
+        let state = wait_state(&mut player.socket, phase_is("dawn")).await;
+        assert_eq!(state["phase"]["last_deaths"], json!([victim]));
+        let expected = if player.role == "beast_hunter" {
+            json!(prey)
+        } else {
+            Value::Null
+        };
+        assert_eq!(state["you"]["knowledge"]["trap_target"], expected);
+    }
+    players.retain(|player| player.id() != *victim);
+
+    let trapper = seat_of(&players, "beast_hunter");
+    wait_state(&mut players[trapper].socket, step_is("beast_hunter")).await;
+    expect_error(
+        &mut players[trapper].socket,
+        json!({"type": "beast_hunter_trap", "data": {"target": prey}}),
+        "invalid_target",
+    )
+    .await;
+    expect_ack(
+        &mut players[trapper].socket,
+        json!({"type": "beast_hunter_trap", "data": {"target": trapper_id}}),
+    )
+    .await;
+    play_night_step(&mut players, "wolves", |role, _| {
+        (role == "werewolf").then(|| json!({"type": "wolf_choose", "data": {"target": prey}}))
+    })
+    .await;
+    for player in &mut players {
+        let state = wait_state(&mut player.socket, phase_is("dawn")).await;
+        assert_eq!(state["phase"]["last_deaths"], json!([wolf_id]));
+        let expected = if player.role == "beast_hunter" {
+            json!("killed_wolf")
+        } else {
+            Value::Null
+        };
+        assert_eq!(state["you"]["knowledge"]["trap_outcome"], expected);
+
+        let film = next_of(&mut player.socket, "film").await;
+        let night = film["data"]["entries"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .find(|entry| entry["night"] == 2)
+            .expect("có đêm 2");
+        assert_eq!(night["trapped_wolf"], wolf_id.as_str());
+        assert_eq!(
+            night["deaths"],
+            json!([{"player": wolf_id, "cause": "trapped"}])
+        );
+        let state = wait_state(&mut player.socket, phase_is("game_over")).await;
+        assert_eq!(state["phase"]["result"]["winner"], "village");
+    }
+}
+
+#[tokio::test]
+async fn bitten_hunter_drags_tonights_target_without_a_shooting_phase() {
+    let server = fast_server().await;
+    let (_, mut players) = five_connected(&server).await;
+    start_with_roles(
+        &mut players,
+        json!({"guard": false, "seer": false, "hunter": true}),
+    )
+    .await;
+    let wolf_id = find(&players, "werewolf").id();
+    let hunter_id = find(&players, "hunter").id();
+
+    play_night_step(&mut players, "hunter", |role, action| {
+        (role == "hunter").then(|| {
+            assert_eq!(action, "hunter_aim");
+            json!({"type": "hunter_aim", "data": {"target": wolf_id}})
+        })
+    })
+    .await;
+    play_night_step(&mut players, "wolves", |role, _| {
+        (role == "werewolf").then(|| json!({"type": "wolf_choose", "data": {"target": hunter_id}}))
+    })
+    .await;
+    for player in &mut players {
+        loop {
+            let cutscene = next_of(&mut player.socket, "cutscene").await;
+            let id = cutscene["data"]["id"].as_str().expect("chuỗi").to_owned();
+            assert_ne!(id, "hunter_shot", "ban đêm không lộ ai kéo ai");
+            if id == "win_village" {
+                break;
+            }
+        }
+        let film = next_of(&mut player.socket, "film").await;
+        let night = &film["data"]["entries"][0];
+        assert_eq!(night["hunter_target"], wolf_id.as_str());
+        let state = wait_state(&mut player.socket, phase_is("game_over")).await;
+        let mut dead: Vec<&str> = state["phase"]["last_deaths"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let mut expected = [hunter_id.as_str(), wolf_id.as_str()];
+        dead.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(dead, expected);
+    }
+}
+
+#[tokio::test]
+async fn headhunter_wins_alone_when_the_village_lynches_the_target() {
+    let server = fast_server().await;
+    let (_, mut players) = five_connected(&server).await;
+    let states = start_with_roles(
+        &mut players,
+        json!({"guard": false, "seer": false, "headhunter": true}),
+    )
+    .await;
+    let headhunter_id = find(&players, "headhunter").id();
+    let seat = seat_of(&players, "headhunter");
+    let contract = &states[seat]["you"]["knowledge"]["headhunter"];
+    assert_eq!(contract["joined_village"], false);
+    let target = contract["target"].as_str().expect("có mục tiêu").to_owned();
+    let target_role = players
+        .iter()
+        .find(|player| player.id() == target)
+        .map(|player| player.role.as_str());
+    assert_eq!(target_role, Some("villager"));
+    for (index, state) in states.iter().enumerate() {
+        if index != seat {
+            assert_eq!(state["you"]["knowledge"]["headhunter"], Value::Null);
+        }
+    }
+
+    for player in &mut players {
+        wait_state(&mut player.socket, phase_is("vote")).await;
+        if player.id() != target {
+            send(
+                &mut player.socket,
+                json!({"type": "vote", "data": {"target": target}}),
+            )
+            .await;
+        }
+    }
+
+    for player in &mut players {
+        assert_eq!(
+            next_of(&mut player.socket, "cutscene").await["data"]["id"],
+            "lynch"
+        );
+        assert_eq!(
+            next_of(&mut player.socket, "cutscene").await["data"]["id"],
+            "win_headhunter"
+        );
+        let film = next_of(&mut player.socket, "film").await;
+        assert_eq!(
+            film["data"]["entries"][0],
+            json!({"kind": "headhunter_target", "target": target})
+        );
+        let state = wait_state(&mut player.socket, phase_is("game_over")).await;
+        assert_eq!(
+            state["phase"]["result"],
+            json!({"winner": "headhunter", "winners": [headhunter_id]})
+        );
     }
 }

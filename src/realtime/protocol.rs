@@ -3,7 +3,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::domain::game::{
-    night::NightAction,
+    night::{CHARMS_PER_NIGHT, DETECTIVE_TARGETS, NightAction},
     player::PlayerId,
     role::RoleTogglesPatch,
     settings::{ModeratorMode, RolesPatch, SettingsPatch},
@@ -38,7 +38,6 @@ pub enum RoomAction {
     ReturnToLobby,
     Ready,
     Night(NightAction),
-    HunterShoot(PlayerId),
     Vote(Option<PlayerId>),
     ModSkip,
     ModExtend(u16),
@@ -226,6 +225,13 @@ struct PairData {
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(Serialize, ts_rs::TS))]
 #[serde(deny_unknown_fields)]
+struct TargetsData {
+    targets: Vec<Uuid>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
+#[serde(deny_unknown_fields)]
 struct ChatData {
     phrase: ChatPhrase,
 }
@@ -294,10 +300,14 @@ struct RoleTogglesData {
     hunter: Option<bool>,
     cupid: Option<bool>,
     half_wolf: Option<bool>,
-    jester: Option<bool>,
+    fool: Option<bool>,
     traitor: Option<bool>,
     bear_tamer: Option<bool>,
     elder: Option<bool>,
+    piper: Option<bool>,
+    beast_hunter: Option<bool>,
+    headhunter: Option<bool>,
+    detective: Option<bool>,
 }
 
 pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
@@ -375,6 +385,14 @@ pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
             let target = target(data).map_err(&reject)?;
             night(NightAction::GuardProtect { target })
         }
+        "beast_hunter_trap" => {
+            let target = target(data).map_err(&reject)?;
+            night(NightAction::BeastHunterTrap { target })
+        }
+        "hunter_aim" => {
+            let target = target(data).map_err(&reject)?;
+            night(NightAction::HunterAim { target })
+        }
         "wolf_choose" => {
             let target = target(data).map_err(&reject)?;
             night(NightAction::WolfChoose { target })
@@ -390,13 +408,37 @@ pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
             let target = target(data).map_err(&reject)?;
             night(NightAction::SeerCheck { target })
         }
+        "detective_check" => {
+            let check: TargetsData = required(data).map_err(&reject)?;
+            let [first, second] = check.targets[..] else {
+                return Err(reject(format!(
+                    "`targets` phải có đúng {DETECTIVE_TARGETS} người"
+                )));
+            };
+            night(NightAction::DetectiveCheck {
+                first: PlayerId::from_uuid(first),
+                second: PlayerId::from_uuid(second),
+            })
+        }
+        "piper_charm" => {
+            let charm: TargetsData = required(data).map_err(&reject)?;
+            let (first, second) = match charm.targets[..] {
+                [first] => (first, None),
+                [first, second] => (first, Some(second)),
+                _ => {
+                    return Err(reject(format!(
+                        "`targets` phải có từ 1 tới {CHARMS_PER_NIGHT} người"
+                    )));
+                }
+            };
+            night(NightAction::PiperCharm {
+                first: PlayerId::from_uuid(first),
+                second: second.map(PlayerId::from_uuid),
+            })
+        }
         "decoy" => {
             let target = target(data).map_err(&reject)?;
             night(NightAction::Decoy { target })
-        }
-        "hunter_shoot" => {
-            let target = target(data).map_err(&reject)?;
-            ClientCommand::Room(RoomAction::HunterShoot(target))
         }
         "vote" => {
             let vote: OptionalTargetData = required(data).map_err(&reject)?;
@@ -476,10 +518,14 @@ impl From<SettingsData> for SettingsPatch {
                     hunter: toggles.hunter,
                     cupid: toggles.cupid,
                     half_wolf: toggles.half_wolf,
-                    jester: toggles.jester,
+                    fool: toggles.fool,
                     traitor: toggles.traitor,
                     bear_tamer: toggles.bear_tamer,
                     elder: toggles.elder,
+                    piper: toggles.piper,
+                    beast_hunter: toggles.beast_hunter,
+                    headhunter: toggles.headhunter,
+                    detective: toggles.detective,
                 }),
             }),
             wolves: data.wolves.map(saturate_u8),
@@ -522,11 +568,14 @@ mod tests {
         Ready,
         CupidPair(PairData),
         GuardProtect(TargetData),
+        BeastHunterTrap(TargetData),
+        HunterAim(TargetData),
         WolfChoose(TargetData),
         WitchAct(WitchData),
         SeerCheck(TargetData),
+        DetectiveCheck(TargetsData),
+        PiperCharm(TargetsData),
         Decoy(TargetData),
-        HunterShoot(TargetData),
         Vote(OptionalTargetData),
         ModSkip,
         ModExtend(ExtendData),
@@ -572,10 +621,14 @@ mod tests {
                         hunter: None,
                         cupid: None,
                         half_wolf: None,
-                        jester: Some(true),
+                        fool: Some(true),
                         traitor: Some(true),
                         bear_tamer: Some(false),
                         elder: None,
+                        piper: Some(true),
+                        beast_hunter: Some(true),
+                        headhunter: Some(true),
+                        detective: Some(true),
                     })),
                     wolves: Some(2),
                     night_step_secs: Some(20),
@@ -595,10 +648,14 @@ mod tests {
                         hunter: None,
                         cupid: None,
                         half_wolf: None,
-                        jester: Some(true),
+                        fool: Some(true),
                         traitor: Some(true),
                         bear_tamer: Some(false),
                         elder: None,
+                        piper: Some(true),
+                        beast_hunter: Some(true),
+                        headhunter: Some(true),
+                        detective: Some(true),
                     })),
                     wolves: Some(2),
                     night_step_secs: Some(20),
@@ -650,6 +707,14 @@ mod tests {
                 night(NightAction::GuardProtect { target: id(a) }),
             ),
             (
+                ClientMessage::BeastHunterTrap(TargetData { target: a }),
+                night(NightAction::BeastHunterTrap { target: id(a) }),
+            ),
+            (
+                ClientMessage::HunterAim(TargetData { target: a }),
+                night(NightAction::HunterAim { target: id(a) }),
+            ),
+            (
                 ClientMessage::WolfChoose(TargetData { target: a }),
                 night(NightAction::WolfChoose { target: id(a) }),
             ),
@@ -668,12 +733,33 @@ mod tests {
                 night(NightAction::SeerCheck { target: id(a) }),
             ),
             (
-                ClientMessage::Decoy(TargetData { target: a }),
-                night(NightAction::Decoy { target: id(a) }),
+                ClientMessage::DetectiveCheck(TargetsData {
+                    targets: vec![a, b],
+                }),
+                night(NightAction::DetectiveCheck {
+                    first: id(a),
+                    second: id(b),
+                }),
             ),
             (
-                ClientMessage::HunterShoot(TargetData { target: a }),
-                room(RoomAction::HunterShoot(id(a))),
+                ClientMessage::PiperCharm(TargetsData {
+                    targets: vec![a, b],
+                }),
+                night(NightAction::PiperCharm {
+                    first: id(a),
+                    second: Some(id(b)),
+                }),
+            ),
+            (
+                ClientMessage::PiperCharm(TargetsData { targets: vec![a] }),
+                night(NightAction::PiperCharm {
+                    first: id(a),
+                    second: None,
+                }),
+            ),
+            (
+                ClientMessage::Decoy(TargetData { target: a }),
+                night(NightAction::Decoy { target: id(a) }),
             ),
             (
                 ClientMessage::Vote(OptionalTargetData { target: Some(a) }),
@@ -834,8 +920,8 @@ mod tests {
                 RoomAction::Night(NightAction::Decoy { target: pa }),
             ),
             (
-                json!({"type": "hunter_shoot", "data": {"target": a}}),
-                RoomAction::HunterShoot(pa),
+                json!({"type": "hunter_aim", "data": {"target": a}}),
+                RoomAction::Night(NightAction::HunterAim { target: pa }),
             ),
             (
                 json!({"type": "vote", "data": {"target": a}}),
@@ -957,6 +1043,28 @@ mod tests {
         ];
         for (reason, code) in cases {
             assert_eq!(reason.code(), code, "{reason:?}");
+        }
+    }
+
+    #[test]
+    fn piper_charm_takes_one_or_two_targets() {
+        let id = Uuid::now_v7();
+        for targets in [vec![], vec![id; 3]] {
+            let request =
+                json!({"type": "piper_charm", "req_id": "r", "data": {"targets": targets}});
+            let rejected = parse_value(request).expect_err("sai số người");
+            assert_eq!(rejected.req_id.as_deref(), Some("r"));
+        }
+    }
+
+    #[test]
+    fn detective_check_takes_exactly_two_targets() {
+        let id = Uuid::now_v7();
+        for targets in [vec![], vec![id], vec![id; 3]] {
+            let request =
+                json!({"type": "detective_check", "req_id": "r", "data": {"targets": targets}});
+            let rejected = parse_value(request).expect_err("sai số người");
+            assert_eq!(rejected.req_id.as_deref(), Some("r"));
         }
     }
 }

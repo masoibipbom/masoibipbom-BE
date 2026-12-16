@@ -17,7 +17,6 @@ Người chơi bấm một câu có sẵn để gửi cho cả phòng, không t�
 - Mỗi người chờ **2 giây** giữa hai câu (`RealtimeTimeouts::chat_cooldown`). Câu bị từ chối không tính lại thời gian chờ; ngắt rồi kết nối lại cũng không xóa thời gian chờ.
 - Ván đang tạm dừng vẫn chat được (Claude chọn).
 - Tin không lưu vào `state` hay database. Người vào lại phòng không thấy tin cũ. Câu gửi trong ván được giữ trong RAM tới hết ván để đưa vào [cuốn phim sự thật](truth-film.md).
-- Thợ săn đã chết đang tới lượt bắn được tính là người chết, nên không chat được.
 
 ## Danh sách câu
 

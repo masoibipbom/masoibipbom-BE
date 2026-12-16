@@ -24,8 +24,8 @@
 │   │   ├── mod.rs             #   ValidationError
 │   │   ├── game/              #   bộ máy luật chơi, xem docs/game-rules.md
 │   │   │   ├── mod.rs         #     GameError
-│   │   │   ├── flow.rs        #     chuyển pha, bỏ phiếu, Thợ săn, chết dây chuyền, điều kiện thắng
-│   │   │   ├── log.rs         #     LogEntry: nhật ký ván (đêm, phiếu, phát bắn, cặp đôi)
+│   │   │   ├── flow.rs        #     chuyển pha, bỏ phiếu, chết dây chuyền (người yêu, Thợ săn), điều kiện thắng
+│   │   │   ├── log.rs         #     LogEntry: nhật ký ván (đêm, phiếu, cặp đôi, mục tiêu của Thợ săn người)
 │   │   │   ├── player.rs      #     PlayerId
 │   │   │   ├── role.rs        #     Role, Alignment, RoleToggles
 │   │   │   ├── settings.rs    #     RoomSettings, bộ vai gợi ý, RoleSetup

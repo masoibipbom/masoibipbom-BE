@@ -11,7 +11,7 @@ use crate::domain::{
         player::PlayerId,
         role::{Alignment, Role},
         settings::ModeratorMode,
-        state::{Death, DeathCause, SeerResult, Winner},
+        state::{Death, DeathCause, DetectiveResult, SeerResult, Winner},
     },
     history::{EndReason, GameRecord},
 };
@@ -153,10 +153,14 @@ fn settings_json(record: &GameRecord) -> Value {
             "hunter": roles.hunter,
             "cupid": roles.cupid,
             "half_wolf": roles.half_wolf,
-            "jester": roles.jester,
+            "fool": roles.fool,
             "traitor": roles.traitor,
             "bear_tamer": roles.bear_tamer,
             "elder": roles.elder,
+            "piper": roles.piper,
+            "beast_hunter": roles.beast_hunter,
+            "headhunter": roles.headhunter,
+            "detective": roles.detective,
         },
         "roles_customized": settings.roles_customized(),
         "wolves": settings.wolves(count),
@@ -172,6 +176,9 @@ fn settings_json(record: &GameRecord) -> Value {
 
 fn event_json(entry: &LogEntry) -> (&'static str, Value) {
     match entry {
+        LogEntry::HeadhunterTarget { target } => {
+            ("headhunter_target", json!({ "target": target.as_uuid() }))
+        }
         LogEntry::LoversPaired { lovers, random } => (
             "lovers_paired",
             json!({ "lovers": lovers.map(PlayerId::as_uuid), "random": random }),
@@ -179,14 +186,20 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
         LogEntry::NightResolved {
             night,
             guard_target,
+            trap_target,
+            hunter_target,
             wolf_choices,
             bitten,
             witch_saved,
             witch_poison,
             seer_check,
+            detective_check,
             turned,
             elder_survived,
             bear_growl,
+            charmed,
+            trapped_wolf,
+            trap_saved,
             suspicions: _,
             deaths,
         } => (
@@ -194,14 +207,20 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
             json!({
                 "night": night,
                 "guard_target": uuid(*guard_target),
+                "trap_target": uuid(*trap_target),
+                "hunter_target": uuid(*hunter_target),
                 "wolf_choices": id_map(wolf_choices.iter().map(|(wolf, target)| (*wolf, Some(*target)))),
                 "bitten": uuid(*bitten),
                 "witch_saved": witch_saved,
                 "witch_poison": uuid(*witch_poison),
                 "seer_check": seer_check.map(seer_check_json),
+                "detective_check": detective_check.map(detective_check_json),
                 "turned": uuid(*turned),
                 "elder_survived": uuid(*elder_survived),
                 "bear_growl": bear_growl,
+                "charmed": charmed.iter().copied().map(PlayerId::as_uuid).collect::<Vec<_>>(),
+                "trapped_wolf": uuid(*trapped_wolf),
+                "trap_saved": uuid(*trap_saved),
                 "deaths": deaths_json(deaths),
             }),
         ),
@@ -218,20 +237,6 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
                 "votes": votes_json(votes),
                 "lynched": uuid(*lynched),
                 "powers_lost": powers_lost,
-                "deaths": deaths_json(deaths),
-            }),
-        ),
-        LogEntry::HunterShot {
-            hunter,
-            target,
-            random,
-            deaths,
-        } => (
-            "hunter_shot",
-            json!({
-                "hunter": hunter.as_uuid(),
-                "target": uuid(*target),
-                "random": random,
                 "deaths": deaths_json(deaths),
             }),
         ),
@@ -260,7 +265,15 @@ fn seer_check_json(check: SeerResult) -> Value {
         "alignment": match check.alignment {
             Alignment::Good => "good",
             Alignment::Evil => "evil",
+            Alignment::Unknown => "unknown",
         },
+    })
+}
+
+fn detective_check_json(check: DetectiveResult) -> Value {
+    json!({
+        "targets": check.targets.map(PlayerId::as_uuid),
+        "same_side": check.same_side,
     })
 }
 
@@ -285,6 +298,7 @@ fn death_cause_name(cause: DeathCause) -> &'static str {
         DeathCause::Heartbreak => "heartbreak",
         DeathCause::Shot => "shot",
         DeathCause::Lynched => "lynched",
+        DeathCause::Trapped => "trapped",
     }
 }
 
@@ -298,10 +312,14 @@ fn role_name(role: Role) -> &'static str {
         Role::Hunter => "hunter",
         Role::Cupid => "cupid",
         Role::HalfWolf => "half_wolf",
-        Role::Jester => "jester",
+        Role::Fool => "fool",
         Role::Traitor => "traitor",
         Role::BearTamer => "bear_tamer",
         Role::Elder => "elder",
+        Role::Piper => "piper",
+        Role::BeastHunter => "beast_hunter",
+        Role::Headhunter => "headhunter",
+        Role::Detective => "detective",
     }
 }
 
@@ -310,7 +328,9 @@ fn winner_name(winner: Winner) -> &'static str {
         Winner::Village => "village",
         Winner::Werewolves => "werewolves",
         Winner::Lovers => "lovers",
-        Winner::Jester => "jester",
+        Winner::Fool => "fool",
+        Winner::Piper => "piper",
+        Winner::Headhunter => "headhunter",
     }
 }
 
@@ -339,6 +359,8 @@ mod tests {
         let (kind, data) = event_json(&LogEntry::NightResolved {
             night: 2,
             guard_target: None,
+            trap_target: None,
+            hunter_target: None,
             wolf_choices: BTreeMap::from([(wolf, victim)]),
             bitten: Some(victim),
             witch_saved: false,
@@ -347,9 +369,16 @@ mod tests {
                 target: wolf,
                 alignment: Alignment::Evil,
             }),
+            detective_check: Some(DetectiveResult {
+                targets: [wolf, victim],
+                same_side: false,
+            }),
             turned: None,
             elder_survived: None,
             bear_growl: true,
+            charmed: vec![victim],
+            trapped_wolf: None,
+            trap_saved: None,
             suspicions: BTreeMap::from([(victim, wolf)]),
             deaths: vec![Death {
                 player: victim,
@@ -362,14 +391,20 @@ mod tests {
             json!({
                 "night": 2,
                 "guard_target": null,
+                "trap_target": null,
+                "hunter_target": null,
                 "wolf_choices": { wolf.as_uuid().to_string(): victim.as_uuid() },
                 "bitten": victim.as_uuid(),
                 "witch_saved": false,
                 "witch_poison": null,
                 "seer_check": { "target": wolf.as_uuid(), "alignment": "evil" },
+                "detective_check": { "targets": [wolf.as_uuid(), victim.as_uuid()], "same_side": false },
                 "turned": null,
                 "elder_survived": null,
                 "bear_growl": true,
+                "charmed": [victim.as_uuid()],
+                "trapped_wolf": null,
+                "trap_saved": null,
                 "deaths": [ { "player": victim.as_uuid(), "cause": "bitten" } ],
             })
         );
@@ -381,14 +416,20 @@ mod tests {
         let (_, night) = event_json(&LogEntry::NightResolved {
             night: 1,
             guard_target: None,
+            trap_target: None,
+            hunter_target: None,
             wolf_choices: BTreeMap::from([(wolf, elder)]),
             bitten: Some(elder),
             witch_saved: false,
             witch_poison: None,
             seer_check: None,
+            detective_check: None,
             turned: None,
             elder_survived: Some(elder),
             bear_growl: false,
+            charmed: Vec::new(),
+            trapped_wolf: None,
+            trap_saved: None,
             suspicions: BTreeMap::new(),
             deaths: Vec::new(),
         });
@@ -422,5 +463,13 @@ mod tests {
             json!({ a.as_uuid().to_string(): b.as_uuid(), b.as_uuid().to_string(): null })
         );
         assert_eq!(data["lynched"], Value::Null);
+    }
+
+    #[test]
+    fn headhunter_target_event_keeps_the_target() {
+        let target = PlayerId::generate();
+        let (kind, data) = event_json(&LogEntry::HeadhunterTarget { target });
+        assert_eq!(kind, "headhunter_target");
+        assert_eq!(data, json!({ "target": target.as_uuid() }));
     }
 }

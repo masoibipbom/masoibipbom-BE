@@ -42,10 +42,18 @@ pub enum GameError {
     TargetIsSelf,
     #[error("không được bảo vệ cùng một người 2 đêm liền")]
     GuardRepeatTarget,
+    #[error("không được đặt bẫy lên cùng một người 2 đêm liền")]
+    TrapRepeatTarget,
     #[error("bình thuốc này đã được dùng")]
     PotionUsed,
     #[error("đêm nay không ai bị Sói cắn để cứu")]
     NothingToSave,
     #[error("phải ghép 2 người khác nhau")]
     LoversMustDiffer,
+    #[error("phải mê hoặc đúng {needed} người khác nhau")]
+    CharmCount { needed: usize },
+    #[error("người này đã bị mê hoặc")]
+    AlreadyCharmed,
+    #[error("phải điều tra 2 người khác nhau")]
+    DetectiveTargetsMustDiffer,
 }

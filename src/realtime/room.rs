@@ -349,11 +349,6 @@ impl Room {
                     .submit_night_action(actor, night_action)?;
                 Ok(Effect::Game(session.after_command(&mut rng)))
             }
-            RoomAction::HunterShoot(target) => {
-                let session = self.running_session()?;
-                let events = session.game_mut().hunter_shoot(actor, target)?;
-                Ok(Effect::Game(session.apply_events(&events)))
-            }
             RoomAction::Vote(target) => {
                 let session = self.running_session()?;
                 session.game_mut().cast_vote(actor, target)?;
@@ -656,8 +651,12 @@ fn game_error_code(error: &GameError) -> ErrorCode {
         GameError::TargetNotAlive
         | GameError::TargetIsSelf
         | GameError::GuardRepeatTarget
+        | GameError::TrapRepeatTarget
         | GameError::PotionUsed
         | GameError::NothingToSave
-        | GameError::LoversMustDiffer => ErrorCode::InvalidTarget,
+        | GameError::LoversMustDiffer
+        | GameError::CharmCount { .. }
+        | GameError::AlreadyCharmed
+        | GameError::DetectiveTargetsMustDiffer => ErrorCode::InvalidTarget,
     }
 }

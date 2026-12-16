@@ -11,7 +11,7 @@ use masoibipbom::{
             player::PlayerId,
             role::Role,
             settings::RoomSettings,
-            state::{Death, DeathCause, Winner},
+            state::{Death, DeathCause, DetectiveResult, Winner},
         },
         history::{EndReason, GameId, GameRecord, LoggedEntry, PlayerRecord},
         lobby::{Nickname, RoomCode},
@@ -66,14 +66,20 @@ fn sample_record() -> GameRecord {
                 entry: LogEntry::NightResolved {
                     night: 1,
                     guard_target: None,
+                    trap_target: None,
+                    hunter_target: None,
                     wolf_choices: BTreeMap::from([(wolf, villager)]),
                     bitten: Some(villager),
                     witch_saved: false,
                     witch_poison: None,
                     seer_check: None,
+                    detective_check: None,
                     turned: None,
                     elder_survived: None,
                     bear_growl: false,
+                    charmed: Vec::new(),
+                    trapped_wolf: None,
+                    trap_saved: None,
                     suspicions: BTreeMap::new(),
                     deaths: vec![Death {
                         player: villager,
@@ -258,14 +264,14 @@ async fn ended_game_is_archived_from_the_room() {
 
 #[tokio::test]
 #[ignore = "cần PostgreSQL: đặt TEST_DATABASE_URL"]
-async fn jester_win_is_saved() {
+async fn fool_win_is_saved() {
     let pool = test_pool().await;
     let mut record = sample_record();
-    record.winner = Some(Winner::Jester);
+    record.winner = Some(Winner::Fool);
     for player in &mut record.players {
         player.won = player.seat == 3;
         if player.won {
-            player.role = Role::Jester;
+            player.role = Role::Fool;
         }
     }
     let id = record.id.as_uuid();
@@ -283,17 +289,22 @@ async fn jester_win_is_saved() {
     assert!(saved.expect("ghi được"));
     assert_eq!(
         game.and_then(|(_, winner, ..)| winner).as_deref(),
-        Some("jester")
+        Some("fool")
     );
-    assert_eq!(winners, [("jester".to_owned(),)]);
+    assert_eq!(winners, [("fool".to_owned(),)]);
 }
 
 #[tokio::test]
 #[ignore = "cần PostgreSQL: đặt TEST_DATABASE_URL"]
-async fn traitor_bear_tamer_and_elder_roles_are_saved() {
+async fn traitor_bear_tamer_elder_and_beast_hunter_roles_are_saved() {
     let pool = test_pool().await;
     let mut record = sample_record();
-    let new_roles = [(1, Role::Traitor), (2, Role::BearTamer), (3, Role::Elder)];
+    let new_roles = [
+        (1, Role::Traitor),
+        (2, Role::BearTamer),
+        (3, Role::Elder),
+        (4, Role::BeastHunter),
+    ];
     for player in &mut record.players {
         if let Some(&(_, role)) = new_roles.iter().find(|(seat, _)| *seat == player.seat) {
             player.role = role;
@@ -303,7 +314,7 @@ async fn traitor_bear_tamer_and_elder_roles_are_saved() {
 
     let saved = save_game(&pool, &record).await;
     let roles: Vec<(i16, String)> = sqlx::query_as(
-        "SELECT seat, role FROM game_players WHERE game_id = $1 AND seat BETWEEN 1 AND 3 ORDER BY seat",
+        "SELECT seat, role FROM game_players WHERE game_id = $1 AND seat BETWEEN 1 AND 4 ORDER BY seat",
     )
     .bind(id)
     .fetch_all(&pool)
@@ -318,6 +329,139 @@ async fn traitor_bear_tamer_and_elder_roles_are_saved() {
             (1, "traitor".to_owned()),
             (2, "bear_tamer".to_owned()),
             (3, "elder".to_owned()),
+            (4, "beast_hunter".to_owned()),
         ]
+    );
+}
+
+#[tokio::test]
+#[ignore = "cần PostgreSQL: đặt TEST_DATABASE_URL"]
+async fn piper_win_is_saved() {
+    let pool = test_pool().await;
+    let mut record = sample_record();
+    record.winner = Some(Winner::Piper);
+    for player in &mut record.players {
+        player.won = player.seat == 3;
+        if player.won {
+            player.role = Role::Piper;
+        }
+    }
+    let id = record.id.as_uuid();
+
+    let saved = save_game(&pool, &record).await;
+    let game = game_row(&pool, id).await;
+    let winners: Vec<(String,)> =
+        sqlx::query_as("SELECT role FROM game_players WHERE game_id = $1 AND won")
+            .bind(id)
+            .fetch_all(&pool)
+            .await
+            .expect("đọc game_players");
+    delete_game(&pool, id).await;
+
+    assert!(saved.expect("ghi được"));
+    assert_eq!(
+        game.and_then(|(_, winner, ..)| winner).as_deref(),
+        Some("piper")
+    );
+    assert_eq!(winners, [("piper".to_owned(),)]);
+}
+
+#[tokio::test]
+#[ignore = "cần PostgreSQL: đặt TEST_DATABASE_URL"]
+async fn headhunter_win_and_target_are_saved() {
+    let pool = test_pool().await;
+    let mut record = sample_record();
+    record.winner = Some(Winner::Headhunter);
+    for player in &mut record.players {
+        player.won = player.seat == 3;
+        if player.won {
+            player.role = Role::Headhunter;
+        }
+    }
+    let target = record.players[4].player;
+    record.events.insert(
+        0,
+        LoggedEntry {
+            at: record.started_at,
+            entry: LogEntry::HeadhunterTarget { target },
+        },
+    );
+    let id = record.id.as_uuid();
+
+    let saved = save_game(&pool, &record).await;
+    let game = game_row(&pool, id).await;
+    let winners: Vec<(String,)> =
+        sqlx::query_as("SELECT role FROM game_players WHERE game_id = $1 AND won")
+            .bind(id)
+            .fetch_all(&pool)
+            .await
+            .expect("đọc game_players");
+    let events: Vec<(String,)> = sqlx::query_as(
+        "SELECT data ->> 'target' FROM game_events WHERE game_id = $1 AND kind = 'headhunter_target'",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .expect("đọc game_events");
+    delete_game(&pool, id).await;
+
+    assert!(saved.expect("ghi được"));
+    assert_eq!(
+        game.and_then(|(_, winner, ..)| winner).as_deref(),
+        Some("headhunter")
+    );
+    assert_eq!(winners, [("headhunter".to_owned(),)]);
+    assert_eq!(events, [(target.as_uuid().to_string(),)]);
+}
+
+#[tokio::test]
+#[ignore = "cần PostgreSQL: đặt TEST_DATABASE_URL"]
+async fn detective_role_and_check_are_saved() {
+    let pool = test_pool().await;
+    let mut record = sample_record();
+    for player in &mut record.players {
+        if player.seat == 1 {
+            player.role = Role::Detective;
+        }
+    }
+    let pair = [record.players[0].player, record.players[3].player];
+    if let Some(LoggedEntry {
+        entry: LogEntry::NightResolved {
+            detective_check, ..
+        },
+        ..
+    }) = record.events.first_mut()
+    {
+        *detective_check = Some(DetectiveResult {
+            targets: pair,
+            same_side: false,
+        });
+    }
+    let id = record.id.as_uuid();
+
+    let saved = save_game(&pool, &record).await;
+    let roles: Vec<(String,)> =
+        sqlx::query_as("SELECT role FROM game_players WHERE game_id = $1 AND seat = 1")
+            .bind(id)
+            .fetch_all(&pool)
+            .await
+            .expect("đọc game_players");
+    let checks: Vec<(Value,)> = sqlx::query_as(
+        "SELECT data -> 'detective_check' FROM game_events WHERE game_id = $1 AND kind = 'night_resolved'",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .expect("đọc game_events");
+    delete_game(&pool, id).await;
+
+    assert!(saved.expect("ghi được"));
+    assert_eq!(roles, [("detective".to_owned(),)]);
+    assert_eq!(
+        checks,
+        [(json!({
+            "targets": pair.map(PlayerId::as_uuid),
+            "same_side": false,
+        }),)]
     );
 }
