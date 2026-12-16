@@ -62,7 +62,9 @@
 ├── Dockerfile                 # multi-stage → distroless/cc, user nonroot
 ├── docker-compose.yml         # Postgres local (+ API)
 ├── render.yaml                # Render Blueprint: service production, auto-deploy sau khi CI xanh (docs/deployment.md)
-└── .github/workflows/ci.yml   # fmt + clippy + test (kèm Postgres service)
+└── .github/workflows/
+    ├── ci.yml                 # fmt + clippy + test (kèm Postgres service)
+    └── auto-assign.yml        # tự gán issue mới cho tykyfatkie
 ```
 
 ## Phân lớp
