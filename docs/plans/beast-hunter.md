@@ -4,9 +4,9 @@
 
 ## Việc còn lại
 
-1. Chạy migration `20261216150000_add_beast_hunter.sql` trên DB trước khi BE mới ghi ván có vai này. Chưa chạy trên DB nào, cần anh trai cho phép.
-2. Chạy `cargo test -- --ignored` (ghi vào DB, cần anh trai cho phép).
-3. Đưa BE và FE lên **cùng lúc**: bản này bỏ lệnh `hunter_shoot` và pha `hunter_shot`, mà Thợ săn có trong bộ gợi ý, nên FE cũ không chơi được ván có Thợ săn.
+Migration đã chạy trên DB Neon ngày 2026-12-16 và `cargo test -- --ignored` qua (anh trai cho phép).
+
+1. Đưa BE và FE lên **cùng lúc**: bản này bỏ lệnh `hunter_shoot` và pha `hunter_shot`, mà Thợ săn có trong bộ gợi ý, nên FE cũ không chơi được ván có Thợ săn.
 
 Mã vai: `beast_hunter`. Tên này tách hẳn với Thợ săn đang có (`hunter`).
 
