@@ -121,6 +121,10 @@ pub struct GameResult {
 }
 
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "mỗi ván chỉ giữ một Phase và ván ở pha đêm nhiều nhất"
+)]
 pub enum Phase {
     RoleReveal {
         ready: BTreeSet<PlayerId>,

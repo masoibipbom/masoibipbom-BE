@@ -3021,10 +3021,7 @@ mod tests {
             (check(D_WOLF, D_WOLF), GameError::DetectiveTargetsMustDiffer),
             (check(D_WOLF, D_ELDER), GameError::TargetNotAlive),
         ] {
-            assert_eq!(
-                game.submit_night_action(ids[DETECTIVE], action),
-                Err(error)
-            );
+            assert_eq!(game.submit_night_action(ids[DETECTIVE], action), Err(error));
         }
         assert!(game.detective_results().is_empty());
         assert_eq!(
