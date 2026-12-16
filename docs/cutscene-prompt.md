@@ -1,6 +1,6 @@
 # Prompt tạo video cutscene
 
-Hướng dẫn và prompt để tạo bằng AI 13 video cutscene của game, sao cho mọi video cùng một thế giới, một tông màu và một kiểu quay. Quy cách kỹ thuật và luật ẩn thông tin lấy từ [game-rules.md](game-rules.md#âm-thanh-và-cutscene). Danh sách `cutscene.id` lấy từ [realtime-protocol.md](features/realtime-protocol.md#sự-kiện-server-gửi-xuống).
+Hướng dẫn và prompt để tạo bằng AI 14 video cutscene của game, sao cho mọi video cùng một thế giới, một tông màu và một kiểu quay. Quy cách kỹ thuật và luật ẩn thông tin lấy từ [game-rules.md](game-rules.md#âm-thanh-và-cutscene). Danh sách `cutscene.id` lấy từ [realtime-protocol.md](features/realtime-protocol.md#sự-kiện-server-gửi-xuống).
 
 Anh trai chốt ngày 2026-12-14:
 
@@ -10,6 +10,8 @@ Anh trai chốt ngày 2026-12-14:
 - Thêm video thứ 12 là `no_winner` cho trường hợp không ai thắng.
 
 Anh trai chốt ngày 2026-12-15: thêm video thứ 13 là `win_jester` cho Gã hề.
+
+Anh trai chốt ngày 2026-12-16: thêm video thứ 14 là `win_piper` cho Kẻ thổi sáo.
 
 Prompt viết bằng tiếng Anh vì các công cụ AI tạo video hiểu tiếng Anh chính xác nhất. Phần giải thích bằng tiếng Việt.
 
@@ -102,7 +104,7 @@ text, letters, subtitles, captions, watermark, logo, modern objects, cars, elect
 3. **Cố định thiết lập.** Cùng một công cụ, cùng một model, cùng tỉ lệ 9:16, cùng độ phân giải. Công cụ có `seed` thì dùng một seed cho cả bộ.
 4. **Dán khối style nguyên văn** và negative prompt chung cho mọi video.
 5. **Tạo nhiều bản rồi chọn.** Mỗi video tạo 3–4 bản, chọn bản hợp tông nhất với các video đã chọn trước. Xếp các video cạnh nhau để so.
-6. **Chỉnh màu đồng bộ lần cuối.** Áp **một LUT/preset màu** giống nhau cho cả 13 video (ví dụ trong CapCut hoặc DaVinci Resolve) để xóa chênh lệch nhỏ còn lại.
+6. **Chỉnh màu đồng bộ lần cuối.** Áp **một LUT/preset màu** giống nhau cho cả 14 video (ví dụ trong CapCut hoặc DaVinci Resolve) để xóa chênh lệch nhỏ còn lại.
 7. **Âm thanh.** Công cụ không tự sinh tiếng thì ghép nhạc và tiếng động theo dòng `Audio` của từng video. Giữ âm lượng các video ngang nhau, khoảng −14 LUFS.
 
 ## 5. Prompt từng video
@@ -258,6 +260,19 @@ Audio: wind, a distant creaking door, one long low drone fading into silence.
 ```text
 SCENE: Golden dusk in the empty village square, warm amber light (#F4C97A) with long blue shadows. A lone hooded silhouette in a jester's cap with small bells, seen from behind, stands on the edge of the stone well and takes a slow theatrical bow toward the dark, silent houses. Playing cards and scraps of coloured paper swirl up around the figure in the wind, lanterns flare to life one by one. The figure spins once and dissolves into the drifting fog, leaving only the jester's cap resting on the well. Slow push-in toward the cap.
 Audio: a crooked music-box waltz, tiny jingling bells, a faint echoing chuckle, wind, one last bell chime.
+```
+
+### 5.14 `win_piper`: Kẻ thổi sáo thắng
+
+- **Trạng thái (2026-12-16):** chưa có video. Server đang chờ số tạm 11 giây, có file thì đo lại.
+- **Khi phát:** ván kết thúc vì mọi người khác còn sống đều đã bị mê hoặc.
+- **Độ dài gợi ý:** 10 giây.
+- **Cảm giác:** thôi miên, đẹp mà rợn người, cả làng đi theo tiếng sáo.
+- **Lưu ý:** Kẻ thổi sáo chỉ là bóng người nhìn từ sau lưng. Dân làng đi thành đoàn chìm trong sương, không đếm được số người. Dấu hiệu mê hoặc là sợi sáng vàng nhạt `#F4C97A`, không dùng đỏ (của Sói) hay hồng (của Cặp đôi).
+
+```text
+SCENE: Deep blue night in the foggy village square under a huge full moon. A lone hooded piper in a long tattered cloak, seen only from behind as a silhouette, walks slowly past the old stone well playing a slender wooden flute. Thin glowing ribbons of soft gold light (#F4C97A) drift out of the flute like visible music and curl through the fog toward the houses. Doors open by themselves, and hooded villagers, seen from behind, step out in a dreamlike trance, each with a faint golden thread of light floating around their shoulders. They follow the piper in one long slow procession whose end is lost in the fog, along the forest path into the pine trees. The lanterns go dark one by one as the procession passes, until only the drifting golden ribbons remain above the empty square. Slow tracking shot behind the piper, then a slow crane-up revealing the procession vanishing into the misty forest.
+Audio: a haunting solo wooden flute melody, hypnotic and slow, soft footsteps moving in perfect unison, a low string drone, wind through the pines; the flute fades into the distance and ends on one unresolved note.
 ```
 
 ## 6. Xuất file đúng quy cách

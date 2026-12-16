@@ -48,4 +48,8 @@ pub enum GameError {
     NothingToSave,
     #[error("phải ghép 2 người khác nhau")]
     LoversMustDiffer,
+    #[error("phải mê hoặc đúng {needed} người khác nhau")]
+    CharmCount { needed: usize },
+    #[error("người này đã bị mê hoặc")]
+    AlreadyCharmed,
 }

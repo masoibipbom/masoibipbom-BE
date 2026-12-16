@@ -2,4 +2,4 @@
 import type { SeerResultView } from "./SeerResultView";
 import type { WitchView } from "./WitchView";
 
-export type KnowledgeView = { seer_results: Array<SeerResultView>, wolf_team: Array<string>, witch: WitchView | null, guard_last_target: string | null, cupid_pair: [string, string] | null, elder_bitten: boolean | null, };
+export type KnowledgeView = { seer_results: Array<SeerResultView>, wolf_team: Array<string>, witch: WitchView | null, guard_last_target: string | null, cupid_pair: [string, string] | null, elder_bitten: boolean | null, charmed: Array<string>, };

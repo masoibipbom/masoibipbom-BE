@@ -33,7 +33,7 @@ Message `film` được gửi:
         "guard_target": "…", "wolf_choices": { "<wolf>": "<target>" }, "bitten": "…",
         "witch_saved": false, "witch_poison": null,
         "seer_check": { "target": "…", "alignment": "evil" },
-        "turned": null, "elder_survived": null, "bear_growl": false,
+        "turned": null, "elder_survived": null, "bear_growl": false, "charmed": [],
         "suspicions": { "<người nghi>": "<người bị nghi>" },
         "deaths": [{ "player": "…", "cause": "bitten" }]
       },
@@ -45,7 +45,7 @@ Message `film` được gửi:
 ```
 
 - `players` chỉ gồm người chơi, không có quản trò đứng ngoài. `seat` giống `state.players[].seat`.
-- `role` là vai lúc chia. Bán sói hóa Sói từ mục `night` có `turned` là người đó. Già làng sống sót qua lần cắn đầu từ mục `night` có `elder_survived` là người đó; gấu gầm sáng nào thì mục `night` đó có `bear_growl: true`; làng treo Già làng thì mục `vote` có `powers_lost: true`.
+- `role` là vai lúc chia. Bán sói hóa Sói từ mục `night` có `turned` là người đó. Già làng sống sót qua lần cắn đầu từ mục `night` có `elder_survived` là người đó; gấu gầm sáng nào thì mục `night` đó có `bear_growl: true`; `charmed` của mục `night` là những người Kẻ thổi sáo mê hoặc đêm đó; làng treo Già làng thì mục `vote` có `powers_lost: true`.
 - `entries` xếp theo thứ tự xảy ra. Câu chat nằm giữa hai sự kiện mà nó được gửi ở giữa; `at_night` là `true` khi gửi trong pha `night`.
 - Ý nghĩa các trường còn lại giống nhật ký ở [game-history.md](game-history.md#game_events).
 

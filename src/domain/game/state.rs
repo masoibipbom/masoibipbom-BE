@@ -17,6 +17,7 @@ pub struct Seat {
     pub role: Role,
     pub alive: bool,
     pub turned: bool,
+    pub charmed: bool,
 }
 
 impl Seat {
@@ -26,6 +27,7 @@ impl Seat {
             role,
             alive: true,
             turned: false,
+            charmed: false,
         }
     }
 
@@ -79,6 +81,7 @@ pub enum Winner {
     Werewolves,
     Lovers,
     Jester,
+    Piper,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -299,6 +302,13 @@ impl Game {
 
     pub fn is_wolf(&self, id: PlayerId) -> bool {
         self.seat(id).is_some_and(Seat::is_wolf)
+    }
+
+    pub fn charmed(&self) -> impl Iterator<Item = PlayerId> + '_ {
+        self.seats
+            .iter()
+            .filter(|seat| seat.charmed)
+            .map(|seat| seat.id)
     }
 
     pub(super) fn turn_into_wolf(&mut self, id: PlayerId) {

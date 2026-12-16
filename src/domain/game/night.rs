@@ -10,6 +10,8 @@ use super::{
     state::{Death, DeathCause, Game, Phase, SeerResult},
 };
 
+pub const CHARMS_PER_NIGHT: usize = 2;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NightStep {
     Cupid,
@@ -17,15 +19,17 @@ pub enum NightStep {
     Wolves,
     Witch,
     Seer,
+    Piper,
 }
 
 impl NightStep {
-    const ORDER: [Self; 5] = [
+    const ORDER: [Self; 6] = [
         Self::Cupid,
         Self::Guard,
         Self::Wolves,
         Self::Witch,
         Self::Seer,
+        Self::Piper,
     ];
 
     pub fn actor_role(self) -> Role {
@@ -35,6 +39,7 @@ impl NightStep {
             Self::Wolves => Role::Werewolf,
             Self::Witch => Role::Witch,
             Self::Seer => Role::Seer,
+            Self::Piper => Role::Piper,
         }
     }
 
@@ -45,6 +50,7 @@ impl NightStep {
             Self::Wolves => PromptAction::WolfChoose,
             Self::Witch => PromptAction::WitchAct,
             Self::Seer => PromptAction::SeerCheck,
+            Self::Piper => PromptAction::PiperCharm,
         }
     }
 }
@@ -56,6 +62,7 @@ pub enum PromptAction {
     WolfChoose,
     WitchAct,
     SeerCheck,
+    PiperCharm,
     Decoy,
 }
 
@@ -78,6 +85,10 @@ pub enum NightAction {
     SeerCheck {
         target: PlayerId,
     },
+    PiperCharm {
+        first: PlayerId,
+        second: Option<PlayerId>,
+    },
     Decoy {
         target: PlayerId,
     },
@@ -91,6 +102,7 @@ impl NightAction {
             Self::WolfChoose { .. } => PromptAction::WolfChoose,
             Self::WitchAct { .. } => PromptAction::WitchAct,
             Self::SeerCheck { .. } => PromptAction::SeerCheck,
+            Self::PiperCharm { .. } => PromptAction::PiperCharm,
             Self::Decoy { .. } => PromptAction::Decoy,
         }
     }
@@ -103,6 +115,7 @@ pub struct NightPrompt {
     pub submitted: bool,
     pub bitten: Option<PlayerId>,
     pub wolf_choices: Vec<(PlayerId, PlayerId)>,
+    pub charm_count: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,6 +143,7 @@ pub struct Night {
     witch_save: bool,
     witch_poison: Option<PlayerId>,
     seer_check: Option<SeerResult>,
+    piper_targets: Vec<PlayerId>,
     suspicions: BTreeMap<PlayerId, PlayerId>,
 }
 
@@ -168,6 +182,10 @@ impl Night {
 
     pub fn witch_poison(&self) -> Option<PlayerId> {
         self.witch_poison
+    }
+
+    pub fn piper_targets(&self) -> &[PlayerId] {
+        &self.piper_targets
     }
 }
 
@@ -209,6 +227,7 @@ impl Game {
             witch_save: false,
             witch_poison: None,
             seer_check: None,
+            piper_targets: Vec::new(),
             suspicions: BTreeMap::new(),
         });
         Ok(step)
@@ -253,6 +272,7 @@ impl Game {
             submitted,
             bitten,
             wolf_choices,
+            charm_count: (is_actor && step == NightStep::Piper).then(|| self.charm_count()),
         })
     }
 
@@ -311,21 +331,31 @@ impl Game {
                     return Err(GameError::TargetIsSelf);
                 }
             }
+            NightAction::PiperCharm { first, second } => {
+                for target in std::iter::once(first).chain(second) {
+                    self.require_alive(target)?;
+                    if target == player {
+                        return Err(GameError::TargetIsSelf);
+                    }
+                    if self.seat(target).is_some_and(|seat| seat.charmed) {
+                        return Err(GameError::AlreadyCharmed);
+                    }
+                }
+                let needed = self.charm_count();
+                let chosen = 1 + usize::from(second.is_some());
+                if chosen != needed || second == Some(first) {
+                    return Err(GameError::CharmCount { needed });
+                }
+            }
             NightAction::WolfChoose { target } | NightAction::Decoy { target } => {
                 self.require_alive(target)?;
             }
         }
 
         let seer_result = match action {
-            NightAction::SeerCheck { target } => self.seat(target).map(|seat| SeerResult {
-                target,
-                alignment: seat.alignment(),
-            }),
+            NightAction::SeerCheck { target } => self.learn_alignment(target),
             _ => None,
         };
-        if let Some(result) = seer_result {
-            self.seer_results.push(result);
-        }
         if let NightAction::WitchAct { save, poison } = action {
             self.witch.save_used |= save;
             self.witch.poison_used |= poison.is_some();
@@ -345,6 +375,9 @@ impl Game {
                 night.witch_poison = poison;
             }
             NightAction::SeerCheck { .. } => night.seer_check = seer_result,
+            NightAction::PiperCharm { first, second } => {
+                night.piper_targets = std::iter::once(first).chain(second).collect();
+            }
             NightAction::Decoy { target } if target == player => {
                 night.suspicions.remove(&player);
             }
@@ -406,7 +439,39 @@ impl Game {
                     night.bitten = bitten;
                 }
             }
-            NightStep::Guard | NightStep::Witch | NightStep::Seer => {}
+            NightStep::Guard => {
+                if self.actor_is_idle(Role::Guard) {
+                    let target = self.random_alive_except(&[self.guard_last_target], rng);
+                    if let Some(night) = self.night_mut() {
+                        night.guard_target = target;
+                    }
+                }
+            }
+            NightStep::Seer => {
+                if self.actor_is_idle(Role::Seer) {
+                    let seer = self.holder_of(Role::Seer);
+                    let last_target = self.seer_results.last().map(|result| result.target);
+                    let result = self
+                        .random_alive_except(&[seer, last_target], rng)
+                        .and_then(|target| self.learn_alignment(target));
+                    if let Some(night) = self.night_mut() {
+                        night.seer_check = result;
+                    }
+                }
+            }
+            NightStep::Piper => {
+                if self.actor_is_idle(Role::Piper) {
+                    let targets: Vec<PlayerId> = self
+                        .charm_candidates()
+                        .sample(rng, CHARMS_PER_NIGHT)
+                        .copied()
+                        .collect();
+                    if let Some(night) = self.night_mut() {
+                        night.piper_targets = targets;
+                    }
+                }
+            }
+            NightStep::Witch => {}
         }
 
         let next = NightStep::ORDER
@@ -469,6 +534,13 @@ impl Game {
         }
         primary.sort_by_key(|death| self.seats.iter().position(|seat| seat.id == death.player));
         self.guard_last_target = night.guard_target;
+        let mut charmed = Vec::with_capacity(night.piper_targets.len());
+        for seat in &mut self.seats {
+            if night.piper_targets.contains(&seat.id) {
+                seat.charmed = true;
+                charmed.push(seat.id);
+            }
+        }
 
         let report = self.kill(primary);
         let mut deaths = report.deaths;
@@ -490,6 +562,7 @@ impl Game {
             turned,
             elder_survived,
             bear_growl: self.bear_growl,
+            charmed,
             suspicions: night.suspicions,
             deaths: deaths.clone(),
         });
@@ -524,7 +597,7 @@ impl Game {
         match step {
             NightStep::Cupid => night_number == 1 && self.has_role(Role::Cupid),
             NightStep::Wolves => true,
-            NightStep::Guard | NightStep::Witch | NightStep::Seer => {
+            NightStep::Guard | NightStep::Witch | NightStep::Seer | NightStep::Piper => {
                 self.has_role(step.actor_role())
             }
         }
@@ -534,6 +607,53 @@ impl Game {
         self.seats
             .iter()
             .any(|seat| seat.alive && seat.role == role)
+    }
+
+    fn holder_of(&self, role: Role) -> Option<PlayerId> {
+        self.seats
+            .iter()
+            .find(|seat| seat.role == role)
+            .map(|seat| seat.id)
+    }
+
+    fn actor_is_idle(&self, role: Role) -> bool {
+        self.has_power(role)
+            && self
+                .holder_of(role)
+                .and_then(|holder| self.night_prompt(holder))
+                .is_some_and(|prompt| !prompt.submitted)
+    }
+
+    fn random_alive_except<R>(&self, excluded: &[Option<PlayerId>], rng: &mut R) -> Option<PlayerId>
+    where
+        R: Rng + ?Sized,
+    {
+        let candidates: Vec<PlayerId> = self
+            .alive_ids()
+            .filter(|&id| !excluded.contains(&Some(id)))
+            .collect();
+        candidates.choose(rng).copied()
+    }
+
+    fn charm_candidates(&self) -> Vec<PlayerId> {
+        self.seats
+            .iter()
+            .filter(|seat| seat.alive && !seat.charmed && seat.role != Role::Piper)
+            .map(|seat| seat.id)
+            .collect()
+    }
+
+    fn charm_count(&self) -> usize {
+        self.charm_candidates().len().min(CHARMS_PER_NIGHT)
+    }
+
+    fn learn_alignment(&mut self, target: PlayerId) -> Option<SeerResult> {
+        let result = self.seat(target).map(|seat| SeerResult {
+            target,
+            alignment: seat.alignment(),
+        })?;
+        self.seer_results.push(result);
+        Some(result)
     }
 
     fn turns_when_bitten(&self, player: PlayerId) -> bool {
@@ -587,6 +707,7 @@ mod tests {
     use crate::domain::game::{
         role::Alignment,
         settings::{RoomSettings, SettingsPatch},
+        state::Seat,
     };
 
     const FULL: [Role; 9] = [
@@ -653,9 +774,19 @@ mod tests {
             .expect("thao tác giả hợp lệ");
     }
 
+    fn pass_step_unguarded(game: &mut Game, rng: &mut StdRng) -> NightProgress {
+        if step(game) == NightStep::Guard
+            && let Some(guard) = game.holder_of(Role::Guard)
+            && let Some(night) = game.night_mut()
+        {
+            night.submitted.insert(guard);
+        }
+        game.advance_night(rng).expect("đang là đêm")
+    }
+
     fn reach_dawn(game: &mut Game, rng: &mut StdRng) {
         while game.night().is_some() {
-            game.advance_night(rng).expect("đang là đêm");
+            pass_step_unguarded(game, rng);
         }
     }
 
@@ -745,14 +876,13 @@ mod tests {
 
     fn advance_to(game: &mut Game, target: NightStep, rng: &mut StdRng) {
         while step(game) != target {
-            game.advance_night(rng).expect("đang là đêm");
+            pass_step_unguarded(game, rng);
         }
     }
 
     fn finish_night(game: &mut Game, rng: &mut StdRng) -> NightOutcome {
         loop {
-            if let NightProgress::Dawn(outcome) = game.advance_night(rng).expect("đang là đêm")
-            {
+            if let NightProgress::Dawn(outcome) = pass_step_unguarded(game, rng) {
                 return outcome;
             }
         }
@@ -1130,12 +1260,122 @@ mod tests {
 
         game.begin_night().expect("đêm 3");
         protect(&mut game).expect("không liền đêm");
-        finish_night(&mut game, &mut rng);
+    }
 
-        game.begin_night().expect("đêm 4");
-        finish_night(&mut game, &mut rng);
-        game.begin_night().expect("đêm 5");
-        protect(&mut game).expect("đêm 4 không bảo vệ ai thì đêm 5 chọn ai cũng được");
+    fn pass_night_idle(game: &mut Game, rng: &mut StdRng) {
+        while game.night().is_some() {
+            game.advance_night(rng).expect("đang là đêm");
+        }
+    }
+
+    fn night_actions(game: &mut Game) -> (Option<PlayerId>, Option<SeerResult>) {
+        game.take_log()
+            .into_iter()
+            .rev()
+            .find_map(|entry| match entry {
+                LogEntry::NightResolved {
+                    guard_target,
+                    seer_check,
+                    ..
+                } => Some((guard_target, seer_check)),
+                _ => None,
+            })
+            .expect("có bản ghi đêm")
+    }
+
+    #[test]
+    fn idle_guard_protects_a_random_player_other_than_last_night() {
+        let mut protected_self = false;
+        for seed in 0..50 {
+            let (mut game, ids) = full_game();
+            let mut rng = StdRng::seed_from_u64(seed);
+            let mut previous = None;
+            for _ in 0..4 {
+                pass_night_idle(&mut game, &mut rng);
+                let (target, _) = night_actions(&mut game);
+                assert!(target.is_some_and(|id| game.is_alive(id)));
+                assert_ne!(target, previous, "seed {seed}");
+                assert_eq!(game.guard_last_target(), target);
+                protected_self |= target == Some(ids[GUARD]);
+                previous = target;
+                next_night(&mut game);
+            }
+        }
+        assert!(protected_self, "máy chọn được cả chính Bảo vệ");
+    }
+
+    #[test]
+    fn idle_seer_checks_a_random_other_player_than_last_night() {
+        for seed in 0..50 {
+            let (mut game, ids) = full_game();
+            let mut rng = StdRng::seed_from_u64(seed);
+            let mut previous = None;
+            for night in 1..=4 {
+                pass_night_idle(&mut game, &mut rng);
+                let (_, check) = night_actions(&mut game);
+                let result = check.expect("máy đã soi thay");
+                assert_eq!(game.seer_results().len(), night);
+                assert_eq!(game.seer_results().last(), Some(&result));
+                assert_eq!(
+                    game.seat(result.target).map(Seat::alignment),
+                    Some(result.alignment)
+                );
+                assert!(game.is_alive(result.target));
+                assert_ne!(result.target, ids[SEER], "seed {seed}");
+                assert_ne!(Some(result.target), previous, "seed {seed}");
+                previous = Some(result.target);
+                next_night(&mut game);
+            }
+        }
+    }
+
+    #[test]
+    fn submitted_guard_and_seer_choices_are_never_replaced() {
+        for seed in 0..20 {
+            let (mut game, ids) = full_game();
+            let mut rng = StdRng::seed_from_u64(seed);
+            advance_to(&mut game, NightStep::Guard, &mut rng);
+            game.submit_night_action(ids[GUARD], NightAction::GuardProtect { target: ids[SEER] })
+                .expect("hợp lệ");
+            advance_to(&mut game, NightStep::Seer, &mut rng);
+            game.submit_night_action(
+                ids[SEER],
+                NightAction::SeerCheck {
+                    target: ids[WOLF_A],
+                },
+            )
+            .expect("hợp lệ");
+            pass_night_idle(&mut game, &mut rng);
+            let (guarded, check) = night_actions(&mut game);
+            assert_eq!(guarded, Some(ids[SEER]));
+            assert_eq!(check.map(|result| result.target), Some(ids[WOLF_A]));
+            assert_eq!(game.seer_results().len(), 1);
+        }
+    }
+
+    #[test]
+    fn nobody_acts_for_a_dead_or_powerless_guard_and_seer() {
+        let (mut dead, ids) = full_game();
+        dead.mark_dead(ids[GUARD]);
+        dead.mark_dead(ids[SEER]);
+        let (mut powerless, _) = full_game();
+        powerless.powers_lost = true;
+        for mut game in [dead, powerless] {
+            pass_night_idle(&mut game, &mut rng());
+            assert_eq!(night_actions(&mut game), (None, None));
+            assert_eq!(game.guard_last_target(), None);
+            assert!(game.seer_results().is_empty());
+        }
+    }
+
+    #[test]
+    fn idle_seer_never_knows_before_the_step_ends() {
+        let (mut game, _) = full_game();
+        let mut rng = rng();
+        advance_to(&mut game, NightStep::Seer, &mut rng);
+        assert!(game.seer_results().is_empty());
+        game.advance_night(&mut rng).expect("đang là đêm");
+        assert_eq!(game.seer_results().len(), 1);
     }
 
     #[test]
@@ -1793,5 +2033,197 @@ mod tests {
         game.powers_lost = true;
         reach_dawn(&mut game, &mut rng());
         assert!(!game.bear_growl());
+    }
+
+    const PIPER_GAME: [Role; 7] = [
+        Role::Werewolf,
+        Role::Piper,
+        Role::Seer,
+        Role::Witch,
+        Role::Villager,
+        Role::Villager,
+        Role::Villager,
+    ];
+    const PIPER_WOLF: usize = 0;
+    const PIPER: usize = 1;
+    const PIPER_SEER: usize = 2;
+    const PIPER_WITCH: usize = 3;
+    const PIPER_VILLAGER: usize = 4;
+
+    fn piper_game() -> (Game, Vec<PlayerId>) {
+        Game::for_test(&PIPER_GAME, RoomSettings::default())
+    }
+
+    fn charm(
+        game: &mut Game,
+        piper: PlayerId,
+        first: PlayerId,
+        second: Option<PlayerId>,
+    ) -> Result<(), GameError> {
+        game.submit_night_action(piper, NightAction::PiperCharm { first, second })
+    }
+
+    fn charmed(game: &Game) -> Vec<PlayerId> {
+        game.charmed().collect()
+    }
+
+    fn charm_log(game: &mut Game) -> Vec<PlayerId> {
+        game.take_log()
+            .into_iter()
+            .rev()
+            .find_map(|entry| match entry {
+                LogEntry::NightResolved { charmed, .. } => Some(charmed),
+                _ => None,
+            })
+            .expect("có bản ghi đêm")
+    }
+
+    #[test]
+    fn piper_acts_last_and_only_the_piper_gets_the_charm_prompt() {
+        let (mut game, ids) = piper_game();
+        let mut rng = rng();
+        advance_to(&mut game, NightStep::Piper, &mut rng);
+        for (index, &id) in ids.iter().enumerate() {
+            let prompt = game.night_prompt(id).expect("còn sống");
+            assert_eq!(prompt.targets.len(), ids.len());
+            if index == PIPER {
+                assert_eq!(prompt.action, PromptAction::PiperCharm);
+                assert_eq!(prompt.charm_count, Some(2));
+            } else {
+                assert_eq!(prompt.action, PromptAction::Decoy);
+                assert_eq!(prompt.charm_count, None);
+            }
+        }
+        assert!(matches!(
+            game.advance_night(&mut rng),
+            Ok(NightProgress::Dawn(_))
+        ));
+    }
+
+    #[test]
+    fn charm_takes_effect_at_dawn_and_is_logged_in_seat_order() {
+        let (mut game, ids) = piper_game();
+        let mut rng = rng();
+        advance_to(&mut game, NightStep::Piper, &mut rng);
+        charm(
+            &mut game,
+            ids[PIPER],
+            ids[PIPER_VILLAGER],
+            Some(ids[PIPER_WOLF]),
+        )
+        .expect("hợp lệ");
+        assert!(charmed(&game).is_empty(), "chưa sáng thì chưa ai biết");
+        assert_eq!(
+            charm(&mut game, ids[PIPER], ids[PIPER_SEER], Some(ids[5])),
+            Err(GameError::AlreadySubmitted)
+        );
+        finish_night(&mut game, &mut rng);
+        let expected = [ids[PIPER_WOLF], ids[PIPER_VILLAGER]];
+        assert_eq!(charmed(&game), expected);
+        assert_eq!(charm_log(&mut game), expected);
+        assert_eq!(game.role_of(ids[PIPER_WOLF]), Some(Role::Werewolf));
+    }
+
+    #[test]
+    fn charm_target_rules() {
+        let (mut game, ids) = piper_game();
+        let mut rng = rng();
+        game.seats[PIPER_SEER].charmed = true;
+        game.mark_dead(ids[6]);
+        advance_to(&mut game, NightStep::Piper, &mut rng);
+        let (piper, a, b) = (ids[PIPER], ids[PIPER_WOLF], ids[PIPER_VILLAGER]);
+        for (first, second, error) in [
+            (piper, Some(a), GameError::TargetIsSelf),
+            (a, Some(piper), GameError::TargetIsSelf),
+            (a, Some(ids[PIPER_SEER]), GameError::AlreadyCharmed),
+            (a, Some(ids[6]), GameError::TargetNotAlive),
+            (a, Some(a), GameError::CharmCount { needed: 2 }),
+            (a, None, GameError::CharmCount { needed: 2 }),
+        ] {
+            assert_eq!(charm(&mut game, piper, first, second), Err(error));
+        }
+        assert_eq!(charm(&mut game, a, b, None), Err(GameError::NotYourTurn));
+        charm(&mut game, piper, a, Some(b)).expect("lệnh sai không làm mất lượt");
+    }
+
+    #[test]
+    fn piper_charms_one_when_only_one_is_left() {
+        let (mut game, ids) = piper_game();
+        let mut rng = rng();
+        for index in [PIPER_WOLF, PIPER_SEER, PIPER_WITCH, 5, 6] {
+            game.seats[index].charmed = true;
+        }
+        advance_to(&mut game, NightStep::Piper, &mut rng);
+        let prompt = game.night_prompt(ids[PIPER]).expect("còn sống");
+        assert_eq!(prompt.charm_count, Some(1));
+        charm(&mut game, ids[PIPER], ids[PIPER_VILLAGER], None).expect("hợp lệ");
+        finish_night(&mut game, &mut rng);
+        assert_eq!(charmed(&game).len(), ids.len() - 1);
+    }
+
+    #[test]
+    fn idle_piper_charms_random_uncharmed_players() {
+        for seed in 0..50 {
+            let (mut game, ids) = piper_game();
+            let mut rng = StdRng::seed_from_u64(seed);
+            for expected in [2, 4, 6] {
+                pass_night_idle(&mut game, &mut rng);
+                assert_eq!(charm_log(&mut game).len(), 2, "seed {seed}");
+                assert_eq!(charmed(&game).len(), expected, "seed {seed}");
+                assert!(!charmed(&game).contains(&ids[PIPER]));
+                next_night(&mut game);
+            }
+        }
+    }
+
+    #[test]
+    fn dead_piper_keeps_the_step_but_charms_nobody() {
+        let (mut game, ids) = piper_game();
+        let mut rng = rng();
+        game.mark_dead(ids[PIPER]);
+        advance_to(&mut game, NightStep::Piper, &mut rng);
+        assert!(
+            game.alive_ids()
+                .all(|id| game.night_prompt(id).map(|p| p.action) == Some(PromptAction::Decoy))
+        );
+        finish_night(&mut game, &mut rng);
+        assert!(charmed(&game).is_empty());
+    }
+
+    #[test]
+    fn piper_killed_tonight_still_charms() {
+        let (mut game, ids) = piper_game();
+        let mut rng = rng();
+        lone_bite(&mut game, &ids, ids[PIPER], &mut rng);
+        advance_to(&mut game, NightStep::Piper, &mut rng);
+        charm(&mut game, ids[PIPER], ids[PIPER_SEER], Some(ids[5])).expect("hợp lệ");
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_eq!(deaths(&outcome), [ids[PIPER]]);
+        assert_eq!(charmed(&game), [ids[PIPER_SEER], ids[5]]);
+    }
+
+    #[test]
+    fn piper_keeps_the_power_when_the_village_loses_theirs() {
+        let (mut game, ids) = piper_game();
+        let mut rng = rng();
+        game.powers_lost = true;
+        advance_to(&mut game, NightStep::Piper, &mut rng);
+        charm(&mut game, ids[PIPER], ids[PIPER_SEER], Some(ids[5])).expect("vẫn mê hoặc được");
+    }
+
+    #[test]
+    fn piper_looks_good_to_the_seer() {
+        let (mut game, ids) = piper_game();
+        let mut rng = rng();
+        advance_to(&mut game, NightStep::Seer, &mut rng);
+        game.submit_night_action(
+            ids[PIPER_SEER],
+            NightAction::SeerCheck { target: ids[PIPER] },
+        )
+        .expect("soi hợp lệ");
+        assert_eq!(
+            game.seer_results().last().map(|result| result.alignment),
+            Some(Alignment::Good)
+        );
     }
 }

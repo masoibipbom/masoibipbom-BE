@@ -137,13 +137,14 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
       "witch": { "save_used": false, "poison_used": false },
       "guard_last_target": null,
       "cupid_pair": null,             // chỉ Cupid thấy: hai người đã được ghép
-      "elder_bitten": null            // chỉ Già làng: true từ sáng sau lần bị cắn trúng đầu tiên
+      "elder_bitten": null,           // chỉ Già làng: true từ sáng sau lần bị cắn trúng đầu tiên
+      "charmed": []                   // Kẻ thổi sáo và người đã bị mê hoặc: mọi người đã bị mê hoặc
     }
   },
   "phase": {
     "kind": "night",                  // lobby | role_reveal | night | dawn | hunter_shot | discussion | vote | game_over
     "night": 2,
-    "step": "seer",                   // cupid | guard | wolves | witch | seer, chỉ có khi kind = night
+    "step": "seer",                   // cupid | guard | wolves | witch | seer | piper, chỉ có khi kind = night
     "deadline_at": "2026-12-14T13:00:25.000Z",
     "cutscene_until": null,           // lúc cutscene đang chiếu xong; null nếu không có
     "last_deaths": [],                // ai chết ở lần công bố gần nhất
@@ -151,7 +152,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
     "bear_growl": false,              // gấu gầm sáng nay, từ lúc trời sáng tới khi đêm sau bắt đầu
     "powers_lost": false,             // phe Dân đã mất năng lực vì làng treo Già làng, tới hết ván
     "votes": {},                      // chỉ có khi kind = vote: {voter_id: target_id | null}, công khai
-    "result": null                    // chỉ có khi game_over: {"winner":"village|werewolves|lovers|jester"|null,"winners":[…]}; winner null là không ai thắng
+    "result": null                    // chỉ có khi game_over: {"winner":"village|werewolves|lovers|jester|piper"|null,"winners":[…]}; winner null là không ai thắng
   },
   "prompt": {                         // việc người này cần làm lúc này, null nếu không có
     "action": "seer_check",
@@ -170,7 +171,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
   - Người xem là quản trò đứng ngoài.
   - Ván đã kết thúc.
 - `lover_id` không bao giờ bị lộ khi người đó chết, kể cả khi bật lộ vai.
-- `role` có thể là `werewolf`, `villager`, `seer`, `guard`, `witch`, `hunter`, `cupid`, `half_wolf`, `jester`, `traitor`, `bear_tamer`, `elder`. `players[].turned` đi cùng `players[].role`: chỉ có thể `true` khi `role` đang hiện là `half_wolf`, còn lại luôn `false`, nên không lộ việc hóa Sói khi vai còn bị ẩn. Luật Bán sói, Gã hề (`jester`), Kẻ phản bội (`traitor`), Người nuôi gấu (`bear_tamer`) và Già làng (`elder`): [game-rules.md](../game-rules.md).
+- `role` có thể là `werewolf`, `villager`, `seer`, `guard`, `witch`, `hunter`, `cupid`, `half_wolf`, `jester`, `traitor`, `bear_tamer`, `elder`, `piper`. `players[].turned` đi cùng `players[].role`: chỉ có thể `true` khi `role` đang hiện là `half_wolf`, còn lại luôn `false`, nên không lộ việc hóa Sói khi vai còn bị ẩn. Luật Bán sói, Gã hề (`jester`), Kẻ phản bội (`traitor`), Người nuôi gấu (`bear_tamer`), Già làng (`elder`) và Kẻ thổi sáo (`piper`): [game-rules.md](../game-rules.md).
 - **Thao tác giả:** ở mỗi bước đêm, mọi người còn sống đều nhận `prompt` có cùng cấu trúc. Người không có vai thực hiện bước đó nhận `"action": "decoy"`, với nội dung "chọn người bạn nghi ngờ". Kết quả chỉ dùng để công bố `phase.suspects` ([village-hunch.md](village-hunch.md)) và cho phim cuối ván ([truth-film.md](truth-film.md)).
 - **Không lộ thông tin qua thời gian:** một vai có trong ván thì bước đêm của vai đó **luôn chạy**, kể cả khi người giữ vai đã chết. Bước đêm chỉ kết thúc sớm khi **mọi người còn sống** đã gửi xong. Bước của vai bị tắt trong cài đặt thì bỏ qua hẳn, vì cài đặt là công khai.
   - Ở bước `wolves`, Sói được coi là đã gửi xong khi **tất cả Sói còn sống** chọn trùng một người. Nếu một Sói đổi lựa chọn làm mất sự thống nhất thì cả nhóm Sói trở lại trạng thái chưa gửi xong.
@@ -203,10 +204,11 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | --- | --- | --- |
 | `ready` | — | Ở `role_reveal`: đã xem vai xong. Đủ người sẵn sàng thì sang đêm ngay; tối đa 30 giây |
 | `cupid_pair` | `{a, b}` | Bước `cupid` (đêm 1). Gửi một lần. Hai người khác nhau, được chọn chính mình. Hết giờ chưa gửi thì máy ghép ngẫu nhiên |
-| `guard_protect` | `{target}` | Bước `guard`. Gửi một lần. Không được trùng người đã bảo vệ đêm ngay trước |
+| `guard_protect` | `{target}` | Bước `guard`. Gửi một lần. Không được trùng người đã bảo vệ đêm ngay trước. Hết giờ chưa gửi thì máy chọn ngẫu nhiên thay |
 | `wolf_choose` | `{target}` | Bước `wolves`. Được đổi lựa chọn. Được chọn Sói, kể cả chính mình. Tất cả Sói còn sống chọn trùng một người thì chốt mục tiêu |
 | `witch_act` | `{save: bool, poison: id \| null}` | Bước `witch`. Gửi một lần. Prompt kèm `bitten_id` (có thể null). Không được đầu độc chính mình |
-| `seer_check` | `{target}` | Bước `seer`. Gửi một lần. Không được soi chính mình. Kết quả xuất hiện ngay trong `you.knowledge.seer_results` |
+| `seer_check` | `{target}` | Bước `seer`. Gửi một lần. Không được soi chính mình. Kết quả xuất hiện ngay trong `you.knowledge.seer_results`. Hết giờ chưa gửi thì máy soi ngẫu nhiên thay, kết quả cũng nằm ở đó khi bước kết thúc |
+| `piper_charm` | `{targets: [id, …]}` | Bước `piper`. Gửi một lần. Phải đủ `prompt.charm_count` người khác nhau, chưa bị mê hoặc, không phải chính mình; sai thì trả `invalid_target`. Mảng rỗng hoặc quá 2 người trả `bad_message`. Hết giờ chưa gửi thì máy chọn ngẫu nhiên thay |
 | `decoy` | `{target}` | Mọi bước đêm, với người nhận prompt giả. Gửi một lần |
 | `hunter_shoot` | `{target}` | Pha `hunter_shot`. Bắt buộc. Hết 20 giây thì server chọn ngẫu nhiên |
 | `vote` | `{target: id \| null}` | Pha `vote`. `null` là bỏ phiếu trắng. Không được vote chính mình. Được đổi phiếu tới khi hết giờ |
@@ -246,7 +248,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | `error` | `{req_id?, code, message}` | Lệnh bị từ chối, kết nối vẫn giữ |
 | `pong` | — | Trả lời `ping` |
 
-**Danh sách `cutscene.id`:** `night_falls`, `dawn_no_death`, `dawn_deaths`, `lynch`, `no_lynch`, `hunter_shot`, `cupid_pair`, `lover_died`, `win_werewolves`, `win_village`, `win_lovers`, `win_jester`, `no_winner`. `win_jester` phát khi Gã hề bị treo cổ, sau `lynch` (và `lover_died` nếu có người chết theo). `no_winner` phát khi ván kết thúc không ai thắng, kể cả do `end_game` (anh trai chốt ngày 2026-12-14). Mô tả từng video và prompt để tạo bằng AI: [cutscene-prompt.md](../cutscene-prompt.md).
+**Danh sách `cutscene.id`:** `night_falls`, `dawn_no_death`, `dawn_deaths`, `lynch`, `no_lynch`, `hunter_shot`, `cupid_pair`, `lover_died`, `win_werewolves`, `win_village`, `win_lovers`, `win_jester`, `win_piper`, `no_winner`. `win_piper` phát khi Kẻ thổi sáo thắng. `win_jester` phát khi Gã hề bị treo cổ, sau `lynch` (và `lover_died` nếu có người chết theo). `no_winner` phát khi ván kết thúc không ai thắng, kể cả do `end_game` (anh trai chốt ngày 2026-12-14). Mô tả từng video và prompt để tạo bằng AI: [cutscene-prompt.md](../cutscene-prompt.md).
 
 Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Đồng hồ của pha chỉ bắt đầu chạy khi video chiếu xong; lệnh gửi trong lúc chiếu vẫn được nhận (anh trai chốt ngày 2026-12-14). Thời lượng từng video là hằng số phía server (`Cutscene::secs`), lấy theo file thật và làm tròn lên theo giây; bảng ở [M3.1](#hành-vi-đã-triển-khai-m31). Ánh xạ sự kiện sang cutscene: cũng xem M3.1.
 
@@ -256,7 +258,7 @@ Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Đ�
 | --- | --- | --- | --- |
 | `max_players` | số | 15 | 5..=15. Chỉ đếm người chơi, không tính quản trò đứng ngoài. Không được nhỏ hơn số người chơi đang trong phòng; vi phạm thì trả `invalid_settings`, chủ phòng phải kick bớt người trước |
 | `moderator_mode` | `host_plays` \| `host_spectates` \| `auto` | `auto` | — |
-| `roles` | `{seer, guard, witch, hunter, cupid, half_wolf, jester, traitor, bear_tamer, elder}` kiểu bool | theo gợi ý | Bộ vai theo [game-rules.md](../game-rules.md). Khi gửi lên được bỏ bớt trường; trường không gửi giữ theo bộ đang hiển thị. Gửi chuỗi `"suggested"` để quay lại bộ gợi ý. Bộ vai chỉ bị kiểm tra lúc `start_game` |
+| `roles` | `{seer, guard, witch, hunter, cupid, half_wolf, jester, traitor, bear_tamer, elder, piper}` kiểu bool | theo gợi ý | Bộ vai theo [game-rules.md](../game-rules.md). Khi gửi lên được bỏ bớt trường; trường không gửi giữ theo bộ đang hiển thị. Gửi chuỗi `"suggested"` để quay lại bộ gợi ý. Bộ vai chỉ bị kiểm tra lúc `start_game` |
 | `wolves` | số, chỉ gửi lên | theo số người | 1..=7. Số Sói chủ phòng tự chọn; ngoài khoảng thì trả `invalid_settings`. Phải ít hơn một nửa số người chơi, nhưng điều này chỉ bị kiểm tra lúc `start_game`. Gửi `roles: "suggested"` thì số Sói cũng về tự động. Số đang áp dụng đọc ở `role_setup.wolves` |
 | `wolves_customized` | bool, chỉ đọc | false | `true` khi chủ phòng đã chỉnh tay số Sói. Gửi trường này lên thì bị `bad_message` |
 | `roles_customized` | bool, chỉ đọc | false | `true` khi chủ phòng đã chỉnh tay bộ vai. Gửi trường này lên thì bị `bad_message` |
@@ -397,6 +399,7 @@ Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh 
 | `win_werewolves` | 10,03 s | 11 s |
 | `win_village`, `win_lovers` | 8,04 s | 9 s |
 | `win_jester` | 11,03 s | 12 s |
+| `win_piper` | chưa có video | 11 s (số tạm, đo lại khi có file) |
 | `no_winner` | 6,04 s | 7 s |
 
 | Khi | `cutscene` |
@@ -407,7 +410,7 @@ Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh 
 | Có người bị treo | `lynch`, thêm `lover_died` nếu có người chết theo |
 | Không ai bị treo | `no_lynch` |
 | Thợ săn bắn, kể cả máy bắn thay khi hết giờ | `hunter_shot`, thêm `lover_died` nếu có người chết theo |
-| Ván kết thúc | `win_village`, `win_werewolves`, `win_lovers`, `win_jester` hoặc `no_winner` |
+| Ván kết thúc | `win_village`, `win_werewolves`, `win_lovers`, `win_jester`, `win_piper` hoặc `no_winner` |
 
 `lover_died` chỉ phát ban ngày (anh trai chốt ngày 2026-12-14). Người yêu chết theo trong đêm đã nằm trong `dawn_deaths`, vì phát riêng sẽ làm lộ cặp đôi.
 
@@ -420,13 +423,14 @@ Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh 
   - `seer_results`: chỉ Tiên tri thấy; người khác nhận `[]`.
   - `wolf_team`: các Sói **khác**, không gồm chính mình (Claude chọn); người không phải Sói nhận `[]`. Bán sói đã hóa Sói được tính là Sói: từ sáng sau đêm hóa, họ thấy cả bầy và bầy thấy họ. Bán sói chưa hóa nhận `[]`. Kẻ phản bội nhận toàn bộ Sói (kể cả Bán sói đã hóa); danh sách của Sói **không** có Kẻ phản bội.
   - `elder_bitten`: chỉ Già làng nhận bool, `true` từ sáng sau lần bị Sói cắn trúng đầu tiên (được Bảo vệ đỡ hay Phù thủy cứu thì không tính); người khác nhận `null`. Đêm Già làng sống sót không có người chết nên phát `dawn_no_death` như thường.
+  - `charmed`: Kẻ thổi sáo và người đã bị mê hoặc (còn sống hay đã chết) nhận danh sách **mọi** người đã bị mê hoặc theo ghế, gồm cả chính mình; người khác nhận `[]`. Chỉ đổi lúc trời sáng. FE biết mình bị mê hoặc khi danh sách có `you.player_id`. Danh sách không cho biết ai là Kẻ thổi sáo.
   - `you.turned`: `true` từ sáng sau đêm Bán sói bị cắn và hóa Sói; FE dùng để báo cho người chơi. Đêm hóa Sói không có người chết nên phát `dawn_no_death` như thường.
   - `witch`: chỉ Phù thủy; người khác nhận `null`.
   - `guard_last_target`: chỉ Bảo vệ; người khác nhận `null`.
   - `cupid_pair`: chỉ Cupid, từ khi bước Cupid kết thúc (kể cả khi máy ghép ngẫu nhiên) tới hết ván; người khác nhận `null` (anh trai yêu cầu ngày 2026-12-15 để FE tô hồng tên cặp đôi). Hai người yêu vẫn chỉ thấy nhau qua `lover_id`.
 - `prompt` theo pha:
   - `role_reveal`: mọi người chơi nhận `{"action":"ready","targets":[],"submitted":…}` (Claude chọn đưa `ready` vào `prompt`).
-  - `night`: theo [Thao tác giả](#cấu-trúc-statedata). `bitten_id` chỉ xuất hiện ở `witch_act` (có thể `null`), `wolf_choices` chỉ xuất hiện ở `wolf_choose`; ở prompt khác hai trường này bị bỏ hẳn khỏi JSON. Người chết không có prompt.
+  - `night`: theo [Thao tác giả](#cấu-trúc-statedata). `bitten_id` chỉ xuất hiện ở `witch_act` (có thể `null`), `wolf_choices` chỉ xuất hiện ở `wolf_choose`, `charm_count` (số người phải chọn, 2 hoặc 1) chỉ xuất hiện ở `piper_charm`; ở prompt khác các trường này bị bỏ hẳn khỏi JSON. Người chết không có prompt.
   - `hunter_shot`: chỉ Thợ săn nhận `{"action":"hunter_shoot","targets":[người còn sống],"submitted":false}`.
   - `vote`: người còn sống nhận `{"action":"vote","targets":[…],"submitted":…}`. `targets` là người còn sống **trừ chính mình**, vì luật cấm tự vote (Claude chọn).
   - `dawn`, `discussion`, `game_over`: `null`.
@@ -438,6 +442,7 @@ Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh 
   "witch": { "save_used": false, "poison_used": false },
   "guard_last_target": null,
   "seer_results": [ { "target": "…", "alignment": "good" } ],
+  "charmed": [],                      // mọi người đã bị mê hoặc
   "hunter": null,                     // Thợ săn đang tới lượt bắn
   "night": {                          // null khi không phải ban đêm
     "submitted": ["…"],               // ai đã gửi ở bước hiện tại
@@ -446,7 +451,8 @@ Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh 
     "guard_target": null,
     "bitten": null,                   // mục tiêu Sói đã chốt
     "witch_save": false,
-    "witch_poison": null
+    "witch_poison": null,
+    "piper_targets": []               // Kẻ thổi sáo vừa chọn, có hiệu lực lúc trời sáng
   }
 }
 ```
@@ -497,7 +503,7 @@ Mã: [src/realtime/game.rs](../../src/realtime/game.rs) (đồng hồ tạm dừ
 
 | Lệnh | `host_plays`, `host_spectates` | `auto` |
 | --- | --- | --- |
-| `mod_skip` | Mọi pha. Bỏ luôn phần cutscene còn lại, kết thúc bước/pha như khi hết giờ: bước đêm chưa ai gửi thì coi như bỏ qua, Thợ săn chưa bắn thì máy bắn ngẫu nhiên. Cutscene của pha mới gửi như bình thường | Chỉ `discussion`, `vote`; pha khác trả `invalid_phase` |
+| `mod_skip` | Mọi pha. Bỏ luôn phần cutscene còn lại, kết thúc bước/pha như khi hết giờ: bước đêm chưa gửi thì máy chọn thay cho Cupid, Bảo vệ, Tiên tri, Kẻ thổi sáo, còn lại coi như bỏ qua; Thợ săn chưa bắn thì máy bắn ngẫu nhiên. Cutscene của pha mới gửi như bình thường | Chỉ `discussion`, `vote`; pha khác trả `invalid_phase` |
 | `mod_extend {seconds}` | Cộng vào `deadline_at` của pha hiện tại. `seconds` ngoài 1..=300 hoặc sai kiểu trả `bad_message` (Claude chọn) | Như cột bên, chỉ trong `discussion`, `vote` |
 | `mod_pause` | Đang tạm dừng bởi quản trò thì trả `invalid_phase` | `not_host` |
 | `mod_resume` | Không tạm dừng thì trả `invalid_phase` | Như cột bên |
@@ -519,7 +525,7 @@ Mã: [src/realtime/game.rs](../../src/realtime/game.rs) (đồng hồ tạm dừ
 - Unit test bộ máy luật (M1), thao tác lobby ([src/domain/lobby.rs](../../src/domain/lobby.rs)), parse lệnh và mã đóng ([src/realtime/protocol.rs](../../src/realtime/protocol.rs)), hình dạng `state` ở lobby ([src/realtime/view.rs](../../src/realtime/view.rs)) và bộ giới hạn tần suất.
 - Integration test [tests/ws.rs](../../tests/ws.rs) chạy server thật trên cổng ngẫu nhiên, client là `tokio-tungstenite`. Các ca: Origin thiếu/sai, phòng không tồn tại, `welcome` + `state`, token hoặc phiên bản sai, quá hạn `auth`, lệnh trước `auth`, `session_replaced`, message hỏng/quá lớn/binary, `rate_limited`, `update_settings`, `kick`, `transfer_host`, `leave`, heartbeat và đồng hồ xóa phòng. Chạy bằng `cargo test --test ws`, không cần DB.
 - Unit test M3.1: thao tác `start_game`/`return_to_lobby`/chặn `transfer_host` ([src/domain/lobby.rs](../../src/domain/lobby.rs)), parse lệnh trong ván, ánh xạ cutscene ([src/realtime/game.rs](../../src/realtime/game.rs)), ẩn vai và bảng quản trò ([src/realtime/view.rs](../../src/realtime/view.rs)).
-- Integration test [tests/game.rs](../../tests/game.rs): 5 client giả chơi trọn một ván tới `win_village` (mỗi người chỉ thấy vai mình, Tiên tri thấy kết quả soi, vào lại giữa ván, hết ván lộ mọi vai, `return_to_lobby`), thiếu người khi `start_game`, và các bước không ai trả lời tự chuyển khi hết giờ. Đồng hồ chạy nhanh qua `RealtimeTimeouts::game_second` (30 ms cho mỗi giây). Chạy bằng `cargo test --test game`, không cần DB.
+- Integration test [tests/game.rs](../../tests/game.rs): 5 client giả chơi trọn một ván tới `win_village` (mỗi người chỉ thấy vai mình, Tiên tri thấy kết quả soi, vào lại giữa ván, hết ván lộ mọi vai, `return_to_lobby`), thiếu người khi `start_game`, các bước không ai trả lời tự chuyển khi hết giờ, và Kẻ thổi sáo mê hoặc hết làng rồi thắng một mình. Đồng hồ chạy nhanh qua `RealtimeTimeouts::game_second` (30 ms cho mỗi giây). Chạy bằng `cargo test --test game`, không cần DB.
 
 - M3.2: unit test quy tắc tạm dừng, bỏ qua người rớt mạng, `vote_resume`, `mod_extend`/`mod_skip`/`end_game` ([src/realtime/game.rs](../../src/realtime/game.rs)) và parse lệnh quản trò. Integration test trong [tests/game.rs](../../tests/game.rs): rớt mạng làm tạm dừng và vào lại thì chạy tiếp; `mod_resume` rồi `vote_resume` khi chủ phòng rớt mạng; giới hạn quyền ở `auto` và `end_game` ra `no_winner`; `host_plays` tạm dừng, gia hạn (thời gian còn lại tăng đúng 60 giây × `game_second`), chạy tiếp và bỏ qua pha.
 
@@ -527,4 +533,5 @@ Chưa có integration test cho trường hợp Thợ săn đã chết rớt mạ
 
 ## Còn chờ quyết định
 
+- `win_piper` chưa có video: `Cutscene::secs` đang dùng số tạm 11 giây. Phải có file và đo lại trước khi phát hành.
 - Một số video thật lệch quy cách trong [cutscene-prompt.md](../cutscene-prompt.md): `cupid_pair`, `lynch`, `no_lynch`, `hunter_shot` dài hơn 10 giây, và 10/12 file vượt 4 MB (lớn nhất `dawn_no_death` 7,9 MB, tổng khoảng 69 MB). Server vẫn chờ đúng thời lượng thật ở bảng M3.1.

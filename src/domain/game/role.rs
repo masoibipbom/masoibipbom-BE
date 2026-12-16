@@ -12,6 +12,7 @@ pub enum Role {
     Traitor,
     BearTamer,
     Elder,
+    Piper,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +31,10 @@ impl Role {
 
     pub fn is_werewolf(self) -> bool {
         self == Self::Werewolf
+    }
+
+    pub fn pairs_without_third_party(self) -> bool {
+        matches!(self, Self::Traitor | Self::Piper)
     }
 
     pub fn loses_power_when_elder_lynched(self) -> bool {
@@ -52,6 +57,7 @@ pub struct RoleToggles {
     pub traitor: bool,
     pub bear_tamer: bool,
     pub elder: bool,
+    pub piper: bool,
 }
 
 impl RoleToggles {
@@ -67,6 +73,7 @@ impl RoleToggles {
             (self.traitor, Role::Traitor),
             (self.bear_tamer, Role::BearTamer),
             (self.elder, Role::Elder),
+            (self.piper, Role::Piper),
         ]
         .into_iter()
         .filter_map(|(on, role)| on.then_some(role))
@@ -89,6 +96,7 @@ pub struct RoleTogglesPatch {
     pub traitor: Option<bool>,
     pub bear_tamer: Option<bool>,
     pub elder: Option<bool>,
+    pub piper: Option<bool>,
 }
 
 impl RoleTogglesPatch {
@@ -104,6 +112,7 @@ impl RoleTogglesPatch {
             traitor: self.traitor.unwrap_or(base.traitor),
             bear_tamer: self.bear_tamer.unwrap_or(base.bear_tamer),
             elder: self.elder.unwrap_or(base.elder),
+            piper: self.piper.unwrap_or(base.piper),
         }
     }
 }
@@ -126,6 +135,7 @@ mod tests {
             Role::Traitor,
             Role::BearTamer,
             Role::Elder,
+            Role::Piper,
         ] {
             assert_eq!(role.alignment(), Alignment::Good, "{role:?}");
         }
@@ -147,6 +157,7 @@ mod tests {
             Role::Traitor,
             Role::BearTamer,
             Role::Elder,
+            Role::Piper,
         ]
         .into_iter()
         .filter(|role| role.loses_power_when_elder_lynched())

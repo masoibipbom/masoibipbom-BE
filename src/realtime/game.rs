@@ -41,6 +41,7 @@ pub enum Cutscene {
     WinVillage,
     WinLovers,
     WinJester,
+    WinPiper,
     NoWinner,
 }
 
@@ -59,6 +60,7 @@ impl Cutscene {
             Cutscene::WinVillage => 9,
             Cutscene::WinLovers => 9,
             Cutscene::WinJester => 12,
+            Cutscene::WinPiper => 11,
             Cutscene::NoWinner => 7,
         }
     }
@@ -93,6 +95,7 @@ pub fn cutscenes_for(events: &[GameEvent]) -> Vec<Cutscene> {
                 Some(Winner::Village) => Cutscene::WinVillage,
                 Some(Winner::Lovers) => Cutscene::WinLovers,
                 Some(Winner::Jester) => Cutscene::WinJester,
+                Some(Winner::Piper) => Cutscene::WinPiper,
                 None => Cutscene::NoWinner,
             }),
             GameEvent::NightStep(_)
@@ -523,6 +526,7 @@ mod tests {
             (Cutscene::WinVillage, "win_village"),
             (Cutscene::WinLovers, "win_lovers"),
             (Cutscene::WinJester, "win_jester"),
+            (Cutscene::WinPiper, "win_piper"),
             (Cutscene::NoWinner, "no_winner"),
         ];
         for (cutscene, id) in cases {
@@ -780,6 +784,7 @@ mod tests {
             (Some(Winner::Village), Cutscene::WinVillage),
             (Some(Winner::Lovers), Cutscene::WinLovers),
             (Some(Winner::Jester), Cutscene::WinJester),
+            (Some(Winner::Piper), Cutscene::WinPiper),
             (None, Cutscene::NoWinner),
         ];
         for (winner, expected) in cases {

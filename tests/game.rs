@@ -855,3 +855,102 @@ async fn traitor_knows_the_pack_and_the_bear_growls_only_beside_a_wolf() {
         assert_eq!(state["phase"]["bear_growl"], adjacent);
     }
 }
+
+#[tokio::test]
+async fn piper_charms_the_village_and_wins_alone() {
+    let server = fast_server().await;
+    let (_, mut players) = five_connected(&server).await;
+    start_with_roles(&mut players, json!({"guard": false, "piper": true})).await;
+    let piper_id = find(&players, "piper").id();
+    let wolf_id = find(&players, "werewolf").id();
+    let seer_id = find(&players, "seer").id();
+    let villagers: Vec<String> = players
+        .iter()
+        .filter(|player| player.role == "villager")
+        .map(Player::id)
+        .collect();
+    let (victim, survivor) = (&villagers[0], &villagers[1]);
+
+    play_night_step(&mut players, "wolves", |role, _| {
+        (role == "werewolf").then(|| json!({"type": "wolf_choose", "data": {"target": victim}}))
+    })
+    .await;
+    play_night_step(&mut players, "seer", |role, _| {
+        (role == "seer").then(|| json!({"type": "seer_check", "data": {"target": piper_id}}))
+    })
+    .await;
+    play_night_step(&mut players, "piper", |role, action| {
+        (role == "piper").then(|| {
+            assert_eq!(action, "piper_charm");
+            json!({"type": "piper_charm", "data": {"targets": [wolf_id, seer_id]}})
+        })
+    })
+    .await;
+
+    let mut charmed: Vec<(usize, &String)> = vec![
+        (seat_of(&players, "werewolf"), &wolf_id),
+        (seat_of(&players, "seer"), &seer_id),
+    ];
+    charmed.sort();
+    let charmed: Vec<&String> = charmed.into_iter().map(|(_, id)| id).collect();
+    for player in &mut players {
+        let state = wait_state(&mut player.socket, phase_is("dawn")).await;
+        assert_eq!(state["phase"]["last_deaths"], json!([victim]));
+        let expected = match player.role.as_str() {
+            "villager" => json!([]),
+            _ => json!(charmed),
+        };
+        assert_eq!(
+            state["you"]["knowledge"]["charmed"], expected,
+            "{}",
+            player.role
+        );
+    }
+    players.retain(|player| player.id() != *victim);
+
+    play_night_step(&mut players, "wolves", |role, _| {
+        (role == "werewolf").then(|| json!({"type": "wolf_choose", "data": {"target": seer_id}}))
+    })
+    .await;
+    play_night_step(&mut players, "seer", |role, _| {
+        (role == "seer").then(|| json!({"type": "seer_check", "data": {"target": wolf_id}}))
+    })
+    .await;
+    let piper = seat_of(&players, "piper");
+    let state = wait_state(&mut players[piper].socket, step_is("piper")).await;
+    assert_eq!(state["prompt"]["charm_count"], 1);
+    expect_error(
+        &mut players[piper].socket,
+        json!({"type": "piper_charm", "data": {"targets": [wolf_id]}}),
+        "invalid_target",
+    )
+    .await;
+    expect_ack(
+        &mut players[piper].socket,
+        json!({"type": "piper_charm", "data": {"targets": [survivor]}}),
+    )
+    .await;
+
+    for player in &mut players {
+        loop {
+            let cutscene = next_of(&mut player.socket, "cutscene").await;
+            if cutscene["data"]["id"] == "win_piper" {
+                break;
+            }
+        }
+        let film = next_of(&mut player.socket, "film").await;
+        let nights: Vec<&Value> = film["data"]["entries"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .filter(|entry| entry["kind"] == "night")
+            .map(|entry| &entry["charmed"])
+            .collect();
+        assert_eq!(nights, [&json!(charmed), &json!([survivor])]);
+        let state = wait_state(&mut player.socket, phase_is("game_over")).await;
+        assert_eq!(
+            state["phase"]["result"],
+            json!({"winner": "piper", "winners": [piper_id]})
+        );
+    }
+}

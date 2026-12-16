@@ -3,7 +3,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::domain::game::{
-    night::NightAction,
+    night::{CHARMS_PER_NIGHT, NightAction},
     player::PlayerId,
     role::RoleTogglesPatch,
     settings::{ModeratorMode, RolesPatch, SettingsPatch},
@@ -226,6 +226,13 @@ struct PairData {
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(Serialize, ts_rs::TS))]
 #[serde(deny_unknown_fields)]
+struct TargetsData {
+    targets: Vec<Uuid>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
+#[serde(deny_unknown_fields)]
 struct ChatData {
     phrase: ChatPhrase,
 }
@@ -298,6 +305,7 @@ struct RoleTogglesData {
     traitor: Option<bool>,
     bear_tamer: Option<bool>,
     elder: Option<bool>,
+    piper: Option<bool>,
 }
 
 pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
@@ -390,6 +398,22 @@ pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
             let target = target(data).map_err(&reject)?;
             night(NightAction::SeerCheck { target })
         }
+        "piper_charm" => {
+            let charm: TargetsData = required(data).map_err(&reject)?;
+            let (first, second) = match charm.targets[..] {
+                [first] => (first, None),
+                [first, second] => (first, Some(second)),
+                _ => {
+                    return Err(reject(format!(
+                        "`targets` phải có từ 1 tới {CHARMS_PER_NIGHT} người"
+                    )));
+                }
+            };
+            night(NightAction::PiperCharm {
+                first: PlayerId::from_uuid(first),
+                second: second.map(PlayerId::from_uuid),
+            })
+        }
         "decoy" => {
             let target = target(data).map_err(&reject)?;
             night(NightAction::Decoy { target })
@@ -480,6 +504,7 @@ impl From<SettingsData> for SettingsPatch {
                     traitor: toggles.traitor,
                     bear_tamer: toggles.bear_tamer,
                     elder: toggles.elder,
+                    piper: toggles.piper,
                 }),
             }),
             wolves: data.wolves.map(saturate_u8),
@@ -525,6 +550,7 @@ mod tests {
         WolfChoose(TargetData),
         WitchAct(WitchData),
         SeerCheck(TargetData),
+        PiperCharm(TargetsData),
         Decoy(TargetData),
         HunterShoot(TargetData),
         Vote(OptionalTargetData),
@@ -576,6 +602,7 @@ mod tests {
                         traitor: Some(true),
                         bear_tamer: Some(false),
                         elder: None,
+                        piper: Some(true),
                     })),
                     wolves: Some(2),
                     night_step_secs: Some(20),
@@ -599,6 +626,7 @@ mod tests {
                         traitor: Some(true),
                         bear_tamer: Some(false),
                         elder: None,
+                        piper: Some(true),
                     })),
                     wolves: Some(2),
                     night_step_secs: Some(20),
@@ -666,6 +694,22 @@ mod tests {
             (
                 ClientMessage::SeerCheck(TargetData { target: a }),
                 night(NightAction::SeerCheck { target: id(a) }),
+            ),
+            (
+                ClientMessage::PiperCharm(TargetsData {
+                    targets: vec![a, b],
+                }),
+                night(NightAction::PiperCharm {
+                    first: id(a),
+                    second: Some(id(b)),
+                }),
+            ),
+            (
+                ClientMessage::PiperCharm(TargetsData { targets: vec![a] }),
+                night(NightAction::PiperCharm {
+                    first: id(a),
+                    second: None,
+                }),
             ),
             (
                 ClientMessage::Decoy(TargetData { target: a }),
@@ -957,6 +1001,17 @@ mod tests {
         ];
         for (reason, code) in cases {
             assert_eq!(reason.code(), code, "{reason:?}");
+        }
+    }
+
+    #[test]
+    fn piper_charm_takes_one_or_two_targets() {
+        let id = Uuid::now_v7();
+        for targets in [vec![], vec![id; 3]] {
+            let request =
+                json!({"type": "piper_charm", "req_id": "r", "data": {"targets": targets}});
+            let rejected = parse_value(request).expect_err("sai số người");
+            assert_eq!(rejected.req_id.as_deref(), Some("r"));
         }
     }
 }

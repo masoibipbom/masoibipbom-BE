@@ -157,6 +157,7 @@ fn settings_json(record: &GameRecord) -> Value {
             "traitor": roles.traitor,
             "bear_tamer": roles.bear_tamer,
             "elder": roles.elder,
+            "piper": roles.piper,
         },
         "roles_customized": settings.roles_customized(),
         "wolves": settings.wolves(count),
@@ -187,6 +188,7 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
             turned,
             elder_survived,
             bear_growl,
+            charmed,
             suspicions: _,
             deaths,
         } => (
@@ -202,6 +204,7 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
                 "turned": uuid(*turned),
                 "elder_survived": uuid(*elder_survived),
                 "bear_growl": bear_growl,
+                "charmed": charmed.iter().copied().map(PlayerId::as_uuid).collect::<Vec<_>>(),
                 "deaths": deaths_json(deaths),
             }),
         ),
@@ -302,6 +305,7 @@ fn role_name(role: Role) -> &'static str {
         Role::Traitor => "traitor",
         Role::BearTamer => "bear_tamer",
         Role::Elder => "elder",
+        Role::Piper => "piper",
     }
 }
 
@@ -311,6 +315,7 @@ fn winner_name(winner: Winner) -> &'static str {
         Winner::Werewolves => "werewolves",
         Winner::Lovers => "lovers",
         Winner::Jester => "jester",
+        Winner::Piper => "piper",
     }
 }
 
@@ -350,6 +355,7 @@ mod tests {
             turned: None,
             elder_survived: None,
             bear_growl: true,
+            charmed: vec![victim],
             suspicions: BTreeMap::from([(victim, wolf)]),
             deaths: vec![Death {
                 player: victim,
@@ -370,6 +376,7 @@ mod tests {
                 "turned": null,
                 "elder_survived": null,
                 "bear_growl": true,
+                "charmed": [victim.as_uuid()],
                 "deaths": [ { "player": victim.as_uuid(), "cause": "bitten" } ],
             })
         );
@@ -389,6 +396,7 @@ mod tests {
             turned: None,
             elder_survived: Some(elder),
             bear_growl: false,
+            charmed: Vec::new(),
             suspicions: BTreeMap::new(),
             deaths: Vec::new(),
         });

@@ -74,6 +74,7 @@ fn sample_record() -> GameRecord {
                     turned: None,
                     elder_survived: None,
                     bear_growl: false,
+                    charmed: Vec::new(),
                     suspicions: BTreeMap::new(),
                     deaths: vec![Death {
                         player: villager,
@@ -320,4 +321,36 @@ async fn traitor_bear_tamer_and_elder_roles_are_saved() {
             (3, "elder".to_owned()),
         ]
     );
+}
+
+#[tokio::test]
+#[ignore = "cần PostgreSQL: đặt TEST_DATABASE_URL"]
+async fn piper_win_is_saved() {
+    let pool = test_pool().await;
+    let mut record = sample_record();
+    record.winner = Some(Winner::Piper);
+    for player in &mut record.players {
+        player.won = player.seat == 3;
+        if player.won {
+            player.role = Role::Piper;
+        }
+    }
+    let id = record.id.as_uuid();
+
+    let saved = save_game(&pool, &record).await;
+    let game = game_row(&pool, id).await;
+    let winners: Vec<(String,)> =
+        sqlx::query_as("SELECT role FROM game_players WHERE game_id = $1 AND won")
+            .bind(id)
+            .fetch_all(&pool)
+            .await
+            .expect("đọc game_players");
+    delete_game(&pool, id).await;
+
+    assert!(saved.expect("ghi được"));
+    assert_eq!(
+        game.and_then(|(_, winner, ..)| winner).as_deref(),
+        Some("piper")
+    );
+    assert_eq!(winners, [("piper".to_owned(),)]);
 }

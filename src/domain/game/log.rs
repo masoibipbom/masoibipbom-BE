@@ -22,6 +22,7 @@ pub enum LogEntry {
         turned: Option<PlayerId>,
         elder_survived: Option<PlayerId>,
         bear_growl: bool,
+        charmed: Vec<PlayerId>,
         suspicions: BTreeMap<PlayerId, PlayerId>,
         deaths: Vec<Death>,
     },

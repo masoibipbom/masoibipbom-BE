@@ -317,6 +317,7 @@ pub fn suggested_roles(players: u8) -> RoleToggles {
         traitor: false,
         bear_tamer: false,
         elder: false,
+        piper: false,
     }
 }
 
@@ -351,6 +352,7 @@ mod tests {
             traitor: false,
             bear_tamer: false,
             elder: false,
+            piper: false,
         }
     }
 
@@ -807,5 +809,26 @@ mod tests {
                 players: 5
             })
         );
+    }
+
+    #[test]
+    fn piper_is_off_until_enabled_and_counts_as_a_special() {
+        let mut settings = RoomSettings::default();
+        for players in MIN_PLAYERS..=MAX_PLAYERS {
+            assert!(!settings.roles_for(players).piper, "{players} người");
+        }
+        let patch = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                piper: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        settings.apply(patch, 5).expect("hợp lệ");
+        let setup = settings
+            .role_setup(5)
+            .expect("1 Sói + 3 vai đặc biệt, còn 1 Dân");
+        assert_eq!((setup.wolves, setup.villagers), (1, 1));
+        assert!(setup.deck().contains(&Role::Piper));
     }
 }

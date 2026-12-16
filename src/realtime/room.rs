@@ -658,6 +658,8 @@ fn game_error_code(error: &GameError) -> ErrorCode {
         | GameError::GuardRepeatTarget
         | GameError::PotionUsed
         | GameError::NothingToSave
-        | GameError::LoversMustDiffer => ErrorCode::InvalidTarget,
+        | GameError::LoversMustDiffer
+        | GameError::CharmCount { .. }
+        | GameError::AlreadyCharmed => ErrorCode::InvalidTarget,
     }
 }

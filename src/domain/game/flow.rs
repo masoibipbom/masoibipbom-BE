@@ -187,6 +187,12 @@ impl Game {
             });
         }
 
+        if let Some(piper) = alive.iter().find(|seat| seat.role == Role::Piper)
+            && alive.iter().all(|seat| seat.id == piper.id || seat.charmed)
+        {
+            return Some(self.result(Winner::Piper, |seat| seat.role == Role::Piper));
+        }
+
         let cross = self.cross_faction_lovers();
         let in_cross = |id: PlayerId| cross.is_some_and(|pair| pair.contains(&id));
 
@@ -209,7 +215,7 @@ impl Game {
         if wolves == 0 {
             return Some(self.result(Winner::Village, |seat| {
                 !seat.sides_with_wolves()
-                    && seat.role != Role::Jester
+                    && !matches!(seat.role, Role::Jester | Role::Piper)
                     && !in_cross(seat.id)
                     && !(cross.is_some() && seat.role == Role::Cupid)
             }));
@@ -363,7 +369,7 @@ impl Game {
     fn cross_faction_lovers(&self) -> Option<[PlayerId; 2]> {
         let [a, b] = self.lovers?;
         let (seat_a, seat_b) = (self.seat(a)?, self.seat(b)?);
-        if seat_a.role == Role::Traitor || seat_b.role == Role::Traitor {
+        if seat_a.role.pairs_without_third_party() || seat_b.role.pairs_without_third_party() {
             return None;
         }
         (seat_a.is_wolf() != seat_b.is_wolf()).then_some([a, b])
@@ -647,6 +653,7 @@ mod tests {
                     turned: None,
                     elder_survived: None,
                     bear_growl: false,
+                    charmed: Vec::new(),
                     suspicions: BTreeMap::new(),
                     deaths: vec![
                         Death {
@@ -1385,5 +1392,134 @@ mod tests {
             Some(Some(Winner::Village))
         );
         assert!(game.bear_growl(), "không tính lại sau phát bắn");
+    }
+
+    const WITH_PIPER: [Role; 6] = [
+        Role::Piper,
+        Role::Werewolf,
+        Role::Jester,
+        Role::Seer,
+        Role::Villager,
+        Role::Villager,
+    ];
+
+    fn piper_table(roles: &[Role], charmed: &[usize], dead: &[usize]) -> (Game, Vec<PlayerId>) {
+        let (mut game, ids) = game(roles);
+        for &index in charmed {
+            game.seats[index].charmed = true;
+        }
+        for &index in dead {
+            game.mark_dead(ids[index]);
+        }
+        (game, ids)
+    }
+
+    fn piper_alone(ids: &[PlayerId]) -> Option<GameResult> {
+        Some(GameResult {
+            winner: Some(Winner::Piper),
+            winners: vec![ids[0]],
+        })
+    }
+
+    #[test]
+    fn piper_wins_alone_once_every_other_living_player_is_charmed() {
+        let (game, ids) = piper_table(&WITH_PIPER, &[1, 2, 3, 4, 5], &[]);
+        assert_eq!(game.check_win(), piper_alone(&ids));
+        let (game, _) = piper_table(&WITH_PIPER, &[1, 2, 3, 4], &[]);
+        assert_eq!(game.check_win(), None, "còn một người chưa bị mê hoặc");
+        let (game, ids) = piper_table(&WITH_PIPER, &[1, 2, 3, 4], &[5]);
+        assert_eq!(game.check_win(), piper_alone(&ids), "người chết không tính");
+        let (game, ids) = piper_table(&WITH_PIPER, &[], &[1, 2, 3, 4, 5]);
+        assert_eq!(game.check_win(), piper_alone(&ids), "chỉ còn một mình");
+    }
+
+    #[test]
+    fn lynching_the_last_uncharmed_player_hands_the_win_to_the_piper() {
+        let (mut game, ids) = piper_table(&WITH_PIPER, &[1, 2, 3, 4], &[]);
+        start_vote(&mut game);
+        vote_all(&mut game, ids[5]);
+        let events = game.advance(&mut rng()).expect("hợp lệ");
+        assert_eq!(winner(&events).cloned(), piper_alone(&ids));
+    }
+
+    #[test]
+    fn charming_the_last_players_wins_after_dawn() {
+        let (mut game, ids) = piper_table(&WITH_PIPER, &[1, 2, 3], &[]);
+        let mut rng = rng();
+        while game.night().is_some_and(|n| n.step() != NightStep::Piper) {
+            game.advance(&mut rng).expect("hợp lệ");
+        }
+        game.submit_night_action(
+            ids[0],
+            NightAction::PiperCharm {
+                first: ids[4],
+                second: Some(ids[5]),
+            },
+        )
+        .expect("hợp lệ");
+        let events = game.advance(&mut rng).expect("trời sáng");
+        assert_eq!(events, [GameEvent::Dawn { deaths: Vec::new() }]);
+        let events = game.advance(&mut rng).expect("hết pha sáng");
+        assert_eq!(winner(&events).cloned(), piper_alone(&ids));
+    }
+
+    #[test]
+    fn dead_piper_never_wins() {
+        let (game, _) = piper_table(&WITH_PIPER, &[1, 2, 3, 4, 5], &[0]);
+        assert_eq!(game.check_win(), None);
+    }
+
+    #[test]
+    fn piper_beats_wolves_and_village_but_not_the_lynched_jester() {
+        let (game, ids) = piper_table(&WITH_PIPER, &[1], &[2, 3, 4, 5]);
+        assert_eq!(game.check_win(), piper_alone(&ids), "Sói cũng đủ điều kiện");
+        let (game, ids) = piper_table(&WITH_PIPER, &[3, 4], &[1, 2, 5]);
+        assert_eq!(game.check_win(), piper_alone(&ids), "Dân cũng đủ điều kiện");
+
+        let (mut game, ids) = piper_table(&WITH_PIPER, &[1, 3, 4, 5], &[]);
+        start_vote(&mut game);
+        vote_all(&mut game, ids[2]);
+        let events = game.advance(&mut rng()).expect("hợp lệ");
+        assert_eq!(
+            winner(&events).map(|result| result.winner),
+            Some(Some(Winner::Jester))
+        );
+    }
+
+    #[test]
+    fn unfinished_piper_loses_to_the_village_and_counts_against_the_wolves() {
+        let (game, ids) = piper_table(&WITH_PIPER, &[3], &[1]);
+        assert_eq!(
+            game.check_win(),
+            Some(GameResult {
+                winner: Some(Winner::Village),
+                winners: vec![ids[3], ids[4], ids[5]],
+            })
+        );
+        let (game, ids) = piper_table(&WITH_PIPER, &[], &[2, 3, 4, 5]);
+        assert_eq!(
+            game.check_win(),
+            Some(GameResult {
+                winner: Some(Winner::Werewolves),
+                winners: vec![ids[1]],
+            })
+        );
+    }
+
+    #[test]
+    fn piper_lovers_stay_on_their_own_sides() {
+        for partner in [1, 3] {
+            let (mut game, ids) = piper_table(&WITH_PIPER, &[1, 2, 3, 4, 5], &[]);
+            game.lovers = Some([ids[0], ids[partner]]);
+            assert_eq!(game.cross_faction_lovers(), None);
+            assert_eq!(game.check_win(), piper_alone(&ids));
+        }
+        let (mut game, ids) = piper_table(&WITH_PIPER, &[], &[2, 3, 4, 5]);
+        game.lovers = Some([ids[0], ids[1]]);
+        assert_eq!(
+            game.check_win().map(|result| result.winner),
+            Some(Some(Winner::Werewolves)),
+            "chỉ còn cặp đôi Sói và Kẻ thổi sáo thì Sói thắng"
+        );
     }
 }
