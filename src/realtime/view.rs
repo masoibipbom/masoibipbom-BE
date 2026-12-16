@@ -74,7 +74,7 @@ struct RolesView {
     hunter: bool,
     cupid: bool,
     half_wolf: bool,
-    jester: bool,
+    fool: bool,
     traitor: bool,
     bear_tamer: bool,
     elder: bool,
@@ -236,7 +236,7 @@ pub(super) enum RoleView {
     Hunter,
     Cupid,
     HalfWolf,
-    Jester,
+    Fool,
     Traitor,
     BearTamer,
     Elder,
@@ -300,7 +300,7 @@ enum WinnerView {
     Village,
     Werewolves,
     Lovers,
-    Jester,
+    Fool,
     Piper,
 }
 
@@ -628,7 +628,7 @@ fn settings_view(settings: &RoomSettings, roles: RoleToggles) -> SettingsView {
             hunter: roles.hunter,
             cupid: roles.cupid,
             half_wolf: roles.half_wolf,
-            jester: roles.jester,
+            fool: roles.fool,
             traitor: roles.traitor,
             bear_tamer: roles.bear_tamer,
             elder: roles.elder,
@@ -670,7 +670,7 @@ impl From<Role> for RoleView {
             Role::Hunter => Self::Hunter,
             Role::Cupid => Self::Cupid,
             Role::HalfWolf => Self::HalfWolf,
-            Role::Jester => Self::Jester,
+            Role::Fool => Self::Fool,
             Role::Traitor => Self::Traitor,
             Role::BearTamer => Self::BearTamer,
             Role::Elder => Self::Elder,
@@ -738,7 +738,7 @@ impl From<Winner> for WinnerView {
             Winner::Village => Self::Village,
             Winner::Werewolves => Self::Werewolves,
             Winner::Lovers => Self::Lovers,
-            Winner::Jester => Self::Jester,
+            Winner::Fool => Self::Fool,
             Winner::Piper => Self::Piper,
         }
     }
@@ -779,7 +779,7 @@ mod tests {
             (json!(RoleView::Hunter), "hunter"),
             (json!(RoleView::Cupid), "cupid"),
             (json!(RoleView::HalfWolf), "half_wolf"),
-            (json!(RoleView::Jester), "jester"),
+            (json!(RoleView::Fool), "fool"),
             (json!(RoleView::Traitor), "traitor"),
             (json!(RoleView::BearTamer), "bear_tamer"),
             (json!(RoleView::Elder), "elder"),
@@ -813,7 +813,7 @@ mod tests {
             (json!(WinnerView::Village), "village"),
             (json!(WinnerView::Werewolves), "werewolves"),
             (json!(WinnerView::Lovers), "lovers"),
-            (json!(WinnerView::Jester), "jester"),
+            (json!(WinnerView::Fool), "fool"),
             (json!(WinnerView::Piper), "piper"),
         ];
         for (value, expected) in cases {
@@ -868,7 +868,7 @@ mod tests {
         assert_eq!(state["room"]["settings"]["moderator_mode"], "auto");
         assert_eq!(
             state["room"]["settings"]["roles"],
-            json!({"seer": true, "guard": true, "witch": false, "hunter": false, "cupid": false, "half_wolf": false, "jester": false,
+            json!({"seer": true, "guard": true, "witch": false, "hunter": false, "cupid": false, "half_wolf": false, "fool": false,
                    "traitor": false, "bear_tamer": false, "elder": false, "piper": false})
         );
         assert_eq!(

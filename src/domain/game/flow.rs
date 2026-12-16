@@ -215,7 +215,7 @@ impl Game {
         if wolves == 0 {
             return Some(self.result(Winner::Village, |seat| {
                 !seat.sides_with_wolves()
-                    && !matches!(seat.role, Role::Jester | Role::Piper)
+                    && !matches!(seat.role, Role::Fool | Role::Piper)
                     && !in_cross(seat.id)
                     && !(cross.is_some() && seat.role == Role::Cupid)
             }));
@@ -294,8 +294,8 @@ impl Game {
         let deaths: Vec<PlayerId> = report.deaths.iter().map(|death| death.player).collect();
         self.last_deaths = deaths.clone();
         let mut events = vec![GameEvent::Lynched { player, deaths }];
-        if self.role_of(player) == Some(Role::Jester) {
-            let result = self.result(Winner::Jester, |seat| seat.id == player);
+        if self.role_of(player) == Some(Role::Fool) {
+            let result = self.result(Winner::Fool, |seat| seat.id == player);
             self.phase = Phase::GameOver(result.clone());
             events.push(GameEvent::GameOver(result));
             return Ok(events);
@@ -1006,9 +1006,9 @@ mod tests {
         assert_eq!(result.winners, [ids[1], ids[2], ids[3]]);
     }
 
-    const WITH_JESTER: [Role; 6] = [
+    const WITH_FOOL: [Role; 6] = [
         Role::Werewolf,
-        Role::Jester,
+        Role::Fool,
         Role::Hunter,
         Role::Cupid,
         Role::Villager,
@@ -1016,8 +1016,8 @@ mod tests {
     ];
 
     #[test]
-    fn lynched_jester_wins_alone_and_ends_the_game() {
-        let (mut game, ids) = game(&WITH_JESTER);
+    fn lynched_fool_wins_alone_and_ends_the_game() {
+        let (mut game, ids) = game(&WITH_FOOL);
         let mut rng = rng();
         start_vote(&mut game);
         vote_all(&mut game, ids[1]);
@@ -1029,7 +1029,7 @@ mod tests {
                     deaths: vec![ids[1]]
                 },
                 GameEvent::GameOver(GameResult {
-                    winner: Some(Winner::Jester),
+                    winner: Some(Winner::Fool),
                     winners: vec![ids[1]]
                 })
             ])
@@ -1042,8 +1042,8 @@ mod tests {
     }
 
     #[test]
-    fn lynched_jester_wins_without_lover_and_skips_the_hunter_shot() {
-        let (mut game, ids) = game(&WITH_JESTER);
+    fn lynched_fool_wins_without_lover_and_skips_the_hunter_shot() {
+        let (mut game, ids) = game(&WITH_FOOL);
         let mut rng = rng();
         game.lovers = Some([ids[1], ids[2]]);
         start_vote(&mut game);
@@ -1056,7 +1056,7 @@ mod tests {
                     deaths: vec![ids[1], ids[2]]
                 },
                 GameEvent::GameOver(GameResult {
-                    winner: Some(Winner::Jester),
+                    winner: Some(Winner::Fool),
                     winners: vec![ids[1]]
                 })
             ])
@@ -1064,8 +1064,8 @@ mod tests {
     }
 
     #[test]
-    fn lynched_jester_beats_every_other_win_condition() {
-        let (mut game, ids) = game(&WITH_JESTER);
+    fn lynched_fool_beats_every_other_win_condition() {
+        let (mut game, ids) = game(&WITH_FOOL);
         let mut rng = rng();
         game.lovers = Some([ids[0], ids[1]]);
         start_vote(&mut game);
@@ -1073,13 +1073,13 @@ mod tests {
         let events = game.advance(&mut rng).expect("hợp lệ");
         let result = winner(&events).expect("ván kết thúc");
         assert!(!game.is_alive(ids[0]), "Sói chết theo nên làng hết Sói");
-        assert_eq!(result.winner, Some(Winner::Jester));
+        assert_eq!(result.winner, Some(Winner::Fool));
         assert_eq!(result.winners, [ids[1]]);
     }
 
     #[test]
-    fn jester_dying_with_a_lynched_lover_does_not_win() {
-        let (mut game, ids) = game(&WITH_JESTER);
+    fn fool_dying_with_a_lynched_lover_does_not_win() {
+        let (mut game, ids) = game(&WITH_FOOL);
         let mut rng = rng();
         game.lovers = Some([ids[1], ids[4]]);
         start_vote(&mut game);
@@ -1094,8 +1094,8 @@ mod tests {
     }
 
     #[test]
-    fn jester_shot_by_the_hunter_does_not_win() {
-        let (mut game, ids) = game(&WITH_JESTER);
+    fn fool_shot_by_the_hunter_does_not_win() {
+        let (mut game, ids) = game(&WITH_FOOL);
         let mut rng = rng();
         start_vote(&mut game);
         vote_all(&mut game, ids[2]);
@@ -1106,8 +1106,8 @@ mod tests {
     }
 
     #[test]
-    fn bitten_jester_dies_without_winning() {
-        let (mut game, ids) = game(&WITH_JESTER);
+    fn bitten_fool_dies_without_winning() {
+        let (mut game, ids) = game(&WITH_FOOL);
         let mut rng = rng();
         game.submit_night_action(
             ids[3],
@@ -1133,8 +1133,8 @@ mod tests {
     }
 
     #[test]
-    fn jester_loses_when_the_village_wins() {
-        let (mut game, ids) = game(&WITH_JESTER);
+    fn fool_loses_when_the_village_wins() {
+        let (mut game, ids) = game(&WITH_FOOL);
         let mut rng = rng();
         start_vote(&mut game);
         vote_all(&mut game, ids[0]);
@@ -1146,8 +1146,8 @@ mod tests {
     }
 
     #[test]
-    fn jester_counts_as_a_non_wolf_for_the_wolves_win() {
-        let (mut game, ids) = game(&WITH_JESTER);
+    fn fool_counts_as_a_non_wolf_for_the_wolves_win() {
+        let (mut game, ids) = game(&WITH_FOOL);
         for &dead in &ids[2..5] {
             game.mark_dead(dead);
         }
@@ -1397,7 +1397,7 @@ mod tests {
     const WITH_PIPER: [Role; 6] = [
         Role::Piper,
         Role::Werewolf,
-        Role::Jester,
+        Role::Fool,
         Role::Seer,
         Role::Villager,
         Role::Villager,
@@ -1470,7 +1470,7 @@ mod tests {
     }
 
     #[test]
-    fn piper_beats_wolves_and_village_but_not_the_lynched_jester() {
+    fn piper_beats_wolves_and_village_but_not_the_lynched_fool() {
         let (game, ids) = piper_table(&WITH_PIPER, &[1], &[2, 3, 4, 5]);
         assert_eq!(game.check_win(), piper_alone(&ids), "Sói cũng đủ điều kiện");
         let (game, ids) = piper_table(&WITH_PIPER, &[3, 4], &[1, 2, 5]);
@@ -1482,7 +1482,7 @@ mod tests {
         let events = game.advance(&mut rng()).expect("hợp lệ");
         assert_eq!(
             winner(&events).map(|result| result.winner),
-            Some(Some(Winner::Jester))
+            Some(Some(Winner::Fool))
         );
     }
 

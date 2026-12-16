@@ -672,14 +672,14 @@ async fn living_players_chat_at_night_but_spectator_waits_for_game_over() {
 }
 
 #[tokio::test]
-async fn lynched_jester_wins_alone() {
+async fn lynched_fool_wins_alone() {
     let server = fast_server().await;
     let (_, mut players) = five_connected(&server).await;
     expect_ack(
         &mut players[0].socket,
         json!({"type": "update_settings", "data": {
             "discussion_secs": 30,
-            "roles": {"guard": false, "jester": true}
+            "roles": {"guard": false, "fool": true}
         }}),
     )
     .await;
@@ -688,17 +688,17 @@ async fn lynched_jester_wins_alone() {
         let state = wait_state(&mut player.socket, phase_is("role_reveal")).await;
         player.role = state["you"]["role"].as_str().expect("có vai").to_owned();
     }
-    let jester_id = find(&players, "jester").id();
+    let fool_id = find(&players, "fool").id();
     for player in &mut players {
         send(&mut player.socket, json!({"type": "ready"})).await;
     }
 
     for player in &mut players {
         wait_state(&mut player.socket, phase_is("vote")).await;
-        if player.role != "jester" {
+        if player.role != "fool" {
             send(
                 &mut player.socket,
-                json!({"type": "vote", "data": {"target": jester_id}}),
+                json!({"type": "vote", "data": {"target": fool_id}}),
             )
             .await;
         }
@@ -711,12 +711,12 @@ async fn lynched_jester_wins_alone() {
         );
         assert_eq!(
             next_of(&mut player.socket, "cutscene").await["data"]["id"],
-            "win_jester"
+            "win_fool"
         );
         let state = wait_state(&mut player.socket, phase_is("game_over")).await;
         assert_eq!(
             state["phase"]["result"],
-            json!({"winner": "jester", "winners": [jester_id]})
+            json!({"winner": "fool", "winners": [fool_id]})
         );
     }
 }

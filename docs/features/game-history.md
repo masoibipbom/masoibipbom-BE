@@ -55,7 +55,7 @@ sequenceDiagram
 | `started_at`, `ended_at` | Lúc `start_game` và lúc vào `game_over` (UTC) |
 | `moderator_mode` | `host_plays` \| `host_spectates` \| `auto` |
 | `settings` | JSONB cài đặt lúc chơi: các trường như `room.settings` của giao thức, `roles` là bộ vai và `wolves` là số Sói đã áp dụng cho số người chơi thật (`wolves`, `wolves_customized` có từ 2026-12-15, ván cũ không có) |
-| `winner` | `village` \| `werewolves` \| `lovers` \| `jester` \| `piper` \| `NULL` (không ai thắng). Kẻ phản bội thắng cùng `werewolves`, không có giá trị riêng |
+| `winner` | `village` \| `werewolves` \| `lovers` \| `fool` \| `piper` \| `NULL` (không ai thắng). Kẻ phản bội thắng cùng `werewolves`, không có giá trị riêng |
 | `ended_by` | `rules` (luật kết thúc ván) \| `moderator` (`end_game`). `moderator` thì `winner` luôn `NULL` |
 | `nights` | Số đêm đã bắt đầu |
 | `player_count` | Số người chơi, không tính quản trò đứng ngoài |
@@ -68,7 +68,7 @@ Khóa `(game_id, seat)`. `seat` là thứ tự trong ván, bắt đầu từ 0, 
 | --- | --- |
 | `player_id` | Id phiên trong phòng. Không phải tài khoản: cùng một người ở hai phòng có hai id khác nhau |
 | `nickname` | Nickname lúc chơi |
-| `role` | `werewolf`, `villager`, `seer`, `guard`, `witch`, `hunter`, `cupid`, `half_wolf`, `jester`, `traitor`, `bear_tamer`, `elder`, `piper` |
+| `role` | `werewolf`, `villager`, `seer`, `guard`, `witch`, `hunter`, `cupid`, `half_wolf`, `fool`, `traitor`, `bear_tamer`, `elder`, `piper` |
 | `turned` | Bán sói đã hóa Sói lúc hết ván. Chỉ có thể `true` khi `role = half_wolf` |
 | `alive_at_end`, `is_lover`, `won` | Còn sống lúc hết ván, là người yêu, nằm trong danh sách thắng |
 
@@ -89,9 +89,10 @@ Không ghi (Claude chọn): thao tác giả (ai nghi ai), câu chat, ai sẵn s�
 
 - Không có biến môi trường mới. Bộ ghi dùng chung pool với app.
 - Migration chạy khi `DATABASE_RUN_MIGRATIONS=true`. Với Neon, chạy migration qua host **không** có `-pooler` (xem AGENTS.md).
-- Migration Gã hề phải chạy **trước khi** có phòng bật vai này. Thiếu migration thì `CHECK` của `role` từ chối và ván đó không được lưu.
+- Migration `20261215100000_add_jester.sql` (Gã hề) phải chạy **trước khi** có phòng bật vai này. Thiếu migration thì `CHECK` của `role` từ chối và ván đó không được lưu.
 - Tương tự, migration `20261215200000_add_traitor_bear_tamer_elder.sql` phải có trên DB **trước khi** BE mới ghi ván có Kẻ phản bội, Người nuôi gấu hoặc Già làng.
 - Migration [`20261216100000_add_piper.sql`](../../migrations/20261216100000_add_piper.sql) thêm vai và phe thắng `piper`, cũng phải có trên DB **trước khi** BE mới ghi ván có Kẻ thổi sáo. Chưa chạy trên DB nào (2026-12-16).
+- Migration [`20261216110000_rename_jester_to_fool.sql`](../../migrations/20261216110000_rename_jester_to_fool.sql) đổi tên mã của Gã hề từ `jester` sang `fool` (anh trai chốt ngày 2026-12-16), kể cả ván đã lưu: cột `role`, cột `winner` và khóa `roles.jester` trong `games.settings`. Phải chạy cùng lúc với việc đổi sang BE mới: BE cũ ghi `jester` và BE mới ghi `fool`, bản không khớp với DB sẽ không lưu được ván có Gã hề. Chưa chạy trên DB nào (2026-12-16).
 
 ## Kiểm thử
 
@@ -102,7 +103,7 @@ Không ghi (Claude chọn): thao tác giả (ai nghi ai), câu chat, ai sẵn s�
 - Test cần DB, [tests/history_db.rs](../../tests/history_db.rs), chạy bằng `cargo test -- --ignored`:
   - `save_game` ghi đủ 3 bảng; ghi lại cùng ván trả `false` và không lỗi;
   - ván kết thúc bằng `end_game` qua WebSocket được task nền lưu với `ended_by = 'moderator'` và đúng nickname theo ghế.
-  - ván Gã hề thắng lưu đúng `winner = 'jester'` và vai `jester`.
+  - ván Gã hề thắng lưu đúng `winner = 'fool'` và vai `fool`.
   - vai `traitor`, `bear_tamer`, `elder` được `CHECK` của `role` chấp nhận.
   - ván Kẻ thổi sáo thắng lưu đúng `winner = 'piper'` và vai `piper` (viết ngày 2026-12-16, chưa chạy).
   - Mỗi test tự xóa ván nó tạo (`ON DELETE CASCADE` xóa luôn người chơi và nhật ký).

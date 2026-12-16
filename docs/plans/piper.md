@@ -1,6 +1,6 @@
 # Kế hoạch: thêm Kẻ thổi sáo, máy chọn thay khi hết giờ
 
-> **Trạng thái (2026-12-16): anh trai đã duyệt plan. Phần A tới E (BE) xong, trừ: migration và test cần DB chưa chạy, `win_piper` còn dùng thời lượng tạm. Phần F (FE) chưa làm.** Luật nằm ở [game-rules.md](../game-rules.md), giao thức ở [realtime-protocol.md](../features/realtime-protocol.md); hai tài liệu đó là nguồn chính, file này chỉ còn để theo dõi phần FE. Xong FE thì xóa file này.
+> **Trạng thái (2026-12-16): đã code xong cả BE và FE (phần A tới F). Còn lại: chạy migration `20261216100000_add_piper.sql` (và `20261216110000_rename_jester_to_fool.sql` ngay sau nó) trên DB và chạy test cần DB.** Luật nằm ở [game-rules.md](../game-rules.md), giao thức ở [realtime-protocol.md](../features/realtime-protocol.md); hai tài liệu đó là nguồn chính. Migration chạy xong thì xóa file này.
 
 ## Luật đã chốt
 
@@ -109,9 +109,3 @@ Cập nhật `game-rules.md`, `realtime-protocol.md`, `game-history.md`, `truth-
 
 - **Phòng 5 người:** có 4 người khác, mỗi đêm 2 người, nên Kẻ thổi sáo thắng chậm nhất vào sáng sau đêm 2 nếu còn sống và ván chưa kết thúc. Anh trai đã chọn luôn 2 người; nếu chơi thử thấy quá mạnh thì chỉ cần đổi số người mỗi đêm.
 - **Đêm dài hơn:** bật vai này thì mỗi đêm thêm một bước, mặc định tối đa 25 giây.
-
-## Anh trai cần chuẩn bị
-
-- Video `win_piper.mp4` theo prompt ở mục 5.14 của [cutscene-prompt.md](../cutscene-prompt.md#514-win_piper-kẻ-thổi-sáo-thắng). Bắt buộc trước khi phát hành.
-- Ảnh thẻ `piper.webp`, prompt ở `docs/card-art-prompt.md` của repo FE.
-- Nhạc thắng cho Kẻ thổi sáo, hoặc chọn một bài có sẵn để dùng lại.

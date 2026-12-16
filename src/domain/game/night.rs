@@ -1689,11 +1689,11 @@ mod tests {
     }
 
     #[test]
-    fn jester_only_gets_decoys_and_looks_good_to_the_seer() {
+    fn fool_only_gets_decoys_and_looks_good_to_the_seer() {
         let (mut game, ids) = Game::for_test(
             &[
                 Role::Werewolf,
-                Role::Jester,
+                Role::Fool,
                 Role::Seer,
                 Role::Villager,
                 Role::Villager,

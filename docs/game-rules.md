@@ -150,7 +150,7 @@ Thời gian mặc định (chủ phòng chỉnh được): mỗi bước đêm 2
 
 - **Máy nào cũng phát đầy đủ** lời dẫn, nhạc và tiếng video. Mỗi người tự chỉnh âm lượng.
 - Cutscene là video MP4 (H.264 + AAC), dọc 720×1280, 30fps, dài 5–10 giây, bật faststart, dưới 4 MB/file. Anh trai tự tạo video. Video không được lộ thông tin bí mật, ví dụ không có video riêng cho "chết vì độc".
-- Có 14 cutscene, gồm cả `no_winner` cho ván không ai thắng, `win_jester` cho Gã hề (thêm ngày 2026-12-15) và `win_piper` cho Kẻ thổi sáo (thêm ngày 2026-12-16, chưa có video). Phong cách điện ảnh chân thực, tông đêm xanh lam + ngày vàng hổ phách, chỉ có nhạc và tiếng động, không lời (anh trai chốt ngày 2026-12-14). Bộ nhận diện và prompt từng video: [cutscene-prompt.md](cutscene-prompt.md).
+- Có 14 cutscene, gồm cả `no_winner` cho ván không ai thắng, `win_fool` cho Gã hề (thêm ngày 2026-12-15) và `win_piper` cho Kẻ thổi sáo (thêm ngày 2026-12-16). Phong cách điện ảnh chân thực, tông đêm xanh lam + ngày vàng hổ phách, chỉ có nhạc và tiếng động, không lời (anh trai chốt ngày 2026-12-14). Bộ nhận diện và prompt từng video: [cutscene-prompt.md](cutscene-prompt.md).
 - `lover_died` chỉ phát ban ngày, sau khi treo cổ hoặc sau phát bắn của Thợ săn. Buổi sáng không phát, để không lộ cặp đôi (anh trai chốt ngày 2026-12-14).
 
 ## Trạng thái triển khai

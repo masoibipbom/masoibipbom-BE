@@ -153,7 +153,7 @@ fn settings_json(record: &GameRecord) -> Value {
             "hunter": roles.hunter,
             "cupid": roles.cupid,
             "half_wolf": roles.half_wolf,
-            "jester": roles.jester,
+            "fool": roles.fool,
             "traitor": roles.traitor,
             "bear_tamer": roles.bear_tamer,
             "elder": roles.elder,
@@ -301,7 +301,7 @@ fn role_name(role: Role) -> &'static str {
         Role::Hunter => "hunter",
         Role::Cupid => "cupid",
         Role::HalfWolf => "half_wolf",
-        Role::Jester => "jester",
+        Role::Fool => "fool",
         Role::Traitor => "traitor",
         Role::BearTamer => "bear_tamer",
         Role::Elder => "elder",
@@ -314,7 +314,7 @@ fn winner_name(winner: Winner) -> &'static str {
         Winner::Village => "village",
         Winner::Werewolves => "werewolves",
         Winner::Lovers => "lovers",
-        Winner::Jester => "jester",
+        Winner::Fool => "fool",
         Winner::Piper => "piper",
     }
 }

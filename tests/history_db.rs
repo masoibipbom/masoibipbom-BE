@@ -259,14 +259,14 @@ async fn ended_game_is_archived_from_the_room() {
 
 #[tokio::test]
 #[ignore = "cần PostgreSQL: đặt TEST_DATABASE_URL"]
-async fn jester_win_is_saved() {
+async fn fool_win_is_saved() {
     let pool = test_pool().await;
     let mut record = sample_record();
-    record.winner = Some(Winner::Jester);
+    record.winner = Some(Winner::Fool);
     for player in &mut record.players {
         player.won = player.seat == 3;
         if player.won {
-            player.role = Role::Jester;
+            player.role = Role::Fool;
         }
     }
     let id = record.id.as_uuid();
@@ -284,9 +284,9 @@ async fn jester_win_is_saved() {
     assert!(saved.expect("ghi được"));
     assert_eq!(
         game.and_then(|(_, winner, ..)| winner).as_deref(),
-        Some("jester")
+        Some("fool")
     );
-    assert_eq!(winners, [("jester".to_owned(),)]);
+    assert_eq!(winners, [("fool".to_owned(),)]);
 }
 
 #[tokio::test]

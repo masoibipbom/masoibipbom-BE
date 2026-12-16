@@ -40,7 +40,7 @@ pub enum Cutscene {
     WinWerewolves,
     WinVillage,
     WinLovers,
-    WinJester,
+    WinFool,
     WinPiper,
     NoWinner,
 }
@@ -59,7 +59,7 @@ impl Cutscene {
             Cutscene::WinWerewolves => 11,
             Cutscene::WinVillage => 9,
             Cutscene::WinLovers => 9,
-            Cutscene::WinJester => 12,
+            Cutscene::WinFool => 12,
             Cutscene::WinPiper => 11,
             Cutscene::NoWinner => 7,
         }
@@ -94,7 +94,7 @@ pub fn cutscenes_for(events: &[GameEvent]) -> Vec<Cutscene> {
                 Some(Winner::Werewolves) => Cutscene::WinWerewolves,
                 Some(Winner::Village) => Cutscene::WinVillage,
                 Some(Winner::Lovers) => Cutscene::WinLovers,
-                Some(Winner::Jester) => Cutscene::WinJester,
+                Some(Winner::Fool) => Cutscene::WinFool,
                 Some(Winner::Piper) => Cutscene::WinPiper,
                 None => Cutscene::NoWinner,
             }),
@@ -525,7 +525,7 @@ mod tests {
             (Cutscene::WinWerewolves, "win_werewolves"),
             (Cutscene::WinVillage, "win_village"),
             (Cutscene::WinLovers, "win_lovers"),
-            (Cutscene::WinJester, "win_jester"),
+            (Cutscene::WinFool, "win_fool"),
             (Cutscene::WinPiper, "win_piper"),
             (Cutscene::NoWinner, "no_winner"),
         ];
@@ -716,7 +716,7 @@ mod tests {
         assert_eq!(Cutscene::NoLynch.secs(), 13);
         assert_eq!(Cutscene::WinWerewolves.secs(), 11);
         assert_eq!(Cutscene::WinVillage.secs(), 9);
-        assert_eq!(Cutscene::WinJester.secs(), 12);
+        assert_eq!(Cutscene::WinFool.secs(), 12);
         assert_eq!(Cutscene::NoWinner.secs(), 7);
     }
 
@@ -783,7 +783,7 @@ mod tests {
             (Some(Winner::Werewolves), Cutscene::WinWerewolves),
             (Some(Winner::Village), Cutscene::WinVillage),
             (Some(Winner::Lovers), Cutscene::WinLovers),
-            (Some(Winner::Jester), Cutscene::WinJester),
+            (Some(Winner::Fool), Cutscene::WinFool),
             (Some(Winner::Piper), Cutscene::WinPiper),
             (None, Cutscene::NoWinner),
         ];

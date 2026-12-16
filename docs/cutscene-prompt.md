@@ -9,7 +9,7 @@ Anh trai chốt ngày 2026-12-14:
 - Âm thanh: **nhạc + tiếng động, không có lời thoại hay giọng dẫn**.
 - Thêm video thứ 12 là `no_winner` cho trường hợp không ai thắng.
 
-Anh trai chốt ngày 2026-12-15: thêm video thứ 13 là `win_jester` cho Gã hề.
+Anh trai chốt ngày 2026-12-15: thêm video thứ 13 là `win_fool` cho Gã hề.
 
 Anh trai chốt ngày 2026-12-16: thêm video thứ 14 là `win_piper` cho Kẻ thổi sáo.
 
@@ -250,7 +250,7 @@ SCENE: A colourless grey dawn. The village is completely empty and silent, thick
 Audio: wind, a distant creaking door, one long low drone fading into silence.
 ```
 
-### 5.13 `win_jester`: Gã hề thắng
+### 5.13 `win_fool`: Gã hề thắng
 
 - **Khi phát:** ván kết thúc vì làng treo cổ Gã hề. Phát ngay sau `lynch` (và `lover_died` nếu có).
 - **Độ dài gợi ý:** 8 giây.
@@ -264,7 +264,7 @@ Audio: a crooked music-box waltz, tiny jingling bells, a faint echoing chuckle, 
 
 ### 5.14 `win_piper`: Kẻ thổi sáo thắng
 
-- **Trạng thái (2026-12-16):** chưa có video. Server đang chờ số tạm 11 giây, có file thì đo lại.
+- **Trạng thái (2026-12-16):** đã có video, dài 10,03 giây, server chờ 11 giây.
 - **Khi phát:** ván kết thúc vì mọi người khác còn sống đều đã bị mê hoặc.
 - **Độ dài gợi ý:** 10 giây.
 - **Cảm giác:** thôi miên, đẹp mà rợn người, cả làng đi theo tiếng sáo.
@@ -318,4 +318,4 @@ Bộ lọc nội dung của công cụ AI đọc **toàn bộ** chữ, kể cả
 ## 9. Còn chờ quyết định
 
 - **Tên file:** gợi ý đặt trùng `cutscene.id`, ví dụ `night_falls.mp4`. Video nằm ở repo FE. GIẢ ĐỊNH, cần anh trai xác nhận.
-- **Thời lượng thật:** xuất xong thì gửi độ dài từng file (đọc bằng `ffprobe` ở mục 6). Server dùng số này để chờ hết cutscene rồi mới chuyển pha. Đã đo bộ video ngày 2026-12-14 và cập nhật `Cutscene::secs`; bảng ở [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m31). Đổi video thì đo lại và sửa bảng đó. `win_jester` thêm và đo ngày 2026-12-15.
+- **Thời lượng thật:** xuất xong thì gửi độ dài từng file (đọc bằng `ffprobe` ở mục 6). Server dùng số này để chờ hết cutscene rồi mới chuyển pha. Đã đo bộ video ngày 2026-12-14 và cập nhật `Cutscene::secs`; bảng ở [realtime-protocol.md](features/realtime-protocol.md#hành-vi-đã-triển-khai-m31). Đổi video thì đo lại và sửa bảng đó. `win_fool` thêm và đo ngày 2026-12-15.

@@ -80,7 +80,7 @@ pub enum Winner {
     Village,
     Werewolves,
     Lovers,
-    Jester,
+    Fool,
     Piper,
 }
 
