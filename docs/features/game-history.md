@@ -92,11 +92,12 @@ Không ghi (Claude chọn): thao tác giả (ai nghi ai), câu chat, ai sẵn s�
 - Migration chạy khi `DATABASE_RUN_MIGRATIONS=true`. Với Neon, chạy migration qua host **không** có `-pooler` (xem AGENTS.md).
 - Migration `20261215100000_add_jester.sql` (Gã hề) phải chạy **trước khi** có phòng bật vai này. Thiếu migration thì `CHECK` của `role` từ chối và ván đó không được lưu.
 - Tương tự, migration `20261215200000_add_traitor_bear_tamer_elder.sql` phải có trên DB **trước khi** BE mới ghi ván có Kẻ phản bội, Người nuôi gấu hoặc Già làng.
-- Migration [`20261216100000_add_piper.sql`](../../migrations/20261216100000_add_piper.sql) thêm vai và phe thắng `piper`, cũng phải có trên DB **trước khi** BE mới ghi ván có Kẻ thổi sáo. Chưa chạy trên DB nào (2026-12-16).
-- Migration [`20261216110000_rename_jester_to_fool.sql`](../../migrations/20261216110000_rename_jester_to_fool.sql) đổi tên mã của Gã hề từ `jester` sang `fool` (anh trai chốt ngày 2026-12-16), kể cả ván đã lưu: cột `role`, cột `winner` và khóa `roles.jester` trong `games.settings`. Phải chạy cùng lúc với việc đổi sang BE mới: BE cũ ghi `jester` và BE mới ghi `fool`, bản không khớp với DB sẽ không lưu được ván có Gã hề. Chưa chạy trên DB nào (2026-12-16).
-- Migration [`20261216150000_add_beast_hunter.sql`](../../migrations/20261216150000_add_beast_hunter.sql) thêm vai `beast_hunter`, phải có trên DB **trước khi** BE mới ghi ván có vai này. Chưa chạy trên DB nào (2026-12-16).
-- Migration [`20261216190000_add_headhunter.sql`](../../migrations/20261216190000_add_headhunter.sql) thêm vai và phe thắng `headhunter`, cùng `kind = 'headhunter_target'` của `game_events`. Phải có trên DB **trước khi** BE mới ghi ván có Thợ săn người. Chưa chạy trên DB nào (2026-12-16).
-- Migration [`20261216220000_add_detective.sql`](../../migrations/20261216220000_add_detective.sql) thêm vai `detective`, chạy sau `20261216190000_add_headhunter.sql`. Phải có trên DB **trước khi** BE mới ghi ván có Thám tử. Chưa chạy trên DB nào (2026-12-16).
+- Migration [`20261216100000_add_piper.sql`](../../migrations/20261216100000_add_piper.sql) thêm vai và phe thắng `piper`, cũng phải có trên DB **trước khi** BE mới ghi ván có Kẻ thổi sáo. Đã chạy trên DB Neon ngày 2026-12-16 (qua `cargo test -- --ignored`, anh trai cho phép).
+- Migration [`20261216110000_rename_jester_to_fool.sql`](../../migrations/20261216110000_rename_jester_to_fool.sql) đổi tên mã của Gã hề từ `jester` sang `fool` (anh trai chốt ngày 2026-12-16), kể cả ván đã lưu: cột `role`, cột `winner` và khóa `roles.jester` trong `games.settings`. Phải chạy cùng lúc với việc đổi sang BE mới: BE cũ ghi `jester` và BE mới ghi `fool`, bản không khớp với DB sẽ không lưu được ván có Gã hề. Đã chạy trên DB Neon ngày 2026-12-16 (qua `cargo test -- --ignored`, anh trai cho phép).
+- Migration [`20261216150000_add_beast_hunter.sql`](../../migrations/20261216150000_add_beast_hunter.sql) thêm vai `beast_hunter`, phải có trên DB **trước khi** BE mới ghi ván có vai này. Đã chạy trên DB Neon ngày 2026-12-16 (qua `cargo test -- --ignored`, anh trai cho phép).
+- Migration [`20261216190000_add_headhunter.sql`](../../migrations/20261216190000_add_headhunter.sql) thêm vai và phe thắng `headhunter`, cùng `kind = 'headhunter_target'` của `game_events`. Phải có trên DB **trước khi** BE mới ghi ván có Thợ săn người. Đã chạy trên DB Neon ngày 2026-12-16 (qua `cargo test -- --ignored`, anh trai cho phép).
+- Migration [`20261216220000_add_detective.sql`](../../migrations/20261216220000_add_detective.sql) thêm vai `detective`, chạy sau `20261216190000_add_headhunter.sql`. Phải có trên DB **trước khi** BE mới ghi ván có Thám tử. Đã chạy trên DB Neon ngày 2026-12-16 (qua `cargo test -- --ignored`, anh trai cho phép).
+- **Lệch với production (2026-12-16):** DB Neon ở trên đang có 11 migration, còn nhánh `main` mà Render đang chạy chỉ biết 6 migration đầu. Cho tới khi BE mới lên `main`, BE production vẫn ghi `jester` nên không lưu được ván có Gã hề. Khi khởi động lại, BE đó có thể dừng ở bước chạy migration, vì DB có migration mà mã của nó không có. Anh trai chọn chạy và sẽ đưa nhánh `dev` lên `main` ngay sau.
 
 ## Kiểm thử
 
@@ -104,14 +105,14 @@ Không ghi (Claude chọn): thao tác giả (ai nghi ai), câu chat, ai sẵn s�
   - nhật ký ghi đúng cặp đôi, hành động đêm và nguyên nhân chết; phiếu và người bị Thợ săn kéo theo ([flow.rs](../../src/domain/game/flow.rs));
   - dựng `GameRecord` chỉ khi ván đã kết thúc, đủ ghế theo thứ tự ([history.rs](../../src/domain/history.rs), [realtime/game.rs](../../src/realtime/game.rs));
   - JSON của nhật ký ([repository/games.rs](../../src/repository/games.rs)).
-- Test cần DB, [tests/history_db.rs](../../tests/history_db.rs), chạy bằng `cargo test -- --ignored`:
+- Test cần DB, [tests/history_db.rs](../../tests/history_db.rs), chạy bằng `cargo test -- --ignored` (lần gần nhất: 2026-12-16, 7/7 qua trên DB Neon):
   - `save_game` ghi đủ 3 bảng; ghi lại cùng ván trả `false` và không lỗi;
   - ván kết thúc bằng `end_game` qua WebSocket được task nền lưu với `ended_by = 'moderator'` và đúng nickname theo ghế.
   - ván Gã hề thắng lưu đúng `winner = 'fool'` và vai `fool`.
-  - vai `traitor`, `bear_tamer`, `elder`, `beast_hunter` được `CHECK` của `role` chấp nhận (`beast_hunter` thêm ngày 2026-12-16, chưa chạy).
-  - ván Kẻ thổi sáo thắng lưu đúng `winner = 'piper'` và vai `piper` (viết ngày 2026-12-16, chưa chạy).
-  - ván Thợ săn người thắng lưu đúng `winner = 'headhunter'`, vai `headhunter` và mục nhật ký `headhunter_target` (viết ngày 2026-12-16, chưa chạy).
-  - vai `detective` và `detective_check` trong `night_resolved` được lưu đúng (viết ngày 2026-12-16, chưa chạy).
+  - vai `traitor`, `bear_tamer`, `elder`, `beast_hunter` được `CHECK` của `role` chấp nhận (`beast_hunter` thêm ngày 2026-12-16).
+  - ván Kẻ thổi sáo thắng lưu đúng `winner = 'piper'` và vai `piper` (viết ngày 2026-12-16).
+  - ván Thợ săn người thắng lưu đúng `winner = 'headhunter'`, vai `headhunter` và mục nhật ký `headhunter_target` (viết ngày 2026-12-16).
+  - vai `detective` và `detective_check` trong `night_resolved` được lưu đúng (viết ngày 2026-12-16).
   - Mỗi test tự xóa ván nó tạo (`ON DELETE CASCADE` xóa luôn người chơi và nhật ký).
 
 ## Giới hạn
