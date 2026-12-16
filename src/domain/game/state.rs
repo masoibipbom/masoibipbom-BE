@@ -67,6 +67,13 @@ pub enum DeathCause {
     Heartbreak,
     Shot,
     Lynched,
+    Trapped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrapOutcome {
+    KilledWolf,
+    BlockedKill,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,12 +97,6 @@ pub struct GameResult {
     pub winners: Vec<PlayerId>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AfterShot {
-    Discussion,
-    Night,
-}
-
 #[derive(Debug, Clone)]
 pub enum Phase {
     RoleReveal {
@@ -104,11 +105,6 @@ pub enum Phase {
     Night(Night),
     Dawn {
         deaths: Vec<PlayerId>,
-        pending_hunter: Option<PlayerId>,
-    },
-    HunterShot {
-        hunter: PlayerId,
-        then: AfterShot,
     },
     Discussion,
     Vote {
@@ -122,7 +118,6 @@ pub enum PhaseKind {
     RoleReveal,
     Night,
     Dawn,
-    HunterShot,
     Discussion,
     Vote,
     GameOver,
@@ -134,7 +129,6 @@ impl Phase {
             Self::RoleReveal { .. } => PhaseKind::RoleReveal,
             Self::Night(_) => PhaseKind::Night,
             Self::Dawn { .. } => PhaseKind::Dawn,
-            Self::HunterShot { .. } => PhaseKind::HunterShot,
             Self::Discussion => PhaseKind::Discussion,
             Self::Vote { .. } => PhaseKind::Vote,
             Self::GameOver(_) => PhaseKind::GameOver,
@@ -149,6 +143,9 @@ pub struct Game {
     pub(super) lovers: Option<[PlayerId; 2]>,
     pub(super) witch: WitchPotions,
     pub(super) guard_last_target: Option<PlayerId>,
+    pub(super) hunter_target: Option<PlayerId>,
+    pub(super) trap: Option<PlayerId>,
+    pub(super) trap_outcome: Option<TrapOutcome>,
     pub(super) seer_results: Vec<SeerResult>,
     pub(super) nights_started: u16,
     pub(super) last_deaths: Vec<PlayerId>,
@@ -187,6 +184,9 @@ impl Game {
             lovers: None,
             witch: WitchPotions::default(),
             guard_last_target: None,
+            hunter_target: None,
+            trap: None,
+            trap_outcome: None,
             seer_results: Vec::new(),
             nights_started: 0,
             last_deaths: Vec::new(),
@@ -278,6 +278,19 @@ impl Game {
 
     pub fn guard_last_target(&self) -> Option<PlayerId> {
         self.guard_last_target
+    }
+
+    pub fn hunter_target(&self) -> Option<PlayerId> {
+        self.hunter_target
+            .filter(|&target| self.has_power(Role::Hunter) && self.is_alive(target))
+    }
+
+    pub fn trap_target(&self) -> Option<PlayerId> {
+        self.trap.filter(|_| self.has_power(Role::BeastHunter))
+    }
+
+    pub fn trap_outcome(&self) -> Option<TrapOutcome> {
+        self.trap_outcome
     }
 
     pub fn seer_results(&self) -> &[SeerResult] {

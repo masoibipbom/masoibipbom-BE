@@ -58,6 +58,10 @@ impl FilmPlayer {
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "mỗi ván chỉ có vài chục mục và mục đêm chiếm đa số"
+)]
 enum FilmEntry {
     Chat {
         player: Uuid,
@@ -71,6 +75,8 @@ enum FilmEntry {
     Night {
         night: u16,
         guard_target: Option<Uuid>,
+        trap_target: Option<Uuid>,
+        hunter_target: Option<Uuid>,
         wolf_choices: BTreeMap<Uuid, Uuid>,
         bitten: Option<Uuid>,
         witch_saved: bool,
@@ -80,6 +86,8 @@ enum FilmEntry {
         elder_survived: Option<Uuid>,
         bear_growl: bool,
         charmed: Vec<Uuid>,
+        trapped_wolf: Option<Uuid>,
+        trap_saved: Option<Uuid>,
         suspicions: BTreeMap<Uuid, Uuid>,
         deaths: Vec<FilmDeath>,
     },
@@ -88,12 +96,6 @@ enum FilmEntry {
         votes: BTreeMap<Uuid, Option<Uuid>>,
         lynched: Option<Uuid>,
         powers_lost: bool,
-        deaths: Vec<FilmDeath>,
-    },
-    HunterShot {
-        hunter: Uuid,
-        target: Option<Uuid>,
-        random: bool,
         deaths: Vec<FilmDeath>,
     },
 }
@@ -114,6 +116,7 @@ enum DeathCauseView {
     Heartbreak,
     Shot,
     Lynched,
+    Trapped,
 }
 
 impl FilmView {
@@ -155,6 +158,8 @@ impl From<&LogEntry> for FilmEntry {
             LogEntry::NightResolved {
                 night,
                 guard_target,
+                trap_target,
+                hunter_target,
                 wolf_choices,
                 bitten,
                 witch_saved,
@@ -164,11 +169,15 @@ impl From<&LogEntry> for FilmEntry {
                 elder_survived,
                 bear_growl,
                 charmed,
+                trapped_wolf,
+                trap_saved,
                 suspicions,
                 deaths,
             } => Self::Night {
                 night: *night,
                 guard_target: uuid(*guard_target),
+                trap_target: uuid(*trap_target),
+                hunter_target: uuid(*hunter_target),
                 wolf_choices: uuid_map(wolf_choices),
                 bitten: uuid(*bitten),
                 witch_saved: *witch_saved,
@@ -178,6 +187,8 @@ impl From<&LogEntry> for FilmEntry {
                 elder_survived: uuid(*elder_survived),
                 bear_growl: *bear_growl,
                 charmed: charmed.iter().copied().map(PlayerId::as_uuid).collect(),
+                trapped_wolf: uuid(*trapped_wolf),
+                trap_saved: uuid(*trap_saved),
                 suspicions: uuid_map(suspicions),
                 deaths: film_deaths(deaths),
             },
@@ -197,17 +208,6 @@ impl From<&LogEntry> for FilmEntry {
                 powers_lost: *powers_lost,
                 deaths: film_deaths(deaths),
             },
-            LogEntry::HunterShot {
-                hunter,
-                target,
-                random,
-                deaths,
-            } => Self::HunterShot {
-                hunter: hunter.as_uuid(),
-                target: uuid(*target),
-                random: *random,
-                deaths: film_deaths(deaths),
-            },
         }
     }
 }
@@ -220,6 +220,7 @@ impl From<DeathCause> for DeathCauseView {
             DeathCause::Heartbreak => Self::Heartbreak,
             DeathCause::Shot => Self::Shot,
             DeathCause::Lynched => Self::Lynched,
+            DeathCause::Trapped => Self::Trapped,
         }
     }
 }
@@ -320,6 +321,8 @@ mod tests {
             &[logged(LogEntry::NightResolved {
                 night: 2,
                 guard_target: None,
+                trap_target: Some(wolf),
+                hunter_target: Some(victim),
                 wolf_choices: BTreeMap::from([(wolf, victim)]),
                 bitten: Some(victim),
                 witch_saved: false,
@@ -329,6 +332,8 @@ mod tests {
                 elder_survived: None,
                 bear_growl: true,
                 charmed: vec![victim, wolf],
+                trapped_wolf: None,
+                trap_saved: Some(wolf),
                 suspicions: BTreeMap::from([(victim, wolf)]),
                 deaths: vec![Death {
                     player: victim,
@@ -345,6 +350,8 @@ mod tests {
                     "kind": "night",
                     "night": 2,
                     "guard_target": null,
+                    "trap_target": wolf.as_uuid(),
+                    "hunter_target": victim.as_uuid(),
                     "wolf_choices": { wolf.as_uuid().to_string(): victim.as_uuid() },
                     "bitten": victim.as_uuid(),
                     "witch_saved": false,
@@ -354,6 +361,8 @@ mod tests {
                     "elder_survived": null,
                     "bear_growl": true,
                     "charmed": [victim.as_uuid(), wolf.as_uuid()],
+                    "trapped_wolf": null,
+                    "trap_saved": wolf.as_uuid(),
                     "suspicions": { victim.as_uuid().to_string(): wolf.as_uuid() },
                     "deaths": [{ "player": victim.as_uuid(), "cause": "bitten" }],
                 }],
@@ -374,6 +383,8 @@ mod tests {
                 logged(LogEntry::NightResolved {
                     night: 1,
                     guard_target: None,
+                    trap_target: None,
+                    hunter_target: None,
                     wolf_choices: BTreeMap::from([(wolf, elder)]),
                     bitten: Some(elder),
                     witch_saved: false,
@@ -383,6 +394,8 @@ mod tests {
                     elder_survived: Some(elder),
                     bear_growl: false,
                     charmed: Vec::new(),
+                    trapped_wolf: None,
+                    trap_saved: None,
                     suspicions: BTreeMap::new(),
                     deaths: Vec::new(),
                 }),

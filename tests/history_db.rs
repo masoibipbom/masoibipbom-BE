@@ -66,6 +66,8 @@ fn sample_record() -> GameRecord {
                 entry: LogEntry::NightResolved {
                     night: 1,
                     guard_target: None,
+                    trap_target: None,
+                    hunter_target: None,
                     wolf_choices: BTreeMap::from([(wolf, villager)]),
                     bitten: Some(villager),
                     witch_saved: false,
@@ -75,6 +77,8 @@ fn sample_record() -> GameRecord {
                     elder_survived: None,
                     bear_growl: false,
                     charmed: Vec::new(),
+                    trapped_wolf: None,
+                    trap_saved: None,
                     suspicions: BTreeMap::new(),
                     deaths: vec![Death {
                         player: villager,
@@ -291,10 +295,15 @@ async fn fool_win_is_saved() {
 
 #[tokio::test]
 #[ignore = "cần PostgreSQL: đặt TEST_DATABASE_URL"]
-async fn traitor_bear_tamer_and_elder_roles_are_saved() {
+async fn traitor_bear_tamer_elder_and_beast_hunter_roles_are_saved() {
     let pool = test_pool().await;
     let mut record = sample_record();
-    let new_roles = [(1, Role::Traitor), (2, Role::BearTamer), (3, Role::Elder)];
+    let new_roles = [
+        (1, Role::Traitor),
+        (2, Role::BearTamer),
+        (3, Role::Elder),
+        (4, Role::BeastHunter),
+    ];
     for player in &mut record.players {
         if let Some(&(_, role)) = new_roles.iter().find(|(seat, _)| *seat == player.seat) {
             player.role = role;
@@ -304,7 +313,7 @@ async fn traitor_bear_tamer_and_elder_roles_are_saved() {
 
     let saved = save_game(&pool, &record).await;
     let roles: Vec<(i16, String)> = sqlx::query_as(
-        "SELECT seat, role FROM game_players WHERE game_id = $1 AND seat BETWEEN 1 AND 3 ORDER BY seat",
+        "SELECT seat, role FROM game_players WHERE game_id = $1 AND seat BETWEEN 1 AND 4 ORDER BY seat",
     )
     .bind(id)
     .fetch_all(&pool)
@@ -319,6 +328,7 @@ async fn traitor_bear_tamer_and_elder_roles_are_saved() {
             (1, "traitor".to_owned()),
             (2, "bear_tamer".to_owned()),
             (3, "elder".to_owned()),
+            (4, "beast_hunter".to_owned()),
         ]
     );
 }

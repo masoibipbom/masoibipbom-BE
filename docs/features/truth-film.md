@@ -30,22 +30,23 @@ Message `film` được gửi:
       { "kind": "lovers_paired", "lovers": ["…", "…"], "random": false },
       {
         "kind": "night", "night": 1,
-        "guard_target": "…", "wolf_choices": { "<wolf>": "<target>" }, "bitten": "…",
+        "guard_target": "…", "trap_target": null, "hunter_target": null, "wolf_choices": { "<wolf>": "<target>" }, "bitten": "…",
         "witch_saved": false, "witch_poison": null,
         "seer_check": { "target": "…", "alignment": "evil" },
         "turned": null, "elder_survived": null, "bear_growl": false, "charmed": [],
+        "trapped_wolf": null, "trap_saved": null,
         "suspicions": { "<người nghi>": "<người bị nghi>" },
         "deaths": [{ "player": "…", "cause": "bitten" }]
       },
-      { "kind": "vote", "day": 1, "votes": { "<voter>": "<target> | null" }, "lynched": "…", "powers_lost": false, "deaths": [] },
-      { "kind": "hunter_shot", "hunter": "…", "target": "…", "random": false, "deaths": [] }
+      { "kind": "vote", "day": 1, "votes": { "<voter>": "<target> | null" }, "lynched": "…", "powers_lost": false, "deaths": [] }
     ]
   }
 }
 ```
 
 - `players` chỉ gồm người chơi, không có quản trò đứng ngoài. `seat` giống `state.players[].seat`.
-- `role` là vai lúc chia. Bán sói hóa Sói từ mục `night` có `turned` là người đó. Già làng sống sót qua lần cắn đầu từ mục `night` có `elder_survived` là người đó; gấu gầm sáng nào thì mục `night` đó có `bear_growl: true`; `charmed` của mục `night` là những người Kẻ thổi sáo mê hoặc đêm đó; làng treo Già làng thì mục `vote` có `powers_lost: true`.
+- `role` là vai lúc chia. Bán sói hóa Sói từ mục `night` có `turned` là người đó. Già làng sống sót qua lần cắn đầu từ mục `night` có `elder_survived` là người đó; gấu gầm sáng nào thì mục `night` đó có `bear_growl: true`; `charmed` của mục `night` là những người Kẻ thổi sáo mê hoặc đêm đó; `trapped_wolf` là Sói chết vì bẫy và `trap_saved` là người được bẫy cứu khỏi đòn không phải của Sói; làng treo Già làng thì mục `vote` có `powers_lost: true`.
+- Không còn mục `hunter_shot` (bỏ ngày 2026-12-16): người bị Thợ săn kéo theo nằm trong `deaths` của mục `night` hoặc `vote`, với `cause` là `shot`, ngay sau Thợ săn trong mục `vote`; mục `night` xếp `deaths` theo ghế.
 - `entries` xếp theo thứ tự xảy ra. Câu chat nằm giữa hai sự kiện mà nó được gửi ở giữa; `at_night` là `true` khi gửi trong pha `night`.
 - Ý nghĩa các trường còn lại giống nhật ký ở [game-history.md](game-history.md#game_events).
 

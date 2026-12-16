@@ -13,6 +13,7 @@ pub enum Role {
     BearTamer,
     Elder,
     Piper,
+    BeastHunter,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,7 +41,12 @@ impl Role {
     pub fn loses_power_when_elder_lynched(self) -> bool {
         matches!(
             self,
-            Self::Seer | Self::Guard | Self::Witch | Self::Hunter | Self::BearTamer
+            Self::Seer
+                | Self::Guard
+                | Self::Witch
+                | Self::Hunter
+                | Self::BearTamer
+                | Self::BeastHunter
         )
     }
 }
@@ -58,6 +64,7 @@ pub struct RoleToggles {
     pub bear_tamer: bool,
     pub elder: bool,
     pub piper: bool,
+    pub beast_hunter: bool,
 }
 
 impl RoleToggles {
@@ -74,6 +81,7 @@ impl RoleToggles {
             (self.bear_tamer, Role::BearTamer),
             (self.elder, Role::Elder),
             (self.piper, Role::Piper),
+            (self.beast_hunter, Role::BeastHunter),
         ]
         .into_iter()
         .filter_map(|(on, role)| on.then_some(role))
@@ -97,6 +105,7 @@ pub struct RoleTogglesPatch {
     pub bear_tamer: Option<bool>,
     pub elder: Option<bool>,
     pub piper: Option<bool>,
+    pub beast_hunter: Option<bool>,
 }
 
 impl RoleTogglesPatch {
@@ -113,6 +122,7 @@ impl RoleTogglesPatch {
             bear_tamer: self.bear_tamer.unwrap_or(base.bear_tamer),
             elder: self.elder.unwrap_or(base.elder),
             piper: self.piper.unwrap_or(base.piper),
+            beast_hunter: self.beast_hunter.unwrap_or(base.beast_hunter),
         }
     }
 }
@@ -136,6 +146,7 @@ mod tests {
             Role::BearTamer,
             Role::Elder,
             Role::Piper,
+            Role::BeastHunter,
         ] {
             assert_eq!(role.alignment(), Alignment::Good, "{role:?}");
         }
@@ -158,6 +169,7 @@ mod tests {
             Role::BearTamer,
             Role::Elder,
             Role::Piper,
+            Role::BeastHunter,
         ]
         .into_iter()
         .filter(|role| role.loses_power_when_elder_lynched())
@@ -169,7 +181,8 @@ mod tests {
                 Role::Guard,
                 Role::Witch,
                 Role::Hunter,
-                Role::BearTamer
+                Role::BearTamer,
+                Role::BeastHunter
             ]
         );
     }

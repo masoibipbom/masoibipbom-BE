@@ -171,7 +171,7 @@ Audio: crowd murmurs fading away, the gate creaking in the wind, one unresolved 
 
 ### 5.6 `hunter_shot`: Thợ săn bắn
 
-- **Khi phát:** Thợ săn chết và bắn một người.
+- **Khi phát:** Thợ săn chết ban ngày và kéo một người chết theo. Chết ban đêm thì không phát.
 - **Độ dài gợi ý:** 6 giây.
 - **Cảm giác:** kịch tính, dứt khoát.
 - **Lưu ý:** không chiếu người bị bắn.

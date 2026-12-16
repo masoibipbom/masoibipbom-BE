@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use rand::{Rng, seq::IndexedRandom};
+use rand::Rng;
 
 use super::{
     GameError,
@@ -8,11 +8,10 @@ use super::{
     night::{NightProgress, NightStep},
     player::PlayerId,
     role::Role,
-    state::{AfterShot, Death, DeathCause, Game, GameResult, Phase, PhaseKind, Seat, Winner},
+    state::{Death, DeathCause, Game, GameResult, Phase, PhaseKind, Seat, Winner},
 };
 
 pub const ROLE_REVEAL_SECS: u16 = 30;
-pub const HUNTER_SHOT_SECS: u16 = 20;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GameEvent {
@@ -25,19 +24,11 @@ pub enum GameEvent {
     Dawn {
         deaths: Vec<PlayerId>,
     },
-    HunterMustShoot {
-        hunter: PlayerId,
-    },
-    HunterShot {
-        hunter: PlayerId,
-        target: Option<PlayerId>,
-        deaths: Vec<PlayerId>,
-    },
     DiscussionStarted,
     VoteStarted,
     Lynched {
         player: PlayerId,
-        deaths: Vec<PlayerId>,
+        deaths: Vec<Death>,
     },
     NoLynch,
     GameOver(GameResult),
@@ -45,7 +36,7 @@ pub enum GameEvent {
 
 pub(super) struct KillReport {
     pub(super) deaths: Vec<Death>,
-    pub(super) hunter: Option<PlayerId>,
+    pub(super) shield_used: bool,
 }
 
 impl Game {
@@ -100,21 +91,6 @@ impl Game {
         Ok(())
     }
 
-    pub fn hunter_shoot(
-        &mut self,
-        player: PlayerId,
-        target: PlayerId,
-    ) -> Result<Vec<GameEvent>, GameError> {
-        let Phase::HunterShot { hunter, then } = self.phase else {
-            return Err(GameError::InvalidPhase);
-        };
-        if player != hunter {
-            return Err(GameError::NotYourTurn);
-        }
-        self.require_alive(target)?;
-        self.resolve_shot(hunter, Some(target), then, false)
-    }
-
     pub fn end_game(&mut self) -> Result<Vec<GameEvent>, GameError> {
         if self.phase.kind() == PhaseKind::GameOver {
             return Err(GameError::InvalidPhase);
@@ -148,21 +124,12 @@ impl Game {
                 });
                 Ok(events)
             }
-            Phase::Dawn { pending_hunter, .. } => match *pending_hunter {
-                Some(hunter) => {
-                    self.phase = Phase::HunterShot {
-                        hunter,
-                        then: AfterShot::Discussion,
-                    };
-                    Ok(vec![GameEvent::HunterMustShoot { hunter }])
+            Phase::Dawn { .. } => {
+                if let Some(game_over) = self.finish_if_won() {
+                    return Ok(vec![game_over]);
                 }
-                None => self.continue_after(AfterShot::Discussion),
-            },
-            Phase::HunterShot { hunter, then } => {
-                let (hunter, then) = (*hunter, *then);
-                let alive: Vec<PlayerId> = self.alive_ids().collect();
-                let target = alive.choose(rng).copied();
-                self.resolve_shot(hunter, target, then, true)
+                self.phase = Phase::Discussion;
+                Ok(vec![GameEvent::DiscussionStarted])
             }
             Phase::Discussion => {
                 self.phase = Phase::Vote {
@@ -223,18 +190,27 @@ impl Game {
         None
     }
 
-    pub(super) fn kill(&mut self, initial: Vec<Death>) -> KillReport {
+    pub(super) fn kill(&mut self, initial: Vec<Death>, shield: Option<PlayerId>) -> KillReport {
         let mut queue: VecDeque<Death> = initial.into();
         let mut deaths = Vec::new();
-        let mut hunter = None;
+        let mut shield_used = false;
         while let Some(death) = queue.pop_front() {
             if !self.is_alive(death.player) {
                 continue;
             }
             self.mark_dead(death.player);
             deaths.push(death);
-            if self.role_of(death.player) == Some(Role::Hunter) && self.has_power(Role::Hunter) {
-                hunter = Some(death.player);
+            if self.role_of(death.player) == Some(Role::Hunter)
+                && let Some(target) = self.hunter_target()
+            {
+                if shield == Some(target) {
+                    shield_used = true;
+                } else {
+                    queue.push_back(Death {
+                        player: target,
+                        cause: DeathCause::Shot,
+                    });
+                }
             }
             if let Some(lover) = self.lover_of(death.player)
                 && self.is_alive(lover)
@@ -245,7 +221,10 @@ impl Game {
                 });
             }
         }
-        KillReport { deaths, hunter }
+        KillReport {
+            deaths,
+            shield_used,
+        }
     }
 
     fn fall_night(&mut self) -> Result<Vec<GameEvent>, GameError> {
@@ -272,7 +251,7 @@ impl Game {
             });
             self.last_deaths.clear();
             let mut events = vec![GameEvent::NoLynch];
-            events.extend(self.continue_after(AfterShot::Night)?);
+            events.extend(self.finish_or_fall_night()?);
             return Ok(events);
         };
 
@@ -280,10 +259,13 @@ impl Game {
         if elder_lynched {
             self.powers_lost = true;
         }
-        let report = self.kill(vec![Death {
-            player,
-            cause: DeathCause::Lynched,
-        }]);
+        let report = self.kill(
+            vec![Death {
+                player,
+                cause: DeathCause::Lynched,
+            }],
+            None,
+        );
         self.log.push(LogEntry::VoteResolved {
             day,
             votes,
@@ -291,78 +273,31 @@ impl Game {
             powers_lost: elder_lynched,
             deaths: report.deaths.clone(),
         });
-        let deaths: Vec<PlayerId> = report.deaths.iter().map(|death| death.player).collect();
-        self.last_deaths = deaths.clone();
-        let mut events = vec![GameEvent::Lynched { player, deaths }];
+        self.last_deaths = report.deaths.iter().map(|death| death.player).collect();
+        let mut events = vec![GameEvent::Lynched {
+            player,
+            deaths: report.deaths,
+        }];
         if self.role_of(player) == Some(Role::Fool) {
             let result = self.result(Winner::Fool, |seat| seat.id == player);
             self.phase = Phase::GameOver(result.clone());
             events.push(GameEvent::GameOver(result));
             return Ok(events);
         }
-        events.extend(self.after_deaths(report.hunter, AfterShot::Night)?);
+        events.extend(self.finish_or_fall_night()?);
         Ok(events)
     }
 
-    fn resolve_shot(
-        &mut self,
-        hunter: PlayerId,
-        target: Option<PlayerId>,
-        then: AfterShot,
-        random: bool,
-    ) -> Result<Vec<GameEvent>, GameError> {
-        let report = match target {
-            Some(player) => self.kill(vec![Death {
-                player,
-                cause: DeathCause::Shot,
-            }]),
-            None => KillReport {
-                deaths: Vec::new(),
-                hunter: None,
-            },
-        };
-        self.log.push(LogEntry::HunterShot {
-            hunter,
-            target,
-            random,
-            deaths: report.deaths.clone(),
-        });
-        let deaths: Vec<PlayerId> = report.deaths.iter().map(|death| death.player).collect();
-        self.last_deaths = deaths.clone();
-        let mut events = vec![GameEvent::HunterShot {
-            hunter,
-            target,
-            deaths,
-        }];
-        events.extend(self.after_deaths(report.hunter, then)?);
-        Ok(events)
+    fn finish_if_won(&mut self) -> Option<GameEvent> {
+        let result = self.check_win()?;
+        self.phase = Phase::GameOver(result.clone());
+        Some(GameEvent::GameOver(result))
     }
 
-    fn after_deaths(
-        &mut self,
-        hunter: Option<PlayerId>,
-        then: AfterShot,
-    ) -> Result<Vec<GameEvent>, GameError> {
-        match hunter {
-            Some(hunter) => {
-                self.phase = Phase::HunterShot { hunter, then };
-                Ok(vec![GameEvent::HunterMustShoot { hunter }])
-            }
-            None => self.continue_after(then),
-        }
-    }
-
-    fn continue_after(&mut self, then: AfterShot) -> Result<Vec<GameEvent>, GameError> {
-        if let Some(result) = self.check_win() {
-            self.phase = Phase::GameOver(result.clone());
-            return Ok(vec![GameEvent::GameOver(result)]);
-        }
-        match then {
-            AfterShot::Discussion => {
-                self.phase = Phase::Discussion;
-                Ok(vec![GameEvent::DiscussionStarted])
-            }
-            AfterShot::Night => self.fall_night(),
+    fn finish_or_fall_night(&mut self) -> Result<Vec<GameEvent>, GameError> {
+        match self.finish_if_won() {
+            Some(game_over) => Ok(vec![game_over]),
+            None => self.fall_night(),
         }
     }
 
@@ -440,6 +375,16 @@ mod tests {
         })
     }
 
+    fn lynched(deaths: &[(PlayerId, DeathCause)]) -> GameEvent {
+        GameEvent::Lynched {
+            player: deaths[0].0,
+            deaths: deaths
+                .iter()
+                .map(|&(player, cause)| Death { player, cause })
+                .collect(),
+        }
+    }
+
     const BASIC: [Role; 6] = [
         Role::Werewolf,
         Role::Werewolf,
@@ -483,6 +428,10 @@ mod tests {
     fn full_day_cycle() {
         let (mut game, ids) = game(&BASIC);
         let mut rng = rng();
+        assert_eq!(
+            game.advance(&mut rng),
+            Ok(vec![GameEvent::NightStep(NightStep::Wolves)])
+        );
         for wolf in [0, 1] {
             game.submit_night_action(ids[wolf], NightAction::WolfChoose { target: ids[4] })
                 .expect("hợp lệ");
@@ -509,13 +458,10 @@ mod tests {
         assert_eq!(
             game.advance(&mut rng),
             Ok(vec![
-                GameEvent::Lynched {
-                    player: ids[0],
-                    deaths: vec![ids[0]]
-                },
+                lynched(&[(ids[0], DeathCause::Lynched)]),
                 GameEvent::NightFell {
                     night: 2,
-                    step: NightStep::Wolves
+                    step: NightStep::Hunter
                 }
             ])
         );
@@ -642,6 +588,8 @@ mod tests {
                 LogEntry::NightResolved {
                     night: 1,
                     guard_target: None,
+                    trap_target: None,
+                    hunter_target: None,
                     wolf_choices: BTreeMap::from([(ids[0], ids[4])]),
                     bitten: Some(ids[4]),
                     witch_saved: false,
@@ -654,6 +602,8 @@ mod tests {
                     elder_survived: None,
                     bear_growl: false,
                     charmed: Vec::new(),
+                    trapped_wolf: None,
+                    trap_saved: None,
                     suspicions: BTreeMap::new(),
                     deaths: vec![
                         Death {
@@ -672,112 +622,75 @@ mod tests {
     }
 
     #[test]
-    fn log_records_votes_and_random_hunter_shot() {
+    fn lynched_hunter_drags_the_target_in_the_same_vote() {
         let (mut game, ids) = game(&BASIC);
-        let mut rng = rng();
+        game.hunter_target = Some(ids[0]);
         start_vote(&mut game);
         vote_all(&mut game, ids[3]);
         let votes = game.votes().expect("đang bỏ phiếu").clone();
-        game.advance(&mut rng).expect("treo Thợ săn");
-        let events = game.advance(&mut rng).expect("hết giờ, máy bắn thay");
-        let Some(GameEvent::HunterShot {
-            target: Some(target),
-            ..
-        }) = events.first()
-        else {
-            panic!("phải có phát bắn: {events:?}");
-        };
-
+        let deaths = vec![
+            Death {
+                player: ids[3],
+                cause: DeathCause::Lynched,
+            },
+            Death {
+                player: ids[0],
+                cause: DeathCause::Shot,
+            },
+        ];
         assert_eq!(
-            game.take_log(),
-            [
-                LogEntry::VoteResolved {
-                    day: 1,
-                    votes,
-                    lynched: Some(ids[3]),
-                    powers_lost: false,
-                    deaths: vec![Death {
-                        player: ids[3],
-                        cause: DeathCause::Lynched,
-                    }],
-                },
-                LogEntry::HunterShot {
-                    hunter: ids[3],
-                    target: Some(*target),
-                    random: true,
-                    deaths: vec![Death {
-                        player: *target,
-                        cause: DeathCause::Shot,
-                    }],
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn hunter_killed_at_night_shoots_after_dawn() {
-        let (mut game, ids) = game(&BASIC);
-        let mut rng = rng();
-        for wolf in [0, 1] {
-            game.submit_night_action(ids[wolf], NightAction::WolfChoose { target: ids[3] })
-                .expect("hợp lệ");
-        }
-        game.advance(&mut rng).expect("bước Tiên tri");
-        game.advance(&mut rng).expect("trời sáng");
-        assert_eq!(
-            game.advance(&mut rng),
-            Ok(vec![GameEvent::HunterMustShoot { hunter: ids[3] }])
-        );
-        assert_eq!(
-            game.hunter_shoot(ids[2], ids[0]),
-            Err(GameError::NotYourTurn)
-        );
-        assert_eq!(
-            game.hunter_shoot(ids[3], ids[3]),
-            Err(GameError::TargetNotAlive)
-        );
-        assert_eq!(
-            game.hunter_shoot(ids[3], ids[0]),
+            game.advance(&mut rng()),
             Ok(vec![
-                GameEvent::HunterShot {
-                    hunter: ids[3],
-                    target: Some(ids[0]),
-                    deaths: vec![ids[0]]
+                GameEvent::Lynched {
+                    player: ids[3],
+                    deaths: deaths.clone(),
                 },
-                GameEvent::DiscussionStarted
+                GameEvent::NightFell {
+                    night: 2,
+                    step: NightStep::Hunter
+                }
             ])
         );
-        assert_eq!(game.last_deaths(), [ids[0]]);
+        assert_eq!(game.last_deaths(), [ids[3], ids[0]]);
+        assert_eq!(
+            game.take_log(),
+            [LogEntry::VoteResolved {
+                day: 1,
+                votes,
+                lynched: Some(ids[3]),
+                powers_lost: false,
+                deaths,
+            }]
+        );
     }
 
     #[test]
-    fn hunter_timeout_shoots_random_alive_player() {
-        for seed in 0..10 {
-            let (mut game, ids) = game(&BASIC);
-            let mut rng = StdRng::seed_from_u64(seed);
-            start_vote(&mut game);
-            vote_all(&mut game, ids[3]);
-            let events = game.advance(&mut rng).expect("hợp lệ");
-            assert_eq!(
-                events.last(),
-                Some(&GameEvent::HunterMustShoot { hunter: ids[3] })
-            );
+    fn hunter_dying_with_a_lynched_lover_also_drags_the_target() {
+        let (mut game, ids) = game(&BASIC);
+        game.lovers = Some([ids[3], ids[4]]);
+        game.hunter_target = Some(ids[5]);
+        start_vote(&mut game);
+        vote_all(&mut game, ids[4]);
+        let events = game.advance(&mut rng()).expect("hợp lệ");
+        assert_eq!(
+            events[0],
+            lynched(&[
+                (ids[4], DeathCause::Lynched),
+                (ids[3], DeathCause::Heartbreak),
+                (ids[5], DeathCause::Shot),
+            ])
+        );
+    }
 
-            let events = game.advance(&mut rng).expect("hết giờ");
-            let Some(GameEvent::HunterShot {
-                target: Some(target),
-                ..
-            }) = events.first()
-            else {
-                panic!("phải có phát bắn: {events:?}");
-            };
-            assert_ne!(*target, ids[3]);
-            assert!(!game.is_alive(*target));
-            assert!(matches!(
-                events.last(),
-                Some(GameEvent::NightFell { .. } | GameEvent::GameOver(_))
-            ));
-        }
+    #[test]
+    fn hunter_without_a_living_target_dies_alone() {
+        let (mut game, ids) = game(&BASIC);
+        game.hunter_target = Some(ids[5]);
+        game.mark_dead(ids[5]);
+        start_vote(&mut game);
+        vote_all(&mut game, ids[3]);
+        let events = game.advance(&mut rng()).expect("hợp lệ");
+        assert_eq!(events[0], lynched(&[(ids[3], DeathCause::Lynched)]));
     }
 
     #[test]
@@ -858,10 +771,10 @@ mod tests {
         let events = game.advance(&mut rng).expect("hợp lệ");
         assert_eq!(
             events[0],
-            GameEvent::Lynched {
-                player: ids[0],
-                deaths: vec![ids[0], ids[2]]
-            }
+            lynched(&[
+                (ids[0], DeathCause::Lynched),
+                (ids[2], DeathCause::Heartbreak),
+            ])
         );
         let result = winner(&events).expect("hết Sói");
         assert_eq!(result.winner, Some(Winner::Village));
@@ -901,6 +814,7 @@ mod tests {
         let (mut game, ids) = game(&roles);
         let mut rng = rng();
         game.lovers = Some([ids[0], ids[2]]);
+        game.hunter_target = Some(ids[0]);
         game.mark_dead(ids[3]);
         game.mark_dead(ids[4]);
         start_vote(&mut game);
@@ -909,27 +823,17 @@ mod tests {
         assert_eq!(
             game.advance(&mut rng),
             Ok(vec![
-                GameEvent::Lynched {
-                    player: ids[1],
-                    deaths: vec![ids[1]]
-                },
-                GameEvent::HunterMustShoot { hunter: ids[1] }
-            ]),
-            "chưa kiểm tra thắng trước khi Thợ săn bắn"
-        );
-        assert_eq!(
-            game.hunter_shoot(ids[1], ids[0]),
-            Ok(vec![
-                GameEvent::HunterShot {
-                    hunter: ids[1],
-                    target: Some(ids[0]),
-                    deaths: vec![ids[0], ids[2]]
-                },
+                lynched(&[
+                    (ids[1], DeathCause::Lynched),
+                    (ids[0], DeathCause::Shot),
+                    (ids[2], DeathCause::Heartbreak),
+                ]),
                 GameEvent::GameOver(GameResult {
                     winner: None,
                     winners: Vec::new()
                 })
-            ])
+            ]),
+            "xử lý hết chết dây chuyền rồi mới kiểm tra thắng"
         );
     }
 
@@ -1024,10 +928,7 @@ mod tests {
         assert_eq!(
             game.advance(&mut rng),
             Ok(vec![
-                GameEvent::Lynched {
-                    player: ids[1],
-                    deaths: vec![ids[1]]
-                },
+                lynched(&[(ids[1], DeathCause::Lynched)]),
                 GameEvent::GameOver(GameResult {
                     winner: Some(Winner::Fool),
                     winners: vec![ids[1]]
@@ -1042,19 +943,21 @@ mod tests {
     }
 
     #[test]
-    fn lynched_fool_wins_without_lover_and_skips_the_hunter_shot() {
+    fn lynched_fool_wins_alone_even_when_the_hunter_lover_drags_someone() {
         let (mut game, ids) = game(&WITH_FOOL);
         let mut rng = rng();
         game.lovers = Some([ids[1], ids[2]]);
+        game.hunter_target = Some(ids[0]);
         start_vote(&mut game);
         vote_all(&mut game, ids[1]);
         assert_eq!(
             game.advance(&mut rng),
             Ok(vec![
-                GameEvent::Lynched {
-                    player: ids[1],
-                    deaths: vec![ids[1], ids[2]]
-                },
+                lynched(&[
+                    (ids[1], DeathCause::Lynched),
+                    (ids[2], DeathCause::Heartbreak),
+                    (ids[0], DeathCause::Shot),
+                ]),
                 GameEvent::GameOver(GameResult {
                     winner: Some(Winner::Fool),
                     winners: vec![ids[1]]
@@ -1094,13 +997,13 @@ mod tests {
     }
 
     #[test]
-    fn fool_shot_by_the_hunter_does_not_win() {
+    fn fool_dragged_by_the_hunter_does_not_win() {
         let (mut game, ids) = game(&WITH_FOOL);
         let mut rng = rng();
+        game.hunter_target = Some(ids[1]);
         start_vote(&mut game);
         vote_all(&mut game, ids[2]);
-        game.advance(&mut rng).expect("treo Thợ săn");
-        let events = game.hunter_shoot(ids[2], ids[1]).expect("bắn Gã hề");
+        let events = game.advance(&mut rng).expect("treo Thợ săn");
         assert!(!game.is_alive(ids[1]));
         assert_eq!(winner(&events), None);
     }
@@ -1117,6 +1020,7 @@ mod tests {
             },
         )
         .expect("hợp lệ");
+        game.advance(&mut rng).expect("sang bước Thợ săn");
         game.advance(&mut rng).expect("sang bước Sói");
         game.submit_night_action(ids[0], NightAction::WolfChoose { target: ids[1] })
             .expect("hợp lệ");
@@ -1300,6 +1204,7 @@ mod tests {
             Role::Witch,
             Role::Hunter,
             Role::BearTamer,
+            Role::BeastHunter,
         ] {
             assert!(!game.has_power(role), "{role:?}");
         }
@@ -1307,36 +1212,37 @@ mod tests {
             assert!(game.has_power(role), "{role:?}");
         }
 
+        game.hunter_target = Some(ids[5]);
         start_vote(&mut game);
         vote_all(&mut game, ids[HUNTER]);
         let events = game.advance(&mut rng).expect("hợp lệ");
-        assert!(
-            !events
-                .iter()
-                .any(|event| matches!(event, GameEvent::HunterMustShoot { .. })),
-            "Thợ săn mất năng lực thì không bắn: {events:?}"
+        assert_eq!(
+            events[0],
+            lynched(&[(ids[HUNTER], DeathCause::Lynched)]),
+            "Thợ săn mất năng lực thì không kéo ai"
         );
         assert!(game.powers_lost(), "mất tới hết ván");
         assert!(!vote_log(&mut game), "chỉ lần treo Già làng mới ghi");
     }
 
     #[test]
-    fn hunter_lover_dying_with_the_lynched_elder_cannot_shoot() {
+    fn hunter_lover_dying_with_the_lynched_elder_drags_nobody() {
         let (mut game, ids) = game(&WITH_ELDER);
         let mut rng = rng();
         game.lovers = Some([ids[ELDER], ids[HUNTER]]);
+        game.hunter_target = Some(ids[5]);
         start_vote(&mut game);
         vote_all(&mut game, ids[ELDER]);
         assert_eq!(
             game.advance(&mut rng),
             Ok(vec![
-                GameEvent::Lynched {
-                    player: ids[ELDER],
-                    deaths: vec![ids[ELDER], ids[HUNTER]]
-                },
+                lynched(&[
+                    (ids[ELDER], DeathCause::Lynched),
+                    (ids[HUNTER], DeathCause::Heartbreak),
+                ]),
                 GameEvent::NightFell {
                     night: 2,
-                    step: NightStep::Wolves
+                    step: NightStep::Hunter
                 }
             ])
         );
@@ -1356,20 +1262,19 @@ mod tests {
     }
 
     #[test]
-    fn elder_shot_by_the_hunter_brings_no_penalty() {
+    fn elder_dragged_by_the_hunter_brings_no_penalty() {
         let (mut game, ids) = game(&WITH_ELDER);
         let mut rng = rng();
+        game.hunter_target = Some(ids[ELDER]);
         start_vote(&mut game);
         vote_all(&mut game, ids[HUNTER]);
         game.advance(&mut rng).expect("treo Thợ săn");
-        game.hunter_shoot(ids[HUNTER], ids[ELDER])
-            .expect("bắn Già làng");
         assert!(!game.is_alive(ids[ELDER]));
         assert!(!game.powers_lost());
     }
 
     #[test]
-    fn bear_growl_is_decided_before_the_hunter_shoots() {
+    fn bear_stays_quiet_when_the_hunter_drags_the_neighboring_wolf_at_night() {
         let roles = [
             Role::Hunter,
             Role::BearTamer,
@@ -1380,18 +1285,24 @@ mod tests {
         ];
         let (mut game, ids) = game(&roles);
         let mut rng = rng();
+        game.submit_night_action(ids[0], NightAction::HunterAim { target: ids[2] })
+            .expect("hợp lệ");
+        game.advance(&mut rng).expect("bước Sói");
         game.submit_night_action(ids[2], NightAction::WolfChoose { target: ids[0] })
             .expect("hợp lệ");
         game.advance(&mut rng).expect("bước Tiên tri");
-        game.advance(&mut rng).expect("trời sáng");
-        assert!(game.bear_growl());
-        game.advance(&mut rng).expect("Thợ săn tới lượt");
-        let events = game.hunter_shoot(ids[0], ids[2]).expect("bắn Sói");
+        assert_eq!(
+            game.advance(&mut rng),
+            Ok(vec![GameEvent::Dawn {
+                deaths: vec![ids[0], ids[2]]
+            }])
+        );
+        assert!(!game.bear_growl(), "Sói sát bên đã chết trong đêm");
+        let events = game.advance(&mut rng).expect("hết pha sáng");
         assert_eq!(
             winner(&events).map(|result| result.winner),
             Some(Some(Winner::Village))
         );
-        assert!(game.bear_growl(), "không tính lại sau phát bắn");
     }
 
     const WITH_PIPER: [Role; 6] = [

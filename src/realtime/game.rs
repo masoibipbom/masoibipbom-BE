@@ -15,9 +15,9 @@ use super::{
 use crate::domain::{
     game::{
         GameError,
-        flow::{GameEvent, HUNTER_SHOT_SECS, ROLE_REVEAL_SECS},
+        flow::{GameEvent, ROLE_REVEAL_SECS},
         player::PlayerId,
-        state::{Game, Phase, PhaseKind, Winner},
+        state::{DeathCause, Game, Phase, PhaseKind, Winner},
     },
     history::{EndReason, GameId, GameRecord, GameTimeline, LoggedEntry},
     lobby::{Nickname, RoomCode},
@@ -77,19 +77,15 @@ pub fn cutscenes_for(events: &[GameEvent]) -> Vec<Cutscene> {
             } else {
                 Cutscene::DawnDeaths
             }),
-            GameEvent::Lynched { player, deaths } => {
+            GameEvent::Lynched { deaths, .. } => {
                 cutscenes.push(Cutscene::Lynch);
-                if deaths.iter().any(|death| death != player) {
-                    cutscenes.push(Cutscene::LoverDied);
-                }
+                cutscenes.extend(deaths.iter().filter_map(|death| match death.cause {
+                    DeathCause::Heartbreak => Some(Cutscene::LoverDied),
+                    DeathCause::Shot => Some(Cutscene::HunterShot),
+                    _ => None,
+                }));
             }
             GameEvent::NoLynch => cutscenes.push(Cutscene::NoLynch),
-            GameEvent::HunterShot { target, deaths, .. } => {
-                cutscenes.push(Cutscene::HunterShot);
-                if deaths.iter().any(|death| Some(*death) != *target) {
-                    cutscenes.push(Cutscene::LoverDied);
-                }
-            }
             GameEvent::GameOver(result) => cutscenes.push(match result.winner {
                 Some(Winner::Werewolves) => Cutscene::WinWerewolves,
                 Some(Winner::Village) => Cutscene::WinVillage,
@@ -98,10 +94,7 @@ pub fn cutscenes_for(events: &[GameEvent]) -> Vec<Cutscene> {
                 Some(Winner::Piper) => Cutscene::WinPiper,
                 None => Cutscene::NoWinner,
             }),
-            GameEvent::NightStep(_)
-            | GameEvent::HunterMustShoot { .. }
-            | GameEvent::DiscussionStarted
-            | GameEvent::VoteStarted => {}
+            GameEvent::NightStep(_) | GameEvent::DiscussionStarted | GameEvent::VoteStarted => {}
         }
     }
     cutscenes
@@ -254,7 +247,8 @@ impl GameSession {
             };
         }
         let blocked = self
-            .must_stay_connected()
+            .game
+            .alive_ids()
             .any(|player| !is_connected(player) && !self.excused.contains(&player));
         match &self.pause {
             None if blocked => {
@@ -384,14 +378,6 @@ impl GameSession {
             .then(|| FilmView::new(players, &self.journal, &self.chats))
     }
 
-    fn must_stay_connected(&self) -> impl Iterator<Item = PlayerId> + '_ {
-        let hunter = match self.game.phase() {
-            Phase::HunterShot { hunter, .. } => Some(*hunter),
-            _ => None,
-        };
-        self.game.alive_ids().chain(hunter)
-    }
-
     fn excuse_disconnected(&mut self, is_connected: impl Fn(PlayerId) -> bool) {
         let disconnected: Vec<PlayerId> = self
             .game
@@ -486,7 +472,6 @@ fn phase_secs(game: &Game) -> Option<u32> {
         Phase::RoleReveal { .. } => Some(ROLE_REVEAL_SECS.into()),
         Phase::Night(_) => Some(settings.night_step_secs().into()),
         Phase::Dawn { .. } => Some(DAWN_HOLD_SECS),
-        Phase::HunterShot { .. } => Some(HUNTER_SHOT_SECS.into()),
         Phase::Discussion => Some(settings.discussion_secs().into()),
         Phase::Vote { .. } => Some(settings.vote_secs().into()),
         Phase::GameOver(_) => None,
@@ -498,7 +483,11 @@ mod tests {
     use rand::{SeedableRng, rngs::StdRng};
 
     use super::*;
-    use crate::domain::game::{night::NightStep, settings::RoomSettings, state::GameResult};
+    use crate::domain::game::{
+        night::NightStep,
+        settings::RoomSettings,
+        state::{Death, GameResult},
+    };
 
     fn session_of_five() -> (GameSession, Vec<PlayerId>) {
         let players: Vec<PlayerId> = (0..5).map(|_| PlayerId::generate()).collect();
@@ -720,14 +709,21 @@ mod tests {
         assert_eq!(Cutscene::NoWinner.secs(), 7);
     }
 
+    fn lynched(deaths: &[(PlayerId, DeathCause)]) -> GameEvent {
+        GameEvent::Lynched {
+            player: deaths[0].0,
+            deaths: deaths
+                .iter()
+                .map(|&(player, cause)| Death { player, cause })
+                .collect(),
+        }
+    }
+
     #[test]
     fn maps_events_to_cutscenes_in_order() {
         let (a, b) = (PlayerId::generate(), PlayerId::generate());
         let events = [
-            GameEvent::Lynched {
-                player: a,
-                deaths: vec![a, b],
-            },
+            lynched(&[(a, DeathCause::Lynched), (b, DeathCause::Heartbreak)]),
             GameEvent::NightFell {
                 night: 2,
                 step: NightStep::Wolves,
@@ -753,28 +749,26 @@ mod tests {
     }
 
     #[test]
-    fn hunter_shot_plays_lover_died_only_for_chain_deaths() {
-        let (hunter, a, b) = (
-            PlayerId::generate(),
-            PlayerId::generate(),
-            PlayerId::generate(),
-        );
-        assert_eq!(
-            cutscenes_for(&[GameEvent::HunterShot {
-                hunter,
-                target: Some(a),
-                deaths: vec![a],
-            }]),
-            [Cutscene::HunterShot]
-        );
-        assert_eq!(
-            cutscenes_for(&[GameEvent::HunterShot {
-                hunter,
-                target: Some(a),
-                deaths: vec![a, b],
-            }]),
-            [Cutscene::HunterShot, Cutscene::LoverDied]
-        );
+    fn lynch_chain_plays_hunter_and_lover_scenes_in_death_order() {
+        use DeathCause::{Heartbreak, Lynched, Shot};
+        let [a, b, c] = std::array::from_fn(|_| PlayerId::generate());
+        let cases = [
+            (
+                vec![(a, Lynched), (b, Shot)],
+                vec![Cutscene::Lynch, Cutscene::HunterShot],
+            ),
+            (
+                vec![(a, Lynched), (b, Shot), (c, Heartbreak)],
+                vec![Cutscene::Lynch, Cutscene::HunterShot, Cutscene::LoverDied],
+            ),
+            (
+                vec![(a, Lynched), (b, Heartbreak), (c, Shot)],
+                vec![Cutscene::Lynch, Cutscene::LoverDied, Cutscene::HunterShot],
+            ),
+        ];
+        for (deaths, expected) in cases {
+            assert_eq!(cutscenes_for(&[lynched(&deaths)]), expected);
+        }
     }
 
     #[test]

@@ -318,6 +318,7 @@ pub fn suggested_roles(players: u8) -> RoleToggles {
         bear_tamer: false,
         elder: false,
         piper: false,
+        beast_hunter: false,
     }
 }
 
@@ -353,6 +354,7 @@ mod tests {
             bear_tamer: false,
             elder: false,
             piper: false,
+            beast_hunter: false,
         }
     }
 
@@ -830,5 +832,24 @@ mod tests {
             .expect("1 Sói + 3 vai đặc biệt, còn 1 Dân");
         assert_eq!((setup.wolves, setup.villagers), (1, 1));
         assert!(setup.deck().contains(&Role::Piper));
+    }
+
+    #[test]
+    fn beast_hunter_is_off_until_enabled_and_counts_as_a_special() {
+        let mut settings = RoomSettings::default();
+        for players in MIN_PLAYERS..=MAX_PLAYERS {
+            assert!(!settings.roles_for(players).beast_hunter, "{players} người");
+        }
+        let patch = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                beast_hunter: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        settings.apply(patch, 6).expect("hợp lệ");
+        let setup = settings.role_setup(6).expect("còn Dân");
+        assert_eq!(setup.villagers, 1);
+        assert!(setup.deck().contains(&Role::BeastHunter));
     }
 }

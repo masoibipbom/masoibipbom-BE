@@ -158,6 +158,7 @@ fn settings_json(record: &GameRecord) -> Value {
             "bear_tamer": roles.bear_tamer,
             "elder": roles.elder,
             "piper": roles.piper,
+            "beast_hunter": roles.beast_hunter,
         },
         "roles_customized": settings.roles_customized(),
         "wolves": settings.wolves(count),
@@ -180,6 +181,8 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
         LogEntry::NightResolved {
             night,
             guard_target,
+            trap_target,
+            hunter_target,
             wolf_choices,
             bitten,
             witch_saved,
@@ -189,6 +192,8 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
             elder_survived,
             bear_growl,
             charmed,
+            trapped_wolf,
+            trap_saved,
             suspicions: _,
             deaths,
         } => (
@@ -196,6 +201,8 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
             json!({
                 "night": night,
                 "guard_target": uuid(*guard_target),
+                "trap_target": uuid(*trap_target),
+                "hunter_target": uuid(*hunter_target),
                 "wolf_choices": id_map(wolf_choices.iter().map(|(wolf, target)| (*wolf, Some(*target)))),
                 "bitten": uuid(*bitten),
                 "witch_saved": witch_saved,
@@ -205,6 +212,8 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
                 "elder_survived": uuid(*elder_survived),
                 "bear_growl": bear_growl,
                 "charmed": charmed.iter().copied().map(PlayerId::as_uuid).collect::<Vec<_>>(),
+                "trapped_wolf": uuid(*trapped_wolf),
+                "trap_saved": uuid(*trap_saved),
                 "deaths": deaths_json(deaths),
             }),
         ),
@@ -221,20 +230,6 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
                 "votes": votes_json(votes),
                 "lynched": uuid(*lynched),
                 "powers_lost": powers_lost,
-                "deaths": deaths_json(deaths),
-            }),
-        ),
-        LogEntry::HunterShot {
-            hunter,
-            target,
-            random,
-            deaths,
-        } => (
-            "hunter_shot",
-            json!({
-                "hunter": hunter.as_uuid(),
-                "target": uuid(*target),
-                "random": random,
                 "deaths": deaths_json(deaths),
             }),
         ),
@@ -288,6 +283,7 @@ fn death_cause_name(cause: DeathCause) -> &'static str {
         DeathCause::Heartbreak => "heartbreak",
         DeathCause::Shot => "shot",
         DeathCause::Lynched => "lynched",
+        DeathCause::Trapped => "trapped",
     }
 }
 
@@ -306,6 +302,7 @@ fn role_name(role: Role) -> &'static str {
         Role::BearTamer => "bear_tamer",
         Role::Elder => "elder",
         Role::Piper => "piper",
+        Role::BeastHunter => "beast_hunter",
     }
 }
 
@@ -344,6 +341,8 @@ mod tests {
         let (kind, data) = event_json(&LogEntry::NightResolved {
             night: 2,
             guard_target: None,
+            trap_target: None,
+            hunter_target: None,
             wolf_choices: BTreeMap::from([(wolf, victim)]),
             bitten: Some(victim),
             witch_saved: false,
@@ -356,6 +355,8 @@ mod tests {
             elder_survived: None,
             bear_growl: true,
             charmed: vec![victim],
+            trapped_wolf: None,
+            trap_saved: None,
             suspicions: BTreeMap::from([(victim, wolf)]),
             deaths: vec![Death {
                 player: victim,
@@ -368,6 +369,8 @@ mod tests {
             json!({
                 "night": 2,
                 "guard_target": null,
+                "trap_target": null,
+                "hunter_target": null,
                 "wolf_choices": { wolf.as_uuid().to_string(): victim.as_uuid() },
                 "bitten": victim.as_uuid(),
                 "witch_saved": false,
@@ -377,6 +380,8 @@ mod tests {
                 "elder_survived": null,
                 "bear_growl": true,
                 "charmed": [victim.as_uuid()],
+                "trapped_wolf": null,
+                "trap_saved": null,
                 "deaths": [ { "player": victim.as_uuid(), "cause": "bitten" } ],
             })
         );
@@ -388,6 +393,8 @@ mod tests {
         let (_, night) = event_json(&LogEntry::NightResolved {
             night: 1,
             guard_target: None,
+            trap_target: None,
+            hunter_target: None,
             wolf_choices: BTreeMap::from([(wolf, elder)]),
             bitten: Some(elder),
             witch_saved: false,
@@ -397,6 +404,8 @@ mod tests {
             elder_survived: Some(elder),
             bear_growl: false,
             charmed: Vec::new(),
+            trapped_wolf: None,
+            trap_saved: None,
             suspicions: BTreeMap::new(),
             deaths: Vec::new(),
         });

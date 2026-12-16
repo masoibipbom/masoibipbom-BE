@@ -38,7 +38,6 @@ pub enum RoomAction {
     ReturnToLobby,
     Ready,
     Night(NightAction),
-    HunterShoot(PlayerId),
     Vote(Option<PlayerId>),
     ModSkip,
     ModExtend(u16),
@@ -306,6 +305,7 @@ struct RoleTogglesData {
     bear_tamer: Option<bool>,
     elder: Option<bool>,
     piper: Option<bool>,
+    beast_hunter: Option<bool>,
 }
 
 pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
@@ -383,6 +383,14 @@ pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
             let target = target(data).map_err(&reject)?;
             night(NightAction::GuardProtect { target })
         }
+        "beast_hunter_trap" => {
+            let target = target(data).map_err(&reject)?;
+            night(NightAction::BeastHunterTrap { target })
+        }
+        "hunter_aim" => {
+            let target = target(data).map_err(&reject)?;
+            night(NightAction::HunterAim { target })
+        }
         "wolf_choose" => {
             let target = target(data).map_err(&reject)?;
             night(NightAction::WolfChoose { target })
@@ -417,10 +425,6 @@ pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
         "decoy" => {
             let target = target(data).map_err(&reject)?;
             night(NightAction::Decoy { target })
-        }
-        "hunter_shoot" => {
-            let target = target(data).map_err(&reject)?;
-            ClientCommand::Room(RoomAction::HunterShoot(target))
         }
         "vote" => {
             let vote: OptionalTargetData = required(data).map_err(&reject)?;
@@ -505,6 +509,7 @@ impl From<SettingsData> for SettingsPatch {
                     bear_tamer: toggles.bear_tamer,
                     elder: toggles.elder,
                     piper: toggles.piper,
+                    beast_hunter: toggles.beast_hunter,
                 }),
             }),
             wolves: data.wolves.map(saturate_u8),
@@ -547,12 +552,13 @@ mod tests {
         Ready,
         CupidPair(PairData),
         GuardProtect(TargetData),
+        BeastHunterTrap(TargetData),
+        HunterAim(TargetData),
         WolfChoose(TargetData),
         WitchAct(WitchData),
         SeerCheck(TargetData),
         PiperCharm(TargetsData),
         Decoy(TargetData),
-        HunterShoot(TargetData),
         Vote(OptionalTargetData),
         ModSkip,
         ModExtend(ExtendData),
@@ -603,6 +609,7 @@ mod tests {
                         bear_tamer: Some(false),
                         elder: None,
                         piper: Some(true),
+                        beast_hunter: Some(true),
                     })),
                     wolves: Some(2),
                     night_step_secs: Some(20),
@@ -627,6 +634,7 @@ mod tests {
                         bear_tamer: Some(false),
                         elder: None,
                         piper: Some(true),
+                        beast_hunter: Some(true),
                     })),
                     wolves: Some(2),
                     night_step_secs: Some(20),
@@ -678,6 +686,14 @@ mod tests {
                 night(NightAction::GuardProtect { target: id(a) }),
             ),
             (
+                ClientMessage::BeastHunterTrap(TargetData { target: a }),
+                night(NightAction::BeastHunterTrap { target: id(a) }),
+            ),
+            (
+                ClientMessage::HunterAim(TargetData { target: a }),
+                night(NightAction::HunterAim { target: id(a) }),
+            ),
+            (
                 ClientMessage::WolfChoose(TargetData { target: a }),
                 night(NightAction::WolfChoose { target: id(a) }),
             ),
@@ -714,10 +730,6 @@ mod tests {
             (
                 ClientMessage::Decoy(TargetData { target: a }),
                 night(NightAction::Decoy { target: id(a) }),
-            ),
-            (
-                ClientMessage::HunterShoot(TargetData { target: a }),
-                room(RoomAction::HunterShoot(id(a))),
             ),
             (
                 ClientMessage::Vote(OptionalTargetData { target: Some(a) }),
@@ -878,8 +890,8 @@ mod tests {
                 RoomAction::Night(NightAction::Decoy { target: pa }),
             ),
             (
-                json!({"type": "hunter_shoot", "data": {"target": a}}),
-                RoomAction::HunterShoot(pa),
+                json!({"type": "hunter_aim", "data": {"target": a}}),
+                RoomAction::Night(NightAction::HunterAim { target: pa }),
             ),
             (
                 json!({"type": "vote", "data": {"target": a}}),

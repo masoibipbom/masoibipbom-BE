@@ -7,7 +7,7 @@ use super::{
     log::LogEntry,
     player::PlayerId,
     role::Role,
-    state::{Death, DeathCause, Game, Phase, SeerResult},
+    state::{Death, DeathCause, Game, Phase, SeerResult, TrapOutcome},
 };
 
 pub const CHARMS_PER_NIGHT: usize = 2;
@@ -16,6 +16,8 @@ pub const CHARMS_PER_NIGHT: usize = 2;
 pub enum NightStep {
     Cupid,
     Guard,
+    BeastHunter,
+    Hunter,
     Wolves,
     Witch,
     Seer,
@@ -23,9 +25,11 @@ pub enum NightStep {
 }
 
 impl NightStep {
-    const ORDER: [Self; 6] = [
+    const ORDER: [Self; 8] = [
         Self::Cupid,
         Self::Guard,
+        Self::BeastHunter,
+        Self::Hunter,
         Self::Wolves,
         Self::Witch,
         Self::Seer,
@@ -36,6 +40,8 @@ impl NightStep {
         match self {
             Self::Cupid => Role::Cupid,
             Self::Guard => Role::Guard,
+            Self::BeastHunter => Role::BeastHunter,
+            Self::Hunter => Role::Hunter,
             Self::Wolves => Role::Werewolf,
             Self::Witch => Role::Witch,
             Self::Seer => Role::Seer,
@@ -47,6 +53,8 @@ impl NightStep {
         match self {
             Self::Cupid => PromptAction::CupidPair,
             Self::Guard => PromptAction::GuardProtect,
+            Self::BeastHunter => PromptAction::BeastHunterTrap,
+            Self::Hunter => PromptAction::HunterAim,
             Self::Wolves => PromptAction::WolfChoose,
             Self::Witch => PromptAction::WitchAct,
             Self::Seer => PromptAction::SeerCheck,
@@ -59,6 +67,8 @@ impl NightStep {
 pub enum PromptAction {
     CupidPair,
     GuardProtect,
+    BeastHunterTrap,
+    HunterAim,
     WolfChoose,
     WitchAct,
     SeerCheck,
@@ -73,6 +83,12 @@ pub enum NightAction {
         b: PlayerId,
     },
     GuardProtect {
+        target: PlayerId,
+    },
+    BeastHunterTrap {
+        target: PlayerId,
+    },
+    HunterAim {
         target: PlayerId,
     },
     WolfChoose {
@@ -99,6 +115,8 @@ impl NightAction {
         match self {
             Self::CupidPair { .. } => PromptAction::CupidPair,
             Self::GuardProtect { .. } => PromptAction::GuardProtect,
+            Self::BeastHunterTrap { .. } => PromptAction::BeastHunterTrap,
+            Self::HunterAim { .. } => PromptAction::HunterAim,
             Self::WolfChoose { .. } => PromptAction::WolfChoose,
             Self::WitchAct { .. } => PromptAction::WitchAct,
             Self::SeerCheck { .. } => PromptAction::SeerCheck,
@@ -139,6 +157,7 @@ pub struct Night {
     wolf_choices: BTreeMap<PlayerId, PlayerId>,
     cupid_pair: Option<[PlayerId; 2]>,
     guard_target: Option<PlayerId>,
+    trap_target: Option<PlayerId>,
     bitten: Option<PlayerId>,
     witch_save: bool,
     witch_poison: Option<PlayerId>,
@@ -170,6 +189,10 @@ impl Night {
 
     pub fn guard_target(&self) -> Option<PlayerId> {
         self.guard_target
+    }
+
+    pub fn trap_target(&self) -> Option<PlayerId> {
+        self.trap_target
     }
 
     pub fn bitten(&self) -> Option<PlayerId> {
@@ -211,6 +234,7 @@ impl Game {
         self.nights_started += 1;
         self.suspects.clear();
         self.bear_growl = false;
+        self.trap_outcome = None;
         let number = self.nights_started;
         let step = NightStep::ORDER
             .into_iter()
@@ -223,6 +247,7 @@ impl Game {
             wolf_choices: BTreeMap::new(),
             cupid_pair: None,
             guard_target: None,
+            trap_target: None,
             bitten: None,
             witch_save: false,
             witch_poison: None,
@@ -306,6 +331,12 @@ impl Game {
                     return Err(GameError::GuardRepeatTarget);
                 }
             }
+            NightAction::BeastHunterTrap { target } => {
+                self.require_alive(target)?;
+                if self.trap == Some(target) {
+                    return Err(GameError::TrapRepeatTarget);
+                }
+            }
             NightAction::WitchAct { save, poison } => {
                 if save {
                     if self.witch.save_used {
@@ -325,7 +356,7 @@ impl Game {
                     }
                 }
             }
-            NightAction::SeerCheck { target } => {
+            NightAction::SeerCheck { target } | NightAction::HunterAim { target } => {
                 self.require_alive(target)?;
                 if target == player {
                     return Err(GameError::TargetIsSelf);
@@ -360,6 +391,9 @@ impl Game {
             self.witch.save_used |= save;
             self.witch.poison_used |= poison.is_some();
         }
+        if let NightAction::HunterAim { target } = action {
+            self.hunter_target = Some(target);
+        }
 
         let Some(night) = self.night_mut() else {
             return Err(GameError::InvalidPhase);
@@ -367,6 +401,8 @@ impl Game {
         match action {
             NightAction::CupidPair { a, b } => night.cupid_pair = Some([a, b]),
             NightAction::GuardProtect { target } => night.guard_target = Some(target),
+            NightAction::BeastHunterTrap { target } => night.trap_target = Some(target),
+            NightAction::HunterAim { .. } => {}
             NightAction::WolfChoose { target } => {
                 night.wolf_choices.insert(player, target);
             }
@@ -447,6 +483,20 @@ impl Game {
                     }
                 }
             }
+            NightStep::BeastHunter => {
+                if self.actor_is_idle(Role::BeastHunter) {
+                    let target = self.random_alive_except(&[self.trap], rng);
+                    if let Some(night) = self.night_mut() {
+                        night.trap_target = target;
+                    }
+                }
+            }
+            NightStep::Hunter => {
+                if self.actor_is_idle(Role::Hunter) && self.hunter_target().is_none() {
+                    let hunter = self.holder_of(Role::Hunter);
+                    self.hunter_target = self.random_alive_except(&[hunter], rng);
+                }
+            }
             NightStep::Seer => {
                 if self.actor_is_idle(Role::Seer) {
                     let seer = self.holder_of(Role::Seer);
@@ -486,11 +536,14 @@ impl Game {
                 night.submitted.clear();
                 Ok(NightProgress::Step(next))
             }
-            _ => self.resolve_night().map(NightProgress::Dawn),
+            _ => self.resolve_night(rng).map(NightProgress::Dawn),
         }
     }
 
-    fn resolve_night(&mut self) -> Result<NightOutcome, GameError> {
+    fn resolve_night<R>(&mut self, rng: &mut R) -> Result<NightOutcome, GameError>
+    where
+        R: Rng + ?Sized,
+    {
         let night = match std::mem::replace(&mut self.phase, Phase::Discussion) {
             Phase::Night(night) => night,
             other => {
@@ -502,7 +555,23 @@ impl Game {
         let mut primary: Vec<Death> = Vec::new();
         let mut turned = None;
         let mut elder_survived = None;
+        let hunter_target = self
+            .hunter_target()
+            .filter(|_| self.has_alive(Role::Hunter));
+        let trap = self.trap_target();
+        let trapped_wolf = if trap.is_some() && night.bitten == trap {
+            self.random_alive_wolf(rng)
+        } else {
+            None
+        };
+        if let Some(wolf) = trapped_wolf {
+            primary.push(Death {
+                player: wolf,
+                cause: DeathCause::Trapped,
+            });
+        }
         if let Some(bitten) = night.bitten
+            && trap != Some(bitten)
             && night.guard_target != Some(bitten)
             && !night.witch_save
         {
@@ -525,6 +594,7 @@ impl Game {
             self.elder_bitten = true;
         }
         if let Some(poisoned) = night.witch_poison
+            && trap != Some(poisoned)
             && primary.iter().all(|death| death.player != poisoned)
         {
             primary.push(Death {
@@ -534,6 +604,7 @@ impl Game {
         }
         primary.sort_by_key(|death| self.seats.iter().position(|seat| seat.id == death.player));
         self.guard_last_target = night.guard_target;
+        self.trap = night.trap_target;
         let mut charmed = Vec::with_capacity(night.piper_targets.len());
         for seat in &mut self.seats {
             if night.piper_targets.contains(&seat.id) {
@@ -542,7 +613,16 @@ impl Game {
             }
         }
 
-        let report = self.kill(primary);
+        let report = self.kill(primary, trap);
+        let trap_saved = trap.filter(|&player| {
+            trapped_wolf != Some(player)
+                && (report.shield_used || night.witch_poison == Some(player))
+        });
+        self.trap_outcome = if trapped_wolf.is_some() {
+            Some(TrapOutcome::KilledWolf)
+        } else {
+            trap_saved.map(|_| TrapOutcome::BlockedKill)
+        };
         let mut deaths = report.deaths;
         deaths.sort_by_key(|death| self.seats.iter().position(|seat| seat.id == death.player));
         let announced: Vec<PlayerId> = deaths.iter().map(|death| death.player).collect();
@@ -554,6 +634,8 @@ impl Game {
         self.log.push(LogEntry::NightResolved {
             night: night.number,
             guard_target: night.guard_target,
+            trap_target: night.trap_target,
+            hunter_target,
             wolf_choices: night.wolf_choices,
             bitten: night.bitten,
             witch_saved: night.witch_save,
@@ -563,13 +645,12 @@ impl Game {
             elder_survived,
             bear_growl: self.bear_growl,
             charmed,
+            trapped_wolf,
+            trap_saved,
             suspicions: night.suspicions,
             deaths: deaths.clone(),
         });
-        self.phase = Phase::Dawn {
-            deaths: announced,
-            pending_hunter: report.hunter,
-        };
+        self.phase = Phase::Dawn { deaths: announced };
 
         Ok(NightOutcome {
             night: night.number,
@@ -597,9 +678,12 @@ impl Game {
         match step {
             NightStep::Cupid => night_number == 1 && self.has_role(Role::Cupid),
             NightStep::Wolves => true,
-            NightStep::Guard | NightStep::Witch | NightStep::Seer | NightStep::Piper => {
-                self.has_role(step.actor_role())
-            }
+            NightStep::Guard
+            | NightStep::BeastHunter
+            | NightStep::Hunter
+            | NightStep::Witch
+            | NightStep::Seer
+            | NightStep::Piper => self.has_role(step.actor_role()),
         }
     }
 
@@ -633,6 +717,17 @@ impl Game {
             .filter(|&id| !excluded.contains(&Some(id)))
             .collect();
         candidates.choose(rng).copied()
+    }
+
+    fn random_alive_wolf<R>(&self, rng: &mut R) -> Option<PlayerId>
+    where
+        R: Rng + ?Sized,
+    {
+        let wolves: Vec<PlayerId> = self
+            .alive_ids()
+            .filter(|&player| self.is_wolf(player))
+            .collect();
+        wolves.choose(rng).copied()
     }
 
     fn charm_candidates(&self) -> Vec<PlayerId> {
@@ -707,7 +802,7 @@ mod tests {
     use crate::domain::game::{
         role::Alignment,
         settings::{RoomSettings, SettingsPatch},
-        state::Seat,
+        state::{Seat, Winner},
     };
 
     const FULL: [Role; 9] = [
@@ -914,6 +1009,7 @@ mod tests {
             [
                 NightStep::Cupid,
                 NightStep::Guard,
+                NightStep::Hunter,
                 NightStep::Wolves,
                 NightStep::Witch,
                 NightStep::Seer
@@ -2225,5 +2321,492 @@ mod tests {
             game.seer_results().last().map(|result| result.alignment),
             Some(Alignment::Good)
         );
+    }
+
+    const TRAP_GAME: [Role; 10] = [
+        Role::Werewolf,
+        Role::Werewolf,
+        Role::BeastHunter,
+        Role::Guard,
+        Role::Witch,
+        Role::Hunter,
+        Role::HalfWolf,
+        Role::Elder,
+        Role::Villager,
+        Role::Villager,
+    ];
+    const TRAPPER: usize = 2;
+    const TRAP_GUARD: usize = 3;
+    const TRAP_WITCH: usize = 4;
+    const HUNTER: usize = 5;
+    const HALF_WOLF: usize = 6;
+    const TRAP_ELDER: usize = 7;
+    const PREY: usize = 8;
+    const BYSTANDER: usize = 9;
+
+    fn trap_game() -> (Game, Vec<PlayerId>) {
+        Game::for_test(&TRAP_GAME, RoomSettings::default())
+    }
+
+    fn armed_trap_game(target: usize) -> (Game, Vec<PlayerId>) {
+        let (mut game, ids) = trap_game();
+        game.trap = Some(ids[target]);
+        (game, ids)
+    }
+
+    fn set_trap(
+        game: &mut Game,
+        ids: &[PlayerId],
+        target: usize,
+        rng: &mut StdRng,
+    ) -> Result<(), GameError> {
+        advance_to(game, NightStep::BeastHunter, rng);
+        game.submit_night_action(
+            ids[TRAPPER],
+            NightAction::BeastHunterTrap {
+                target: ids[target],
+            },
+        )
+    }
+
+    fn aim(
+        game: &mut Game,
+        ids: &[PlayerId],
+        target: usize,
+        rng: &mut StdRng,
+    ) -> Result<(), GameError> {
+        advance_to(game, NightStep::Hunter, rng);
+        game.submit_night_action(
+            ids[HUNTER],
+            NightAction::HunterAim {
+                target: ids[target],
+            },
+        )
+    }
+
+    fn witch_acts(
+        game: &mut Game,
+        ids: &[PlayerId],
+        save: bool,
+        poison: Option<usize>,
+        rng: &mut StdRng,
+    ) {
+        advance_to(game, NightStep::Witch, rng);
+        game.submit_night_action(
+            ids[TRAP_WITCH],
+            NightAction::WitchAct {
+                save,
+                poison: poison.map(|index| ids[index]),
+            },
+        )
+        .expect("Phù thủy hợp lệ");
+    }
+
+    fn trap_log(game: &mut Game) -> (Option<PlayerId>, Option<PlayerId>, Option<PlayerId>) {
+        game.take_log()
+            .into_iter()
+            .rev()
+            .find_map(|entry| match entry {
+                LogEntry::NightResolved {
+                    trap_target,
+                    trapped_wolf,
+                    trap_saved,
+                    ..
+                } => Some((trap_target, trapped_wolf, trap_saved)),
+                _ => None,
+            })
+            .expect("có bản ghi đêm")
+    }
+
+    fn assert_one_wolf_trapped(game: &Game, ids: &[PlayerId], outcome: &NightOutcome) -> PlayerId {
+        assert_eq!(outcome.deaths.len(), 1, "{:?}", outcome.deaths);
+        let death = outcome.deaths[0];
+        assert_eq!(death.cause, DeathCause::Trapped);
+        assert!(game.is_wolf(death.player));
+        assert!(ids.contains(&death.player));
+        assert_eq!(game.trap_outcome(), Some(TrapOutcome::KilledWolf));
+        death.player
+    }
+
+    #[test]
+    fn trap_guards_only_the_night_after_it_was_set() {
+        let mut rng = rng();
+
+        let (mut game, ids) = trap_game();
+        set_trap(&mut game, &ids, PREY, &mut rng).expect("hợp lệ");
+        bite(&mut game, &ids, ids[PREY], &mut rng);
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_eq!(deaths(&outcome), [ids[PREY]], "đêm đặt thì chưa canh");
+        assert_eq!(game.trap_outcome(), None);
+
+        let (mut game, ids) = trap_game();
+        set_trap(&mut game, &ids, PREY, &mut rng).expect("hợp lệ");
+        finish_night(&mut game, &mut rng);
+        assert_eq!(game.trap_target(), Some(ids[PREY]));
+        next_night(&mut game);
+        set_trap(&mut game, &ids, BYSTANDER, &mut rng).expect("hợp lệ");
+        let mut idle = game.clone();
+        bite(&mut game, &ids, ids[PREY], &mut rng);
+        let outcome = finish_night(&mut game, &mut rng);
+        let wolf = assert_one_wolf_trapped(&game, &ids, &outcome);
+        assert_eq!(
+            trap_log(&mut game),
+            (Some(ids[BYSTANDER]), Some(wolf), None)
+        );
+
+        finish_night(&mut idle, &mut rng);
+        next_night(&mut idle);
+        bite(&mut idle, &ids, ids[PREY], &mut rng);
+        let outcome = finish_night(&mut idle, &mut rng);
+        assert_eq!(deaths(&outcome), [ids[PREY]], "không nổ thì tự mất");
+    }
+
+    #[test]
+    fn trap_target_rules() {
+        let (mut game, ids) = trap_game();
+        let mut rng = rng();
+        game.mark_dead(ids[BYSTANDER]);
+        assert_eq!(
+            set_trap(&mut game, &ids, BYSTANDER, &mut rng),
+            Err(GameError::TargetNotAlive)
+        );
+        set_trap(&mut game, &ids, TRAPPER, &mut rng).expect("được đặt lên chính mình");
+        assert_eq!(
+            set_trap(&mut game, &ids, PREY, &mut rng),
+            Err(GameError::AlreadySubmitted)
+        );
+        assert_eq!(
+            game.night_prompt(ids[PREY]).map(|prompt| prompt.action),
+            Some(PromptAction::Decoy)
+        );
+        finish_night(&mut game, &mut rng);
+
+        next_night(&mut game);
+        assert_eq!(
+            set_trap(&mut game, &ids, TRAPPER, &mut rng),
+            Err(GameError::TrapRepeatTarget)
+        );
+        set_trap(&mut game, &ids, PREY, &mut rng).expect("đổi người thì được");
+        finish_night(&mut game, &mut rng);
+
+        next_night(&mut game);
+        set_trap(&mut game, &ids, TRAPPER, &mut rng).expect("cách một đêm thì được");
+    }
+
+    #[test]
+    fn idle_beast_hunter_traps_a_random_player_other_than_last_night() {
+        let mut trapped_self = false;
+        for seed in 0..50 {
+            let (mut game, ids) = trap_game();
+            let mut rng = StdRng::seed_from_u64(seed);
+            let mut previous = None;
+            for _ in 0..4 {
+                finish_night(&mut game, &mut rng);
+                let (target, ..) = trap_log(&mut game);
+                assert!(target.is_some_and(|id| game.is_alive(id)));
+                assert_ne!(target, previous, "seed {seed}");
+                assert_eq!(game.trap_target(), target);
+                trapped_self |= target == Some(ids[TRAPPER]);
+                previous = target;
+                next_night(&mut game);
+            }
+        }
+        assert!(trapped_self, "máy chọn được cả chính Thợ săn quái thú");
+    }
+
+    #[test]
+    fn nobody_sets_a_trap_or_aims_for_the_dead_or_powerless() {
+        let (mut dead, ids) = trap_game();
+        dead.mark_dead(ids[TRAPPER]);
+        dead.mark_dead(ids[HUNTER]);
+        let (mut powerless, _) = trap_game();
+        powerless.powers_lost = true;
+        for mut game in [dead, powerless] {
+            finish_night(&mut game, &mut rng());
+            assert_eq!(trap_log(&mut game).0, None);
+            assert_eq!(game.trap_target(), None);
+            assert_eq!(game.hunter_target(), None);
+        }
+    }
+
+    #[test]
+    fn any_living_wolf_can_be_caught_including_a_turned_half_wolf() {
+        let mut caught = BTreeSet::new();
+        for seed in 0..60 {
+            let (mut game, ids) = armed_trap_game(PREY);
+            let mut rng = StdRng::seed_from_u64(seed);
+            game.turn_into_wolf(ids[HALF_WOLF]);
+            bite(&mut game, &ids, ids[PREY], &mut rng);
+            game.submit_night_action(
+                ids[HALF_WOLF],
+                NightAction::WolfChoose { target: ids[PREY] },
+            )
+            .expect("Bán sói đã hóa chọn cùng bầy");
+            let outcome = finish_night(&mut game, &mut rng);
+            let wolf = assert_one_wolf_trapped(&game, &ids, &outcome);
+            caught.insert(ids.iter().position(|&id| id == wolf));
+        }
+        assert_eq!(
+            caught,
+            BTreeSet::from([Some(WOLF_A), Some(WOLF_B), Some(HALF_WOLF)])
+        );
+    }
+
+    #[test]
+    fn trap_stays_silent_when_the_wolves_disagree() {
+        let (mut game, ids) = armed_trap_game(PREY);
+        let mut rng = rng();
+        advance_to(&mut game, NightStep::Wolves, &mut rng);
+        for (wolf, target) in [(WOLF_A, PREY), (WOLF_B, BYSTANDER)] {
+            game.submit_night_action(
+                ids[wolf],
+                NightAction::WolfChoose {
+                    target: ids[target],
+                },
+            )
+            .expect("hợp lệ");
+        }
+        assert!(finish_night(&mut game, &mut rng).deaths.is_empty());
+        assert_eq!(game.trap_outcome(), None);
+    }
+
+    #[test]
+    fn trap_springs_even_when_the_prey_is_guarded_or_saved() {
+        let (mut game, ids) = armed_trap_game(PREY);
+        let mut rng = rng();
+        game.submit_night_action(
+            ids[TRAP_GUARD],
+            NightAction::GuardProtect { target: ids[PREY] },
+        )
+        .expect("hợp lệ");
+        bite(&mut game, &ids, ids[PREY], &mut rng);
+        advance_to(&mut game, NightStep::Witch, &mut rng);
+        assert_eq!(
+            game.night_prompt(ids[TRAP_WITCH])
+                .and_then(|prompt| prompt.bitten),
+            Some(ids[PREY]),
+            "Phù thủy vẫn thấy ai bị cắn"
+        );
+        witch_acts(&mut game, &ids, true, None, &mut rng);
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_one_wolf_trapped(&game, &ids, &outcome);
+    }
+
+    #[test]
+    fn trapped_half_wolf_does_not_turn_and_trapped_elder_keeps_the_spare_life() {
+        for target in [HALF_WOLF, TRAP_ELDER] {
+            let (mut game, ids) = armed_trap_game(target);
+            let mut rng = rng();
+            bite(&mut game, &ids, ids[target], &mut rng);
+            let outcome = finish_night(&mut game, &mut rng);
+            assert_one_wolf_trapped(&game, &ids, &outcome);
+            assert_eq!(outcome.turned, None);
+            assert!(!game.is_wolf(ids[target]));
+            assert!(!game.elder_bitten());
+        }
+    }
+
+    #[test]
+    fn trap_blocks_poison_and_the_potion_is_still_spent() {
+        let (mut game, ids) = armed_trap_game(PREY);
+        let mut rng = rng();
+        witch_acts(&mut game, &ids, false, Some(PREY), &mut rng);
+        assert!(finish_night(&mut game, &mut rng).deaths.is_empty());
+        assert!(game.witch_potions().poison_used);
+        assert_eq!(game.trap_outcome(), Some(TrapOutcome::BlockedKill));
+        let (_, wolf, saved) = trap_log(&mut game);
+        assert_eq!((wolf, saved), (None, Some(ids[PREY])));
+
+        next_night(&mut game);
+        assert_eq!(game.trap_outcome(), None, "đêm mới thì tắt");
+    }
+
+    #[test]
+    fn trap_blocks_a_bite_and_poison_on_the_same_night() {
+        let (mut game, ids) = armed_trap_game(PREY);
+        let mut rng = rng();
+        bite(&mut game, &ids, ids[PREY], &mut rng);
+        witch_acts(&mut game, &ids, false, Some(PREY), &mut rng);
+        let outcome = finish_night(&mut game, &mut rng);
+        let caught = assert_one_wolf_trapped(&game, &ids, &outcome);
+        let (_, wolf, saved) = trap_log(&mut game);
+        assert_eq!((wolf, saved), (Some(caught), Some(ids[PREY])));
+    }
+
+    #[test]
+    fn trap_set_tonight_does_not_block_poison_tonight() {
+        let (mut game, ids) = trap_game();
+        let mut rng = rng();
+        set_trap(&mut game, &ids, PREY, &mut rng).expect("hợp lệ");
+        witch_acts(&mut game, &ids, false, Some(PREY), &mut rng);
+        assert_eq!(deaths(&finish_night(&mut game, &mut rng)), [ids[PREY]]);
+    }
+
+    #[test]
+    fn trap_blocks_the_hunter_dragging_someone_at_night() {
+        let (mut game, ids) = armed_trap_game(PREY);
+        let mut rng = rng();
+        aim(&mut game, &ids, PREY, &mut rng).expect("hợp lệ");
+        bite(&mut game, &ids, ids[HUNTER], &mut rng);
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_eq!(deaths(&outcome), [ids[HUNTER]]);
+        assert_eq!(game.trap_outcome(), Some(TrapOutcome::BlockedKill));
+        assert_eq!(trap_log(&mut game).2, Some(ids[PREY]));
+    }
+
+    #[test]
+    fn trap_does_not_stop_a_lover_from_dying_of_heartbreak() {
+        let (mut game, ids) = armed_trap_game(PREY);
+        let mut rng = rng();
+        game.lovers = Some([ids[PREY], ids[BYSTANDER]]);
+        bite(&mut game, &ids, ids[BYSTANDER], &mut rng);
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_eq!(deaths(&outcome), [ids[PREY], ids[BYSTANDER]]);
+        assert_eq!(game.trap_outcome(), None);
+    }
+
+    #[test]
+    fn trap_outlives_its_owner_but_not_the_village_powers() {
+        let mut rng = rng();
+        let (mut game, ids) = armed_trap_game(PREY);
+        game.mark_dead(ids[TRAPPER]);
+        bite(&mut game, &ids, ids[PREY], &mut rng);
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_one_wolf_trapped(&game, &ids, &outcome);
+
+        let (mut game, ids) = armed_trap_game(PREY);
+        game.powers_lost = true;
+        assert_eq!(game.trap_target(), None);
+        bite(&mut game, &ids, ids[PREY], &mut rng);
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_eq!(deaths(&outcome), [ids[PREY]]);
+        assert_eq!(game.trap_outcome(), None);
+    }
+
+    #[test]
+    fn trapped_wolf_dies_once_whatever_else_hits_the_pack() {
+        for seed in 0..20 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let (mut game, ids) = armed_trap_game(WOLF_A);
+            bite(&mut game, &ids, ids[WOLF_A], &mut rng);
+            let outcome = finish_night(&mut game, &mut rng);
+            assert_one_wolf_trapped(&game, &ids, &outcome);
+
+            let (mut game, ids) = armed_trap_game(PREY);
+            bite(&mut game, &ids, ids[PREY], &mut rng);
+            witch_acts(&mut game, &ids, false, Some(WOLF_B), &mut rng);
+            let outcome = finish_night(&mut game, &mut rng);
+            let dead = deaths(&outcome);
+            assert!(dead == [ids[WOLF_B]] || dead == [ids[WOLF_A], ids[WOLF_B]]);
+            assert_eq!(game.trap_outcome(), Some(TrapOutcome::KilledWolf));
+        }
+    }
+
+    #[test]
+    fn trapped_wolf_takes_the_hunter_lover_and_the_hunter_target() {
+        let (mut game, ids) = armed_trap_game(PREY);
+        let mut rng = rng();
+        game.mark_dead(ids[WOLF_B]);
+        game.lovers = Some([ids[WOLF_A], ids[HUNTER]]);
+        aim(&mut game, &ids, BYSTANDER, &mut rng).expect("hợp lệ");
+        advance_to(&mut game, NightStep::Wolves, &mut rng);
+        game.submit_night_action(ids[WOLF_A], NightAction::WolfChoose { target: ids[PREY] })
+            .expect("hợp lệ");
+        let outcome = finish_night(&mut game, &mut rng);
+        assert_eq!(
+            outcome.deaths,
+            [
+                (WOLF_A, DeathCause::Trapped),
+                (HUNTER, DeathCause::Heartbreak),
+                (BYSTANDER, DeathCause::Shot),
+            ]
+            .map(|(index, cause)| Death {
+                player: ids[index],
+                cause
+            })
+        );
+        let result = game.check_win().expect("hết Sói");
+        assert_eq!(result.winner, Some(Winner::Village));
+        assert!(result.winners.contains(&ids[TRAPPER]));
+    }
+
+    #[test]
+    fn hunter_aim_rules() {
+        let (mut game, ids) = trap_game();
+        let mut rng = rng();
+        game.mark_dead(ids[BYSTANDER]);
+        assert_eq!(
+            aim(&mut game, &ids, HUNTER, &mut rng),
+            Err(GameError::TargetIsSelf)
+        );
+        assert_eq!(
+            aim(&mut game, &ids, BYSTANDER, &mut rng),
+            Err(GameError::TargetNotAlive)
+        );
+        assert_eq!(
+            game.submit_night_action(ids[PREY], NightAction::HunterAim { target: ids[0] }),
+            Err(GameError::NotYourTurn)
+        );
+        aim(&mut game, &ids, PREY, &mut rng).expect("lệnh sai không làm mất lượt");
+        assert_eq!(
+            aim(&mut game, &ids, WOLF_A, &mut rng),
+            Err(GameError::AlreadySubmitted)
+        );
+        finish_night(&mut game, &mut rng);
+        next_night(&mut game);
+        aim(&mut game, &ids, PREY, &mut rng).expect("được chọn lại người cũ");
+    }
+
+    #[test]
+    fn hunter_dying_tonight_drags_the_target_chosen_tonight() {
+        for poisoned in [false, true] {
+            let (mut game, ids) = trap_game();
+            let mut rng = rng();
+            game.hunter_target = Some(ids[PREY]);
+            aim(&mut game, &ids, BYSTANDER, &mut rng).expect("đổi mục tiêu");
+            let cause = if poisoned {
+                witch_acts(&mut game, &ids, false, Some(HUNTER), &mut rng);
+                DeathCause::Poisoned
+            } else {
+                bite(&mut game, &ids, ids[HUNTER], &mut rng);
+                DeathCause::Bitten
+            };
+            let outcome = finish_night(&mut game, &mut rng);
+            assert_eq!(
+                outcome.deaths,
+                [(HUNTER, cause), (BYSTANDER, DeathCause::Shot)].map(|(index, cause)| Death {
+                    player: ids[index],
+                    cause
+                })
+            );
+            assert!(matches!(
+                game.take_log().last(),
+                Some(LogEntry::NightResolved { hunter_target, .. })
+                    if *hunter_target == Some(ids[BYSTANDER])
+            ));
+        }
+    }
+
+    #[test]
+    fn idle_hunter_keeps_a_living_target_and_gets_a_random_one_otherwise() {
+        for seed in 0..50 {
+            let (mut game, ids) = trap_game();
+            let mut rng = StdRng::seed_from_u64(seed);
+            finish_night(&mut game, &mut rng);
+            let first = game.hunter_target().expect("máy chọn thay ở đêm 1");
+            assert_ne!(first, ids[HUNTER]);
+
+            next_night(&mut game);
+            finish_night(&mut game, &mut rng);
+            assert_eq!(game.hunter_target(), Some(first), "giữ mục tiêu cũ");
+
+            game.mark_dead(first);
+            assert_eq!(game.hunter_target(), None);
+            next_night(&mut game);
+            finish_night(&mut game, &mut rng);
+            let replaced = game.hunter_target().expect("máy chọn người mới");
+            assert_ne!(replaced, first);
+            assert_ne!(replaced, ids[HUNTER]);
+        }
     }
 }

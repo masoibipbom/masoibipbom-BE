@@ -10,7 +10,7 @@ use crate::domain::{
         player::PlayerId,
         role::{Alignment, Role, RoleToggles},
         settings::{ModeratorMode, RoomSettings},
-        state::{Game, Phase, PhaseKind, Seat, SeerResult, Winner, WitchPotions},
+        state::{Game, Phase, PhaseKind, Seat, SeerResult, TrapOutcome, Winner, WitchPotions},
     },
     lobby::{Lobby, RoomStatus},
 };
@@ -79,6 +79,7 @@ struct RolesView {
     bear_tamer: bool,
     elder: bool,
     piper: bool,
+    beast_hunter: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -125,6 +126,9 @@ struct KnowledgeView {
     cupid_pair: Option<[Uuid; 2]>,
     elder_bitten: Option<bool>,
     charmed: Vec<Uuid>,
+    hunter_target: Option<Uuid>,
+    trap_target: Option<Uuid>,
+    trap_outcome: Option<TrapOutcomeView>,
 }
 
 #[derive(Debug, Serialize)]
@@ -189,7 +193,8 @@ struct ModeratorView {
     guard_last_target: Option<Uuid>,
     seer_results: Vec<SeerResultView>,
     charmed: Vec<Uuid>,
-    hunter: Option<Uuid>,
+    hunter_target: Option<Uuid>,
+    trap_target: Option<Uuid>,
     night: Option<ModeratorNightView>,
 }
 
@@ -200,6 +205,7 @@ struct ModeratorNightView {
     wolf_choices: BTreeMap<Uuid, Uuid>,
     cupid_pair: Option<[Uuid; 2]>,
     guard_target: Option<Uuid>,
+    trap_target: Option<Uuid>,
     bitten: Option<Uuid>,
     witch_save: bool,
     witch_poison: Option<Uuid>,
@@ -241,6 +247,7 @@ pub(super) enum RoleView {
     BearTamer,
     Elder,
     Piper,
+    BeastHunter,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -254,12 +261,19 @@ pub(super) enum AlignmentView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
+enum TrapOutcomeView {
+    KilledWolf,
+    BlockedKill,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
 enum PhaseKindView {
     Lobby,
     RoleReveal,
     Night,
     Dawn,
-    HunterShot,
     Discussion,
     Vote,
     GameOver,
@@ -271,6 +285,8 @@ enum PhaseKindView {
 enum NightStepView {
     Cupid,
     Guard,
+    BeastHunter,
+    Hunter,
     Wolves,
     Witch,
     Seer,
@@ -284,12 +300,13 @@ enum PromptActionView {
     Ready,
     CupidPair,
     GuardProtect,
+    BeastHunterTrap,
+    HunterAim,
     WolfChoose,
     WitchAct,
     SeerCheck,
     PiperCharm,
     Decoy,
-    HunterShoot,
     Vote,
 }
 
@@ -445,6 +462,18 @@ fn knowledge(game: &Game, seat: &Seat) -> KnowledgeView {
         } else {
             Vec::new()
         },
+        hunter_target: game
+            .hunter_target()
+            .filter(|_| seat.role == Role::Hunter)
+            .map(PlayerId::as_uuid),
+        trap_target: game
+            .trap_target()
+            .filter(|_| seat.role == Role::BeastHunter)
+            .map(PlayerId::as_uuid),
+        trap_outcome: game
+            .trap_outcome()
+            .filter(|_| seat.role == Role::BeastHunter)
+            .map(Into::into),
     }
 }
 
@@ -473,14 +502,6 @@ fn prompt(game: &Game, seat: &Seat) -> Option<PromptView> {
                     .collect()
             }),
             charm_count: prompt.charm_count,
-        }),
-        Phase::HunterShot { hunter, .. } if *hunter == seat.id => Some(PromptView {
-            action: PromptActionView::HunterShoot,
-            targets: alive().collect(),
-            submitted: false,
-            bitten_id: None,
-            wolf_choices: None,
-            charm_count: None,
         }),
         Phase::Vote { votes } if seat.alive => Some(PromptView {
             action: PromptActionView::Vote,
@@ -563,10 +584,8 @@ fn moderator_view(game: &Game) -> ModeratorView {
         guard_last_target: game.guard_last_target().map(PlayerId::as_uuid),
         seer_results: seer_results(game),
         charmed: charmed(game),
-        hunter: match game.phase() {
-            Phase::HunterShot { hunter, .. } => Some(hunter.as_uuid()),
-            _ => None,
-        },
+        hunter_target: game.hunter_target().map(PlayerId::as_uuid),
+        trap_target: game.trap_target().map(PlayerId::as_uuid),
         night: game.night().map(|night| ModeratorNightView {
             submitted: night
                 .submitted()
@@ -581,6 +600,7 @@ fn moderator_view(game: &Game) -> ModeratorView {
                 .collect(),
             cupid_pair: night.cupid_pair().map(|pair| pair.map(PlayerId::as_uuid)),
             guard_target: night.guard_target().map(PlayerId::as_uuid),
+            trap_target: night.trap_target().map(PlayerId::as_uuid),
             bitten: night.bitten().map(PlayerId::as_uuid),
             witch_save: night.witch_save(),
             witch_poison: night.witch_poison().map(PlayerId::as_uuid),
@@ -633,6 +653,7 @@ fn settings_view(settings: &RoomSettings, roles: RoleToggles) -> SettingsView {
             bear_tamer: roles.bear_tamer,
             elder: roles.elder,
             piper: roles.piper,
+            beast_hunter: roles.beast_hunter,
         },
         roles_customized: settings.roles_customized(),
         wolves_customized: settings.wolves_customized(),
@@ -675,6 +696,7 @@ impl From<Role> for RoleView {
             Role::BearTamer => Self::BearTamer,
             Role::Elder => Self::Elder,
             Role::Piper => Self::Piper,
+            Role::BeastHunter => Self::BeastHunter,
         }
     }
 }
@@ -691,13 +713,21 @@ impl From<SeerResult> for SeerResultView {
     }
 }
 
+impl From<TrapOutcome> for TrapOutcomeView {
+    fn from(outcome: TrapOutcome) -> Self {
+        match outcome {
+            TrapOutcome::KilledWolf => Self::KilledWolf,
+            TrapOutcome::BlockedKill => Self::BlockedKill,
+        }
+    }
+}
+
 impl From<PhaseKind> for PhaseKindView {
     fn from(kind: PhaseKind) -> Self {
         match kind {
             PhaseKind::RoleReveal => Self::RoleReveal,
             PhaseKind::Night => Self::Night,
             PhaseKind::Dawn => Self::Dawn,
-            PhaseKind::HunterShot => Self::HunterShot,
             PhaseKind::Discussion => Self::Discussion,
             PhaseKind::Vote => Self::Vote,
             PhaseKind::GameOver => Self::GameOver,
@@ -710,6 +740,8 @@ impl From<NightStep> for NightStepView {
         match step {
             NightStep::Cupid => Self::Cupid,
             NightStep::Guard => Self::Guard,
+            NightStep::BeastHunter => Self::BeastHunter,
+            NightStep::Hunter => Self::Hunter,
             NightStep::Wolves => Self::Wolves,
             NightStep::Witch => Self::Witch,
             NightStep::Seer => Self::Seer,
@@ -723,6 +755,8 @@ impl From<PromptAction> for PromptActionView {
         match action {
             PromptAction::CupidPair => Self::CupidPair,
             PromptAction::GuardProtect => Self::GuardProtect,
+            PromptAction::BeastHunterTrap => Self::BeastHunterTrap,
+            PromptAction::HunterAim => Self::HunterAim,
             PromptAction::WolfChoose => Self::WolfChoose,
             PromptAction::WitchAct => Self::WitchAct,
             PromptAction::SeerCheck => Self::SeerCheck,
@@ -784,18 +818,22 @@ mod tests {
             (json!(RoleView::BearTamer), "bear_tamer"),
             (json!(RoleView::Elder), "elder"),
             (json!(RoleView::Piper), "piper"),
+            (json!(RoleView::BeastHunter), "beast_hunter"),
+            (json!(TrapOutcomeView::KilledWolf), "killed_wolf"),
+            (json!(TrapOutcomeView::BlockedKill), "blocked_kill"),
             (json!(AlignmentView::Good), "good"),
             (json!(AlignmentView::Evil), "evil"),
             (json!(PhaseKindView::Lobby), "lobby"),
             (json!(PhaseKindView::RoleReveal), "role_reveal"),
             (json!(PhaseKindView::Night), "night"),
             (json!(PhaseKindView::Dawn), "dawn"),
-            (json!(PhaseKindView::HunterShot), "hunter_shot"),
             (json!(PhaseKindView::Discussion), "discussion"),
             (json!(PhaseKindView::Vote), "vote"),
             (json!(PhaseKindView::GameOver), "game_over"),
             (json!(NightStepView::Cupid), "cupid"),
             (json!(NightStepView::Guard), "guard"),
+            (json!(NightStepView::BeastHunter), "beast_hunter"),
+            (json!(NightStepView::Hunter), "hunter"),
             (json!(NightStepView::Wolves), "wolves"),
             (json!(NightStepView::Witch), "witch"),
             (json!(NightStepView::Seer), "seer"),
@@ -803,12 +841,16 @@ mod tests {
             (json!(PromptActionView::Ready), "ready"),
             (json!(PromptActionView::CupidPair), "cupid_pair"),
             (json!(PromptActionView::GuardProtect), "guard_protect"),
+            (
+                json!(PromptActionView::BeastHunterTrap),
+                "beast_hunter_trap",
+            ),
+            (json!(PromptActionView::HunterAim), "hunter_aim"),
             (json!(PromptActionView::WolfChoose), "wolf_choose"),
             (json!(PromptActionView::WitchAct), "witch_act"),
             (json!(PromptActionView::SeerCheck), "seer_check"),
             (json!(PromptActionView::PiperCharm), "piper_charm"),
             (json!(PromptActionView::Decoy), "decoy"),
-            (json!(PromptActionView::HunterShoot), "hunter_shoot"),
             (json!(PromptActionView::Vote), "vote"),
             (json!(WinnerView::Village), "village"),
             (json!(WinnerView::Werewolves), "werewolves"),
@@ -869,7 +911,7 @@ mod tests {
         assert_eq!(
             state["room"]["settings"]["roles"],
             json!({"seer": true, "guard": true, "witch": false, "hunter": false, "cupid": false, "half_wolf": false, "fool": false,
-                   "traitor": false, "bear_tamer": false, "elder": false, "piper": false})
+                   "traitor": false, "bear_tamer": false, "elder": false, "piper": false, "beast_hunter": false})
         );
         assert_eq!(
             state["room"]["role_setup"],
@@ -1156,6 +1198,94 @@ mod tests {
                     .all(|seen| seen["role"].is_null() || seen["id"] == json!(id.as_uuid())),
                 "không lộ vai của ai"
             );
+        }
+    }
+
+    #[test]
+    fn trap_and_hunter_target_are_seen_only_by_their_owner_and_the_spectating_host() {
+        let (mut lobby, members, mut rng) = lobby_of(7);
+        let host = members[0].player_id;
+        let patch = SettingsPatch {
+            moderator_mode: Some(ModeratorMode::HostSpectates),
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                guard: Some(false),
+                hunter: Some(true),
+                beast_hunter: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        lobby.update_settings(host, patch).expect("hợp lệ");
+        let game = lobby.start_game(host, &mut rng).expect("đủ người");
+        let mut session = GameSession::start(game, Duration::from_secs(1));
+        let holder = |session: &GameSession, role: Role| {
+            session
+                .game()
+                .seats()
+                .iter()
+                .find(|seat| seat.role == role)
+                .map(|seat| seat.id)
+                .expect("có vai này")
+        };
+        let trapper = holder(&session, Role::BeastHunter);
+        let hunter = holder(&session, Role::Hunter);
+        let witch = holder(&session, Role::Witch);
+        let prey = holder(&session, Role::Villager);
+        let skip_to = |session: &mut GameSession, rng: &mut StdRng, step: NightStep| {
+            while session.game().night().map(|night| night.step()) != Some(step) {
+                session.skip(rng).expect("bỏ qua được");
+            }
+        };
+        let knowledge = |session: &GameSession, player: PlayerId| {
+            render(&lobby, Some(session), player)["you"]["knowledge"].clone()
+        };
+
+        skip_to(&mut session, &mut rng, NightStep::BeastHunter);
+        let game = session.game_mut();
+        game.submit_night_action(trapper, NightAction::BeastHunterTrap { target: prey })
+            .expect("hợp lệ");
+        let moderator = &render(&lobby, Some(&session), host)["moderator"];
+        assert_eq!(moderator["night"]["trap_target"], json!(prey.as_uuid()));
+        assert_eq!(moderator["trap_target"], Value::Null);
+        assert_eq!(knowledge(&session, trapper)["trap_target"], Value::Null);
+
+        skip_to(&mut session, &mut rng, NightStep::Hunter);
+        session
+            .game_mut()
+            .submit_night_action(hunter, NightAction::HunterAim { target: prey })
+            .expect("hợp lệ");
+        while session.game().phase().kind() == PhaseKind::Night {
+            session.skip(&mut rng).expect("bỏ qua được");
+        }
+        let moderator = &render(&lobby, Some(&session), host)["moderator"];
+        assert_eq!(moderator["trap_target"], json!(prey.as_uuid()));
+        assert_eq!(moderator["hunter_target"], json!(prey.as_uuid()));
+
+        skip_to(&mut session, &mut rng, NightStep::Witch);
+        session
+            .game_mut()
+            .submit_night_action(
+                witch,
+                NightAction::WitchAct {
+                    save: false,
+                    poison: Some(prey),
+                },
+            )
+            .expect("hợp lệ");
+        while session.game().phase().kind() == PhaseKind::Night {
+            session.skip(&mut rng).expect("bỏ qua được");
+        }
+        for member in &members[1..] {
+            let id = member.player_id;
+            let seen = knowledge(&session, id);
+            assert_eq!(seen["trap_target"].is_null(), id != trapper);
+            assert_eq!(seen["hunter_target"].is_null(), id != hunter);
+            let outcome = if id == trapper {
+                json!("blocked_kill")
+            } else {
+                Value::Null
+            };
+            assert_eq!(seen["trap_outcome"], outcome);
         }
     }
 }

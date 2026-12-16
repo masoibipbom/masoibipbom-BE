@@ -3,4 +3,4 @@ import type { ModeratorNightView } from "./ModeratorNightView";
 import type { SeerResultView } from "./SeerResultView";
 import type { WitchView } from "./WitchView";
 
-export type ModeratorView = { lovers: [string, string] | null, witch: WitchView, guard_last_target: string | null, seer_results: Array<SeerResultView>, charmed: Array<string>, hunter: string | null, night: ModeratorNightView | null, };
+export type ModeratorView = { lovers: [string, string] | null, witch: WitchView, guard_last_target: string | null, seer_results: Array<SeerResultView>, charmed: Array<string>, hunter_target: string | null, trap_target: string | null, night: ModeratorNightView | null, };
