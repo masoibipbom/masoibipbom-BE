@@ -14,6 +14,7 @@ pub enum Role {
     Elder,
     Piper,
     BeastHunter,
+    Headhunter,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +36,14 @@ impl Role {
     }
 
     pub fn pairs_without_third_party(self) -> bool {
-        matches!(self, Self::Traitor | Self::Piper)
+        matches!(self, Self::Traitor | Self::Piper | Self::Headhunter)
+    }
+
+    pub fn starts_in_village(self) -> bool {
+        !matches!(
+            self,
+            Self::Werewolf | Self::Traitor | Self::Fool | Self::Piper | Self::Headhunter
+        )
     }
 
     pub fn loses_power_when_elder_lynched(self) -> bool {
@@ -65,6 +73,7 @@ pub struct RoleToggles {
     pub elder: bool,
     pub piper: bool,
     pub beast_hunter: bool,
+    pub headhunter: bool,
 }
 
 impl RoleToggles {
@@ -82,6 +91,7 @@ impl RoleToggles {
             (self.elder, Role::Elder),
             (self.piper, Role::Piper),
             (self.beast_hunter, Role::BeastHunter),
+            (self.headhunter, Role::Headhunter),
         ]
         .into_iter()
         .filter_map(|(on, role)| on.then_some(role))
@@ -106,6 +116,7 @@ pub struct RoleTogglesPatch {
     pub elder: Option<bool>,
     pub piper: Option<bool>,
     pub beast_hunter: Option<bool>,
+    pub headhunter: Option<bool>,
 }
 
 impl RoleTogglesPatch {
@@ -123,6 +134,7 @@ impl RoleTogglesPatch {
             elder: self.elder.unwrap_or(base.elder),
             piper: self.piper.unwrap_or(base.piper),
             beast_hunter: self.beast_hunter.unwrap_or(base.beast_hunter),
+            headhunter: self.headhunter.unwrap_or(base.headhunter),
         }
     }
 }
@@ -147,6 +159,7 @@ mod tests {
             Role::Elder,
             Role::Piper,
             Role::BeastHunter,
+            Role::Headhunter,
         ] {
             assert_eq!(role.alignment(), Alignment::Good, "{role:?}");
         }
@@ -170,6 +183,7 @@ mod tests {
             Role::Elder,
             Role::Piper,
             Role::BeastHunter,
+            Role::Headhunter,
         ]
         .into_iter()
         .filter(|role| role.loses_power_when_elder_lynched())

@@ -42,6 +42,7 @@ pub enum Cutscene {
     WinLovers,
     WinFool,
     WinPiper,
+    WinHeadhunter,
     NoWinner,
 }
 
@@ -61,6 +62,7 @@ impl Cutscene {
             Cutscene::WinLovers => 9,
             Cutscene::WinFool => 12,
             Cutscene::WinPiper => 11,
+            Cutscene::WinHeadhunter => 16,
             Cutscene::NoWinner => 7,
         }
     }
@@ -92,6 +94,7 @@ pub fn cutscenes_for(events: &[GameEvent]) -> Vec<Cutscene> {
                 Some(Winner::Lovers) => Cutscene::WinLovers,
                 Some(Winner::Fool) => Cutscene::WinFool,
                 Some(Winner::Piper) => Cutscene::WinPiper,
+                Some(Winner::Headhunter) => Cutscene::WinHeadhunter,
                 None => Cutscene::NoWinner,
             }),
             GameEvent::NightStep(_) | GameEvent::DiscussionStarted | GameEvent::VoteStarted => {}
@@ -181,7 +184,7 @@ impl GameSession {
             journal: Vec::new(),
             chats: VecDeque::new(),
         };
-        session.schedule(0);
+        session.apply_events(&[]);
         session
     }
 
@@ -516,6 +519,7 @@ mod tests {
             (Cutscene::WinLovers, "win_lovers"),
             (Cutscene::WinFool, "win_fool"),
             (Cutscene::WinPiper, "win_piper"),
+            (Cutscene::WinHeadhunter, "win_headhunter"),
             (Cutscene::NoWinner, "no_winner"),
         ];
         for (cutscene, id) in cases {
@@ -779,6 +783,7 @@ mod tests {
             (Some(Winner::Lovers), Cutscene::WinLovers),
             (Some(Winner::Fool), Cutscene::WinFool),
             (Some(Winner::Piper), Cutscene::WinPiper),
+            (Some(Winner::Headhunter), Cutscene::WinHeadhunter),
             (None, Cutscene::NoWinner),
         ];
         for (winner, expected) in cases {

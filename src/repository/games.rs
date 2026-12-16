@@ -159,6 +159,7 @@ fn settings_json(record: &GameRecord) -> Value {
             "elder": roles.elder,
             "piper": roles.piper,
             "beast_hunter": roles.beast_hunter,
+            "headhunter": roles.headhunter,
         },
         "roles_customized": settings.roles_customized(),
         "wolves": settings.wolves(count),
@@ -174,6 +175,9 @@ fn settings_json(record: &GameRecord) -> Value {
 
 fn event_json(entry: &LogEntry) -> (&'static str, Value) {
     match entry {
+        LogEntry::HeadhunterTarget { target } => {
+            ("headhunter_target", json!({ "target": target.as_uuid() }))
+        }
         LogEntry::LoversPaired { lovers, random } => (
             "lovers_paired",
             json!({ "lovers": lovers.map(PlayerId::as_uuid), "random": random }),
@@ -303,6 +307,7 @@ fn role_name(role: Role) -> &'static str {
         Role::Elder => "elder",
         Role::Piper => "piper",
         Role::BeastHunter => "beast_hunter",
+        Role::Headhunter => "headhunter",
     }
 }
 
@@ -313,6 +318,7 @@ fn winner_name(winner: Winner) -> &'static str {
         Winner::Lovers => "lovers",
         Winner::Fool => "fool",
         Winner::Piper => "piper",
+        Winner::Headhunter => "headhunter",
     }
 }
 
@@ -439,5 +445,13 @@ mod tests {
             json!({ a.as_uuid().to_string(): b.as_uuid(), b.as_uuid().to_string(): null })
         );
         assert_eq!(data["lynched"], Value::Null);
+    }
+
+    #[test]
+    fn headhunter_target_event_keeps_the_target() {
+        let target = PlayerId::generate();
+        let (kind, data) = event_json(&LogEntry::HeadhunterTarget { target });
+        assert_eq!(kind, "headhunter_target");
+        assert_eq!(data, json!({ "target": target.as_uuid() }));
     }
 }

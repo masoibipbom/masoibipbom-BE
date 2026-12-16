@@ -1088,3 +1088,61 @@ async fn bitten_hunter_drags_tonights_target_without_a_shooting_phase() {
         assert_eq!(dead, expected);
     }
 }
+
+#[tokio::test]
+async fn headhunter_wins_alone_when_the_village_lynches_the_target() {
+    let server = fast_server().await;
+    let (_, mut players) = five_connected(&server).await;
+    let states = start_with_roles(
+        &mut players,
+        json!({"guard": false, "seer": false, "headhunter": true}),
+    )
+    .await;
+    let headhunter_id = find(&players, "headhunter").id();
+    let seat = seat_of(&players, "headhunter");
+    let contract = &states[seat]["you"]["knowledge"]["headhunter"];
+    assert_eq!(contract["joined_village"], false);
+    let target = contract["target"].as_str().expect("có mục tiêu").to_owned();
+    let target_role = players
+        .iter()
+        .find(|player| player.id() == target)
+        .map(|player| player.role.as_str());
+    assert_eq!(target_role, Some("villager"));
+    for (index, state) in states.iter().enumerate() {
+        if index != seat {
+            assert_eq!(state["you"]["knowledge"]["headhunter"], Value::Null);
+        }
+    }
+
+    for player in &mut players {
+        wait_state(&mut player.socket, phase_is("vote")).await;
+        if player.id() != target {
+            send(
+                &mut player.socket,
+                json!({"type": "vote", "data": {"target": target}}),
+            )
+            .await;
+        }
+    }
+
+    for player in &mut players {
+        assert_eq!(
+            next_of(&mut player.socket, "cutscene").await["data"]["id"],
+            "lynch"
+        );
+        assert_eq!(
+            next_of(&mut player.socket, "cutscene").await["data"]["id"],
+            "win_headhunter"
+        );
+        let film = next_of(&mut player.socket, "film").await;
+        assert_eq!(
+            film["data"]["entries"][0],
+            json!({"kind": "headhunter_target", "target": target})
+        );
+        let state = wait_state(&mut player.socket, phase_is("game_over")).await;
+        assert_eq!(
+            state["phase"]["result"],
+            json!({"winner": "headhunter", "winners": [headhunter_id]})
+        );
+    }
+}

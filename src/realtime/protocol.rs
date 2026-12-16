@@ -306,6 +306,7 @@ struct RoleTogglesData {
     elder: Option<bool>,
     piper: Option<bool>,
     beast_hunter: Option<bool>,
+    headhunter: Option<bool>,
 }
 
 pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
@@ -510,6 +511,7 @@ impl From<SettingsData> for SettingsPatch {
                     elder: toggles.elder,
                     piper: toggles.piper,
                     beast_hunter: toggles.beast_hunter,
+                    headhunter: toggles.headhunter,
                 }),
             }),
             wolves: data.wolves.map(saturate_u8),
@@ -610,6 +612,7 @@ mod tests {
                         elder: None,
                         piper: Some(true),
                         beast_hunter: Some(true),
+                        headhunter: Some(true),
                     })),
                     wolves: Some(2),
                     night_step_secs: Some(20),
@@ -635,6 +638,7 @@ mod tests {
                         elder: None,
                         piper: Some(true),
                         beast_hunter: Some(true),
+                        headhunter: Some(true),
                     })),
                     wolves: Some(2),
                     night_step_secs: Some(20),

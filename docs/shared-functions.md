@@ -77,7 +77,7 @@ FE (repo `masoibipbom-FE`) không tự viết kiểu cho hợp đồng với ser
 
 ## Lịch sử ván — [src/domain/history.rs](../src/domain/history.rs), [src/service/history.rs](../src/service/history.rs), [src/repository/games.rs](../src/repository/games.rs)
 
-- **`Game::take_log()`**: lấy và xóa các `LogEntry` bộ máy luật đã ghi kể từ lần lấy trước. `GameSession::apply_events` gọi hàm này sau mỗi lần chuyển pha và gắn thời gian.
+- **`Game::take_log()`**: lấy và xóa các `LogEntry` bộ máy luật đã ghi kể từ lần lấy trước. `GameSession::apply_events` gọi hàm này lúc bắt đầu ván và sau mỗi lần chuyển pha, rồi gắn thời gian.
 - **`GameRecord::from_finished(game, room_code, timeline, nickname_of)`**: trả `None` nếu ván chưa `GameOver` hoặc thiếu nickname của một ghế. `seat` là thứ tự trong ván, không tính quản trò đứng ngoài. `GameSession::record(room_code, nickname_of)` là cách gọi từ realtime.
 - **`service::history::save_game(pool, &record) -> Result<bool, sqlx::Error>`**: ghi 3 bảng trong một transaction. Trả `false` (không lỗi) nếu `id` đã có, nên gọi lại an toàn.
 - **`service::history::spawn_writer(pool, receiver) -> JoinHandle`**: task nền nhận `GameRecord` và gọi `save_game`, thử tối đa `MAX_ATTEMPTS = 3` lần, chờ `RETRY_DELAY` × số lần. Hết lượt thì log ERROR và bỏ bản ghi.

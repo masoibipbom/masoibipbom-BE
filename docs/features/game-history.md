@@ -18,7 +18,7 @@ Mã nguồn:
 - Bản ghi ván: [domain/history.rs](../../src/domain/history.rs) (`GameRecord`, `GameId`, `EndReason`).
 - Gom nhật ký và dựng bản ghi: [realtime/game.rs](../../src/realtime/game.rs) (`GameSession::record`), [realtime/room.rs](../../src/realtime/room.rs) (`archive_game`), [realtime/mod.rs](../../src/realtime/mod.rs) (`GameArchive`).
 - Ghi DB: [service/history.rs](../../src/service/history.rs) (task nền, transaction, thử lại), [repository/games.rs](../../src/repository/games.rs) (SQL).
-- Schema: [migrations/20261214200000_create_game_history.sql](../../migrations/20261214200000_create_game_history.sql), thêm vai Bán sói ở [migrations/20261214230000_add_half_wolf.sql](../../migrations/20261214230000_add_half_wolf.sql), thêm vai và phe thắng Gã hề ở [migrations/20261215100000_add_jester.sql](../../migrations/20261215100000_add_jester.sql), thêm vai Kẻ phản bội, Người nuôi gấu, Già làng ở [migrations/20261215200000_add_traitor_bear_tamer_elder.sql](../../migrations/20261215200000_add_traitor_bear_tamer_elder.sql), thêm vai Thợ săn quái thú ở [migrations/20261216150000_add_beast_hunter.sql](../../migrations/20261216150000_add_beast_hunter.sql).
+- Schema: [migrations/20261214200000_create_game_history.sql](../../migrations/20261214200000_create_game_history.sql), thêm vai Bán sói ở [migrations/20261214230000_add_half_wolf.sql](../../migrations/20261214230000_add_half_wolf.sql), thêm vai và phe thắng Gã hề ở [migrations/20261215100000_add_jester.sql](../../migrations/20261215100000_add_jester.sql), thêm vai Kẻ phản bội, Người nuôi gấu, Già làng ở [migrations/20261215200000_add_traitor_bear_tamer_elder.sql](../../migrations/20261215200000_add_traitor_bear_tamer_elder.sql), thêm vai Thợ săn quái thú ở [migrations/20261216150000_add_beast_hunter.sql](../../migrations/20261216150000_add_beast_hunter.sql), thêm vai, phe thắng và loại nhật ký của Thợ săn người ở [migrations/20261216190000_add_headhunter.sql](../../migrations/20261216190000_add_headhunter.sql).
 
 ## Luồng xử lý
 
@@ -55,7 +55,7 @@ sequenceDiagram
 | `started_at`, `ended_at` | Lúc `start_game` và lúc vào `game_over` (UTC) |
 | `moderator_mode` | `host_plays` \| `host_spectates` \| `auto` |
 | `settings` | JSONB cài đặt lúc chơi: các trường như `room.settings` của giao thức, `roles` là bộ vai và `wolves` là số Sói đã áp dụng cho số người chơi thật (`wolves`, `wolves_customized` có từ 2026-12-15, ván cũ không có) |
-| `winner` | `village` \| `werewolves` \| `lovers` \| `fool` \| `piper` \| `NULL` (không ai thắng). Kẻ phản bội thắng cùng `werewolves`, không có giá trị riêng |
+| `winner` | `village` \| `werewolves` \| `lovers` \| `fool` \| `piper` \| `headhunter` \| `NULL` (không ai thắng). Kẻ phản bội thắng cùng `werewolves`, không có giá trị riêng |
 | `ended_by` | `rules` (luật kết thúc ván) \| `moderator` (`end_game`). `moderator` thì `winner` luôn `NULL` |
 | `nights` | Số đêm đã bắt đầu |
 | `player_count` | Số người chơi, không tính quản trò đứng ngoài |
@@ -68,7 +68,7 @@ Khóa `(game_id, seat)`. `seat` là thứ tự trong ván, bắt đầu từ 0, 
 | --- | --- |
 | `player_id` | Id phiên trong phòng. Không phải tài khoản: cùng một người ở hai phòng có hai id khác nhau |
 | `nickname` | Nickname lúc chơi |
-| `role` | `werewolf`, `villager`, `seer`, `guard`, `witch`, `hunter`, `cupid`, `half_wolf`, `fool`, `traitor`, `bear_tamer`, `elder`, `piper`, `beast_hunter` |
+| `role` | `werewolf`, `villager`, `seer`, `guard`, `witch`, `hunter`, `cupid`, `half_wolf`, `fool`, `traitor`, `bear_tamer`, `elder`, `piper`, `beast_hunter`, `headhunter` |
 | `turned` | Bán sói đã hóa Sói lúc hết ván. Chỉ có thể `true` khi `role = half_wolf` |
 | `alive_at_end`, `is_lover`, `won` | Còn sống lúc hết ván, là người yêu, nằm trong danh sách thắng |
 
@@ -78,6 +78,7 @@ Khóa `(game_id, seq)`, `seq` tăng dần từ 0 theo thứ tự xảy ra. Mọi
 
 | `kind` | Khi nào | `data` |
 | --- | --- | --- |
+| `headhunter_target` | Lúc ván bắt đầu, chỉ khi có Thợ săn người | `{"target": player}`. Mục tiêu máy chọn lúc chia vai. Việc về phe Dân không ghi riêng, suy ra từ `deaths`: mục tiêu chết với `cause` khác `lynched` (từ 2026-12-16) |
 | `lovers_paired` | Hết bước Cupid, đã có cặp đôi | `{"lovers": [a, b], "random": bool}`. `random` là máy ghép do Cupid không chọn |
 | `night_resolved` | Trời sáng | `{"night", "guard_target", "trap_target", "hunter_target", "wolf_choices": {wolf: target}, "bitten", "witch_saved", "witch_poison", "seer_check": {"target", "alignment"} \| null, "turned", "elder_survived", "bear_growl", "charmed": [player], "trapped_wolf", "trap_saved", "deaths"}`. `trap_target` là bẫy đặt đêm đó, canh từ đêm sau; `hunter_target` là mục tiêu của Thợ săn lúc tổng kết đêm, `null` khi Thợ săn đã chết từ trước hoặc mất năng lực; `trapped_wolf` là Sói chết vì bẫy; `trap_saved` là người được bẫy cứu khỏi đòn không phải của Sói (bốn trường này có từ 2026-12-16, ván cũ không có). `charmed` là những người bị mê hoặc đêm đó, rỗng nếu không có (từ 2026-12-16, ván cũ không có trường này); `guard_target` và `seer_check` gồm cả lựa chọn do máy chọn thay khi hết giờ (từ 2026-12-16), không có cờ phân biệt; `wolf_choices` là lựa chọn cuối của từng Sói, gồm cả Bán sói đã hóa; `bitten` chỉ có khi Sói thống nhất; `turned` là Bán sói vừa hóa Sói đêm đó, `null` nếu không có; `elder_survived` là Già làng vừa sống sót qua lần bị cắn trúng đầu tiên, `null` nếu không có; `bear_growl` là sáng đó gấu có gầm không (từ 2026-12-15, ván cũ không có hai trường này) |
 | `vote_resolved` | Hết pha bỏ phiếu | `{"day", "votes": {voter: target \| null}, "lynched", "powers_lost", "deaths"}`. `day` bằng số đêm đã qua; người không bỏ phiếu không có trong `votes`; `powers_lost` là `true` khi người bị treo là Già làng, phe Dân mất năng lực từ lúc này (từ 2026-12-15, ván cũ không có) |
@@ -94,6 +95,7 @@ Không ghi (Claude chọn): thao tác giả (ai nghi ai), câu chat, ai sẵn s�
 - Migration [`20261216100000_add_piper.sql`](../../migrations/20261216100000_add_piper.sql) thêm vai và phe thắng `piper`, cũng phải có trên DB **trước khi** BE mới ghi ván có Kẻ thổi sáo. Chưa chạy trên DB nào (2026-12-16).
 - Migration [`20261216110000_rename_jester_to_fool.sql`](../../migrations/20261216110000_rename_jester_to_fool.sql) đổi tên mã của Gã hề từ `jester` sang `fool` (anh trai chốt ngày 2026-12-16), kể cả ván đã lưu: cột `role`, cột `winner` và khóa `roles.jester` trong `games.settings`. Phải chạy cùng lúc với việc đổi sang BE mới: BE cũ ghi `jester` và BE mới ghi `fool`, bản không khớp với DB sẽ không lưu được ván có Gã hề. Chưa chạy trên DB nào (2026-12-16).
 - Migration [`20261216150000_add_beast_hunter.sql`](../../migrations/20261216150000_add_beast_hunter.sql) thêm vai `beast_hunter`, phải có trên DB **trước khi** BE mới ghi ván có vai này. Chưa chạy trên DB nào (2026-12-16).
+- Migration [`20261216190000_add_headhunter.sql`](../../migrations/20261216190000_add_headhunter.sql) thêm vai và phe thắng `headhunter`, cùng `kind = 'headhunter_target'` của `game_events`. Phải có trên DB **trước khi** BE mới ghi ván có Thợ săn người. Chưa chạy trên DB nào (2026-12-16).
 
 ## Kiểm thử
 
@@ -107,6 +109,7 @@ Không ghi (Claude chọn): thao tác giả (ai nghi ai), câu chat, ai sẵn s�
   - ván Gã hề thắng lưu đúng `winner = 'fool'` và vai `fool`.
   - vai `traitor`, `bear_tamer`, `elder`, `beast_hunter` được `CHECK` của `role` chấp nhận (`beast_hunter` thêm ngày 2026-12-16, chưa chạy).
   - ván Kẻ thổi sáo thắng lưu đúng `winner = 'piper'` và vai `piper` (viết ngày 2026-12-16, chưa chạy).
+  - ván Thợ săn người thắng lưu đúng `winner = 'headhunter'`, vai `headhunter` và mục nhật ký `headhunter_target` (viết ngày 2026-12-16, chưa chạy).
   - Mỗi test tự xóa ván nó tạo (`ON DELETE CASCADE` xóa luôn người chơi và nhật ký).
 
 ## Giới hạn

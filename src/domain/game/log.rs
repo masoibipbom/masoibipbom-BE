@@ -11,6 +11,9 @@ use super::{
     reason = "mỗi ván chỉ có vài chục mục và mục đêm chiếm đa số"
 )]
 pub enum LogEntry {
+    HeadhunterTarget {
+        target: PlayerId,
+    },
     LoversPaired {
         lovers: [PlayerId; 2],
         random: bool,

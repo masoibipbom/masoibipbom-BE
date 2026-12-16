@@ -180,9 +180,13 @@ impl Game {
             }));
         }
         if wolves == 0 {
+            let headhunter_joined = self
+                .headhunter
+                .is_some_and(|contract| contract.joined_village);
             return Some(self.result(Winner::Village, |seat| {
                 !seat.sides_with_wolves()
-                    && !matches!(seat.role, Role::Fool | Role::Piper)
+                    && (seat.role.starts_in_village()
+                        || (seat.role == Role::Headhunter && headhunter_joined))
                     && !in_cross(seat.id)
                     && !(cross.is_some() && seat.role == Role::Cupid)
             }));
@@ -200,6 +204,12 @@ impl Game {
             }
             self.mark_dead(death.player);
             deaths.push(death);
+            if let Some(contract) = &mut self.headhunter
+                && contract.target == death.player
+                && death.cause != DeathCause::Lynched
+            {
+                contract.joined_village = true;
+            }
             if self.role_of(death.player) == Some(Role::Hunter)
                 && let Some(target) = self.hunter_target()
             {
@@ -255,6 +265,7 @@ impl Game {
             return Ok(events);
         };
 
+        let paid_headhunter = self.headhunter_paid_by(player);
         let elder_lynched = self.role_of(player) == Some(Role::Elder);
         if elder_lynched {
             self.powers_lost = true;
@@ -278,14 +289,28 @@ impl Game {
             player,
             deaths: report.deaths,
         }];
-        if self.role_of(player) == Some(Role::Fool) {
-            let result = self.result(Winner::Fool, |seat| seat.id == player);
+        let lone_winner = if self.role_of(player) == Some(Role::Fool) {
+            Some((Winner::Fool, player))
+        } else {
+            paid_headhunter.map(|headhunter| (Winner::Headhunter, headhunter))
+        };
+        if let Some((winner, winner_id)) = lone_winner {
+            let result = self.result(winner, |seat| seat.id == winner_id);
             self.phase = Phase::GameOver(result.clone());
             events.push(GameEvent::GameOver(result));
             return Ok(events);
         }
         events.extend(self.finish_or_fall_night()?);
         Ok(events)
+    }
+
+    fn headhunter_paid_by(&self, lynched: PlayerId) -> Option<PlayerId> {
+        self.headhunter
+            .filter(|contract| contract.target == lynched)?;
+        self.seats
+            .iter()
+            .find(|seat| seat.alive && seat.role == Role::Headhunter)
+            .map(|seat| seat.id)
     }
 
     fn finish_if_won(&mut self) -> Option<GameEvent> {
@@ -345,7 +370,11 @@ mod tests {
     use rand::{SeedableRng, rngs::StdRng};
 
     use super::*;
-    use crate::domain::game::{night::NightAction, settings::RoomSettings, state::SeerResult};
+    use crate::domain::game::{
+        night::NightAction,
+        settings::RoomSettings,
+        state::{HeadhunterContract, SeerResult},
+    };
 
     fn rng() -> StdRng {
         StdRng::seed_from_u64(11)
@@ -1432,5 +1461,215 @@ mod tests {
             Some(Some(Winner::Werewolves)),
             "chỉ còn cặp đôi Sói và Kẻ thổi sáo thì Sói thắng"
         );
+    }
+
+    const WITH_HEADHUNTER: [Role; 7] = [
+        Role::Headhunter,
+        Role::Werewolf,
+        Role::Villager,
+        Role::Hunter,
+        Role::Cupid,
+        Role::Villager,
+        Role::Elder,
+    ];
+    const MARK: usize = 2;
+
+    fn contract_on(roles: &[Role], target: usize) -> (Game, Vec<PlayerId>) {
+        let (mut game, ids) = game(roles);
+        game.headhunter = Some(HeadhunterContract {
+            target: ids[target],
+            joined_village: false,
+        });
+        (game, ids)
+    }
+
+    fn joined_village(game: &Game) -> bool {
+        game.headhunter().expect("có Thợ săn người").joined_village
+    }
+
+    fn lynch(game: &mut Game, target: PlayerId) -> Vec<GameEvent> {
+        start_vote(game);
+        vote_all(game, target);
+        game.advance(&mut rng()).expect("hợp lệ")
+    }
+
+    fn headhunter_alone(ids: &[PlayerId]) -> Option<GameResult> {
+        Some(GameResult {
+            winner: Some(Winner::Headhunter),
+            winners: vec![ids[0]],
+        })
+    }
+
+    #[test]
+    fn lynching_the_target_hands_the_headhunter_a_lone_win() {
+        let (mut game, ids) = contract_on(&WITH_HEADHUNTER, MARK);
+        let events = lynch(&mut game, ids[MARK]);
+        assert_eq!(events[0], lynched(&[(ids[MARK], DeathCause::Lynched)]));
+        assert_eq!(winner(&events).cloned(), headhunter_alone(&ids));
+        assert_eq!(game.phase().kind(), PhaseKind::GameOver);
+        assert!(!joined_village(&game));
+    }
+
+    #[test]
+    fn lynching_someone_else_keeps_the_game_going() {
+        let (mut game, ids) = contract_on(&WITH_HEADHUNTER, MARK);
+        let events = lynch(&mut game, ids[5]);
+        assert_eq!(winner(&events), None);
+        assert!(!joined_village(&game));
+    }
+
+    #[test]
+    fn dead_headhunter_gets_nothing_from_the_lynch() {
+        let (mut game, ids) = contract_on(&WITH_HEADHUNTER, MARK);
+        game.mark_dead(ids[0]);
+        let events = lynch(&mut game, ids[MARK]);
+        assert_eq!(winner(&events), None);
+        let events = lynch(&mut game, ids[1]);
+        let result = winner(&events).expect("hết Sói");
+        assert_eq!(result.winner, Some(Winner::Village));
+        assert!(!result.winners.contains(&ids[0]));
+    }
+
+    #[test]
+    fn headhunter_dragged_down_by_the_lynched_target_still_wins() {
+        let (mut game, ids) = contract_on(&WITH_HEADHUNTER, 3);
+        game.hunter_target = Some(ids[0]);
+        let events = lynch(&mut game, ids[3]);
+        assert!(!game.is_alive(ids[0]));
+        assert_eq!(winner(&events).cloned(), headhunter_alone(&ids));
+
+        let (mut game, ids) = contract_on(&WITH_HEADHUNTER, MARK);
+        game.lovers = Some([ids[0], ids[MARK]]);
+        let events = lynch(&mut game, ids[MARK]);
+        assert!(!game.is_alive(ids[0]));
+        assert_eq!(winner(&events).cloned(), headhunter_alone(&ids));
+    }
+
+    #[test]
+    fn lynched_target_beats_every_other_win_condition() {
+        let (mut game, ids) = contract_on(&WITH_HEADHUNTER, MARK);
+        game.lovers = Some([ids[1], ids[MARK]]);
+        let events = lynch(&mut game, ids[MARK]);
+        assert!(!game.is_alive(ids[1]), "Sói chết theo nên làng hết Sói");
+        assert_eq!(winner(&events).cloned(), headhunter_alone(&ids));
+    }
+
+    #[test]
+    fn lynched_elder_target_still_pays_the_headhunter() {
+        let (mut game, ids) = contract_on(&WITH_HEADHUNTER, 6);
+        let events = lynch(&mut game, ids[6]);
+        assert_eq!(winner(&events).cloned(), headhunter_alone(&ids));
+    }
+
+    #[test]
+    fn target_dying_any_other_way_sends_the_headhunter_to_the_village() {
+        for cause in [
+            DeathCause::Bitten,
+            DeathCause::Poisoned,
+            DeathCause::Heartbreak,
+            DeathCause::Shot,
+        ] {
+            let (mut game, ids) = contract_on(&WITH_HEADHUNTER, MARK);
+            game.kill(
+                vec![Death {
+                    player: ids[MARK],
+                    cause,
+                }],
+                None,
+            );
+            assert!(joined_village(&game), "{cause:?}");
+            game.mark_dead(ids[0]);
+            let events = lynch(&mut game, ids[1]);
+            let result = winner(&events).expect("hết Sói");
+            assert_eq!(result.winner, Some(Winner::Village));
+            assert!(
+                result.winners.contains(&ids[0]),
+                "thắng cùng Dân dù đã chết"
+            );
+        }
+    }
+
+    #[test]
+    fn target_dragged_by_day_sends_the_headhunter_to_the_village() {
+        let (mut game, ids) = contract_on(&WITH_HEADHUNTER, MARK);
+        game.hunter_target = Some(ids[MARK]);
+        let events = lynch(&mut game, ids[3]);
+        assert!(!game.is_alive(ids[MARK]));
+        assert_eq!(winner(&events), None);
+        assert!(joined_village(&game));
+
+        let (mut game, ids) = contract_on(&WITH_HEADHUNTER, MARK);
+        game.lovers = Some([ids[MARK], ids[5]]);
+        let events = lynch(&mut game, ids[5]);
+        assert!(!game.is_alive(ids[MARK]));
+        assert_eq!(winner(&events), None);
+        assert!(joined_village(&game));
+    }
+
+    #[test]
+    fn living_headhunter_loses_with_the_target_when_the_village_wins() {
+        let (mut game, ids) = contract_on(&WITH_HEADHUNTER, MARK);
+        let events = lynch(&mut game, ids[1]);
+        let result = winner(&events).expect("hết Sói");
+        assert!(game.is_alive(ids[0]));
+        assert_eq!(result.winner, Some(Winner::Village));
+        assert_eq!(result.winners, ids[2..].to_vec());
+    }
+
+    #[test]
+    fn headhunter_counts_as_a_non_wolf_for_the_wolves_win() {
+        let (mut game, ids) = contract_on(&WITH_HEADHUNTER, MARK);
+        for &dead in &ids[3..] {
+            game.mark_dead(dead);
+        }
+        assert_eq!(game.check_win(), None, "1 Sói, 2 người khác");
+        game.mark_dead(ids[MARK]);
+        assert_eq!(
+            game.check_win(),
+            Some(GameResult {
+                winner: Some(Winner::Werewolves),
+                winners: vec![ids[1]],
+            })
+        );
+    }
+
+    #[test]
+    fn headhunter_lovers_stay_on_their_own_sides() {
+        let (mut game, ids) = contract_on(&WITH_HEADHUNTER, MARK);
+        game.lovers = Some([ids[0], ids[1]]);
+        assert_eq!(game.cross_faction_lovers(), None);
+        game.headhunter = Some(HeadhunterContract {
+            target: ids[MARK],
+            joined_village: true,
+        });
+        assert_eq!(game.cross_faction_lovers(), None);
+        for &dead in &ids[2..] {
+            game.mark_dead(dead);
+        }
+        assert_eq!(
+            game.check_win().map(|result| result.winner),
+            Some(Some(Winner::Werewolves))
+        );
+    }
+
+    #[test]
+    fn target_that_turned_into_a_wolf_is_still_the_target() {
+        let roles = [
+            Role::Headhunter,
+            Role::Werewolf,
+            Role::HalfWolf,
+            Role::Villager,
+            Role::Villager,
+            Role::Villager,
+        ];
+        let (mut game, ids) = contract_on(&roles, 2);
+        let mut rng = rng();
+        game.submit_night_action(ids[1], NightAction::WolfChoose { target: ids[2] })
+            .expect("hợp lệ");
+        game.advance(&mut rng).expect("trời sáng");
+        assert!(game.is_wolf(ids[2]));
+        assert!(!joined_village(&game), "hóa Sói là chưa chết");
+        let events = lynch(&mut game, ids[2]);
+        assert_eq!(winner(&events).cloned(), headhunter_alone(&ids));
     }
 }

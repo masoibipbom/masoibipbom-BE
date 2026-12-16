@@ -1,13 +1,12 @@
 # Kế hoạch: thêm Thợ săn quái thú, đổi cách chơi Thợ săn
 
-> **Trạng thái (2026-12-16): BE đã code xong, chưa commit. FE chưa làm.** Anh trai duyệt hết 13 đề xuất và yêu cầu đổi luôn cách chơi Thợ săn. Luật đã chuyển sang [game-rules.md](../game-rules.md), giao thức ở [realtime-protocol.md](../features/realtime-protocol.md), nhật ký ở [game-history.md](../features/game-history.md) và [truth-film.md](../features/truth-film.md); các tài liệu đó là nguồn chính, file này chỉ còn để theo dõi phần còn lại. Xong hết thì xóa file này.
+> **Trạng thái (2026-12-16): BE đã code xong và commit trên nhánh `dev`. FE đã code xong, chưa commit; đã chơi thử 2 ván trên trình duyệt, chưa thử trên iPhone thật.** Anh trai duyệt hết 13 đề xuất và yêu cầu đổi luôn cách chơi Thợ săn. Luật đã chuyển sang [game-rules.md](../game-rules.md), giao thức ở [realtime-protocol.md](../features/realtime-protocol.md), nhật ký ở [game-history.md](../features/game-history.md) và [truth-film.md](../features/truth-film.md); các tài liệu đó là nguồn chính, file này chỉ còn để theo dõi phần còn lại. Xong hết thì xóa file này.
 
 ## Việc còn lại
 
 1. Chạy migration `20261216150000_add_beast_hunter.sql` trên DB trước khi BE mới ghi ván có vai này. Chưa chạy trên DB nào, cần anh trai cho phép.
 2. Chạy `cargo test -- --ignored` (ghi vào DB, cần anh trai cho phép).
-3. Làm [phần FE](#fe-repo-masoibipbom-fe).
-4. Đưa BE và FE lên **cùng lúc**: bản này bỏ lệnh `hunter_shoot` và pha `hunter_shot`, mà Thợ săn có trong bộ gợi ý, nên FE cũ không chơi được ván có Thợ săn.
+3. Đưa BE và FE lên **cùng lúc**: bản này bỏ lệnh `hunter_shoot` và pha `hunter_shot`, mà Thợ săn có trong bộ gợi ý, nên FE cũ không chơi được ván có Thợ săn.
 
 Mã vai: `beast_hunter`. Tên này tách hẳn với Thợ săn đang có (`hunter`).
 
@@ -61,6 +60,8 @@ Các hệ quả Claude tự suy ra, **chờ anh trai xác nhận**:
 - Gấu gầm xét sau khi Thợ săn kéo người, nên Sói sát bên bị kéo chết trong đêm thì gấu không gầm.
 
 ## FE (repo `masoibipbom-FE`)
+
+Đã làm xong ngày 2026-12-16. Những gì đã xem và chưa xem ghi ở `docs/features/in-game.md` của repo FE.
 
 - Chạy `pnpm sync:protocol` để lấy kiểu mới.
 - Thợ săn: bỏ pha `hunter_shot`, lệnh `hunter_shoot` và `moderator.hunter`; thêm màn chọn `hunter_aim` ở bước `hunter`, khóa chính mình, hiện `you.knowledge.hunter_target` đang giữ; sửa mô tả vai trong thư viện. Cutscene `hunter_shot` vẫn dùng, nhưng chỉ phát ban ngày.

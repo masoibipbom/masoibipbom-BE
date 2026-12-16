@@ -1,6 +1,6 @@
 # Prompt tạo video cutscene
 
-Hướng dẫn và prompt để tạo bằng AI 14 video cutscene của game, sao cho mọi video cùng một thế giới, một tông màu và một kiểu quay. Quy cách kỹ thuật và luật ẩn thông tin lấy từ [game-rules.md](game-rules.md#âm-thanh-và-cutscene). Danh sách `cutscene.id` lấy từ [realtime-protocol.md](features/realtime-protocol.md#sự-kiện-server-gửi-xuống).
+Hướng dẫn và prompt để tạo bằng AI 15 video cutscene của game, sao cho mọi video cùng một thế giới, một tông màu và một kiểu quay. Quy cách kỹ thuật và luật ẩn thông tin lấy từ [game-rules.md](game-rules.md#âm-thanh-và-cutscene). Danh sách `cutscene.id` lấy từ [realtime-protocol.md](features/realtime-protocol.md#sự-kiện-server-gửi-xuống).
 
 Anh trai chốt ngày 2026-12-14:
 
@@ -11,7 +11,7 @@ Anh trai chốt ngày 2026-12-14:
 
 Anh trai chốt ngày 2026-12-15: thêm video thứ 13 là `win_fool` cho Gã hề.
 
-Anh trai chốt ngày 2026-12-16: thêm video thứ 14 là `win_piper` cho Kẻ thổi sáo.
+Anh trai chốt ngày 2026-12-16: thêm video thứ 14 là `win_piper` cho Kẻ thổi sáo. Cùng ngày chốt thêm video thứ 15 là `win_headhunter` cho Thợ săn người, luật ở [game-rules.md](game-rules.md#mục-tiêu-của-thợ-săn-người).
 
 Prompt viết bằng tiếng Anh vì các công cụ AI tạo video hiểu tiếng Anh chính xác nhất. Phần giải thích bằng tiếng Việt.
 
@@ -104,7 +104,7 @@ text, letters, subtitles, captions, watermark, logo, modern objects, cars, elect
 3. **Cố định thiết lập.** Cùng một công cụ, cùng một model, cùng tỉ lệ 9:16, cùng độ phân giải. Công cụ có `seed` thì dùng một seed cho cả bộ.
 4. **Dán khối style nguyên văn** và negative prompt chung cho mọi video.
 5. **Tạo nhiều bản rồi chọn.** Mỗi video tạo 3–4 bản, chọn bản hợp tông nhất với các video đã chọn trước. Xếp các video cạnh nhau để so.
-6. **Chỉnh màu đồng bộ lần cuối.** Áp **một LUT/preset màu** giống nhau cho cả 14 video (ví dụ trong CapCut hoặc DaVinci Resolve) để xóa chênh lệch nhỏ còn lại.
+6. **Chỉnh màu đồng bộ lần cuối.** Áp **một LUT/preset màu** giống nhau cho cả 15 video (ví dụ trong CapCut hoặc DaVinci Resolve) để xóa chênh lệch nhỏ còn lại.
 7. **Âm thanh.** Công cụ không tự sinh tiếng thì ghép nhạc và tiếng động theo dòng `Audio` của từng video. Giữ âm lượng các video ngang nhau, khoảng −14 LUFS.
 
 ## 5. Prompt từng video
@@ -273,6 +273,20 @@ Audio: a crooked music-box waltz, tiny jingling bells, a faint echoing chuckle, 
 ```text
 SCENE: Deep blue night in the foggy village square under a huge full moon. A lone hooded piper in a long tattered cloak, seen only from behind as a silhouette, walks slowly past the old stone well playing a slender wooden flute. Thin glowing ribbons of soft gold light (#F4C97A) drift out of the flute like visible music and curl through the fog toward the houses. Doors open by themselves, and hooded villagers, seen from behind, step out in a dreamlike trance, each with a faint golden thread of light floating around their shoulders. They follow the piper in one long slow procession whose end is lost in the fog, along the forest path into the pine trees. The lanterns go dark one by one as the procession passes, until only the drifting golden ribbons remain above the empty square. Slow tracking shot behind the piper, then a slow crane-up revealing the procession vanishing into the misty forest.
 Audio: a haunting solo wooden flute melody, hypnotic and slow, soft footsteps moving in perfect unison, a low string drone, wind through the pines; the flute fades into the distance and ends on one unresolved note.
+```
+
+### 5.15 `win_headhunter`: Thợ săn người thắng
+
+- **Trạng thái (2026-12-16):** chưa có video. Server đang chờ tạm 16 giây; có file thì đo lại và sửa `Cutscene::secs`.
+- **Khi phát:** ván kết thúc vì làng treo cổ đúng mục tiêu của Thợ săn người. Phát sau `lynch` (và `lover_died`, `hunter_shot` nếu có).
+- **Độ dài gợi ý:** 10 giây.
+- **Cảm giác:** lạnh lùng, tính toán, xong việc thì nhận tiền, cả làng không hề hay biết.
+- **Bối cảnh:** trong quán rượu của làng, thay cho cảnh quảng trường ở bản đầu (anh trai chốt ngày 2026-12-16). Quán là một ngôi nhà trong cùng ngôi làng: gỗ sẫm, đèn lồng, sương xanh ngoài cửa sổ.
+- **Lưu ý:** Thợ săn người quay lưng về máy quay, người đưa tiền chìm trong bóng tối dưới mũ trùm. Chân dung trên giấy không có mặt, không có chữ. Không nhắc tới cách chết và không có vũ khí.
+
+```text
+SCENE: Night inside the village's small old tavern: dark timber beams, rough wooden tables, hanging lanterns, a low stone hearth, pipe smoke drifting through warm amber light (#E8A33D), cold blue moonlit fog (#1C3A5E) pressing against the small windows. In the far corner, a lone figure in a long charcoal-black leather coat with a high collar and deep hood sits at a candlelit table, seen from behind over the shoulder, face never visible. One gloved hand holds an old parchment with a simple painted portrait of an anonymous hooded figure with no facial features. The figure calmly lowers one corner of the parchment into the candle flame; it curls into glowing amber embers and the last piece falls as ash into a pewter dish. From the shadows across the table, a second hooded stranger, face lost in darkness, slowly slides a small heavy leather pouch of gold coins over the worn wood. The gloved hand closes over the pouch and draws it back into the dark coat. In the blurred background a few hooded villagers keep drinking by the hearth with their backs turned, noticing nothing. Slow push-in over the figure's shoulder from the burning parchment to the pouch, ending on the candle going out with a thin ribbon of smoke.
+Audio: soft clinking of wooden cups, a creaking chair, a crackling hearth, soft hiss of burning paper, a slow cold low cello motif, the heavy clink of coins sliding on wood; everything fades out and one deep bell note closes the scene.
 ```
 
 ## 6. Xuất file đúng quy cách

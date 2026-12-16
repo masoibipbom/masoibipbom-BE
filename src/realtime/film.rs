@@ -68,6 +68,9 @@ enum FilmEntry {
         phrase: ChatPhrase,
         at_night: bool,
     },
+    HeadhunterTarget {
+        target: Uuid,
+    },
     LoversPaired {
         lovers: [Uuid; 2],
         random: bool,
@@ -151,6 +154,9 @@ impl From<&FilmChat> for FilmEntry {
 impl From<&LogEntry> for FilmEntry {
     fn from(entry: &LogEntry) -> Self {
         match entry {
+            LogEntry::HeadhunterTarget { target } => Self::HeadhunterTarget {
+                target: target.as_uuid(),
+            },
             LogEntry::LoversPaired { lovers, random } => Self::LoversPaired {
                 lovers: lovers.map(PlayerId::as_uuid),
                 random: *random,
@@ -426,5 +432,42 @@ mod tests {
         assert_eq!(value["entries"][0]["deaths"], json!([]));
         assert_eq!(value["entries"][1]["kind"], "vote");
         assert_eq!(value["entries"][1]["powers_lost"], true);
+    }
+
+    #[test]
+    fn headhunter_target_opens_the_film_before_first_night_chats() {
+        use crate::{
+            domain::game::{
+                role::RoleTogglesPatch,
+                settings::{RolesPatch, RoomSettings, SettingsPatch},
+                state::Game,
+            },
+            realtime::game::GameSession,
+        };
+        use rand::{SeedableRng, rngs::StdRng};
+
+        let players: Vec<PlayerId> = (0..6).map(|_| PlayerId::generate()).collect();
+        let mut settings = RoomSettings::default();
+        let patch = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                headhunter: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        settings.apply(patch, 6).expect("hợp lệ");
+        let game =
+            Game::start(&players, settings, &mut StdRng::seed_from_u64(4)).expect("đủ người");
+        let target = game.headhunter().expect("có mục tiêu").target;
+        let mut session = GameSession::start(game, std::time::Duration::from_secs(1));
+        session.remember_chat(players[0], ChatPhrase::TrustMe);
+        session.end().expect("kết thúc được");
+        let film = session.film(Vec::new()).expect("ván đã xong");
+        let value = serde_json::to_value(film).expect("serialize được");
+        assert_eq!(
+            value["entries"][0],
+            json!({"kind": "headhunter_target", "target": target.as_uuid()})
+        );
+        assert_eq!(value["entries"][1]["kind"], "chat");
     }
 }

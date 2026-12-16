@@ -364,3 +364,51 @@ async fn piper_win_is_saved() {
     );
     assert_eq!(winners, [("piper".to_owned(),)]);
 }
+
+#[tokio::test]
+#[ignore = "cần PostgreSQL: đặt TEST_DATABASE_URL"]
+async fn headhunter_win_and_target_are_saved() {
+    let pool = test_pool().await;
+    let mut record = sample_record();
+    record.winner = Some(Winner::Headhunter);
+    for player in &mut record.players {
+        player.won = player.seat == 3;
+        if player.won {
+            player.role = Role::Headhunter;
+        }
+    }
+    let target = record.players[4].player;
+    record.events.insert(
+        0,
+        LoggedEntry {
+            at: record.started_at,
+            entry: LogEntry::HeadhunterTarget { target },
+        },
+    );
+    let id = record.id.as_uuid();
+
+    let saved = save_game(&pool, &record).await;
+    let game = game_row(&pool, id).await;
+    let winners: Vec<(String,)> =
+        sqlx::query_as("SELECT role FROM game_players WHERE game_id = $1 AND won")
+            .bind(id)
+            .fetch_all(&pool)
+            .await
+            .expect("đọc game_players");
+    let events: Vec<(String,)> = sqlx::query_as(
+        "SELECT data ->> 'target' FROM game_events WHERE game_id = $1 AND kind = 'headhunter_target'",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .expect("đọc game_events");
+    delete_game(&pool, id).await;
+
+    assert!(saved.expect("ghi được"));
+    assert_eq!(
+        game.and_then(|(_, winner, ..)| winner).as_deref(),
+        Some("headhunter")
+    );
+    assert_eq!(winners, [("headhunter".to_owned(),)]);
+    assert_eq!(events, [(target.as_uuid().to_string(),)]);
+}

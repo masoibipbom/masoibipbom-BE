@@ -26,6 +26,7 @@ Message `film` được gửi:
   "data": {
     "players": [{ "id": "…", "nickname": "Bình", "seat": 1, "role": "werewolf" }],
     "entries": [
+      { "kind": "headhunter_target", "target": "…" },
       { "kind": "chat", "player": "…", "phrase": "trust_me", "at_night": true },
       { "kind": "lovers_paired", "lovers": ["…", "…"], "random": false },
       {
@@ -46,6 +47,7 @@ Message `film` được gửi:
 
 - `players` chỉ gồm người chơi, không có quản trò đứng ngoài. `seat` giống `state.players[].seat`.
 - `role` là vai lúc chia. Bán sói hóa Sói từ mục `night` có `turned` là người đó. Già làng sống sót qua lần cắn đầu từ mục `night` có `elder_survived` là người đó; gấu gầm sáng nào thì mục `night` đó có `bear_growl: true`; `charmed` của mục `night` là những người Kẻ thổi sáo mê hoặc đêm đó; `trapped_wolf` là Sói chết vì bẫy và `trap_saved` là người được bẫy cứu khỏi đòn không phải của Sói; làng treo Già làng thì mục `vote` có `powers_lost: true`.
+- `headhunter_target` là mục tiêu của Thợ săn người, chỉ có khi ván có vai này và luôn là mục **đầu tiên**. Thợ săn người về phe Dân từ mục `night` hoặc `vote` có mục tiêu trong `deaths` với `cause` khác `lynched`.
 - Không còn mục `hunter_shot` (bỏ ngày 2026-12-16): người bị Thợ săn kéo theo nằm trong `deaths` của mục `night` hoặc `vote`, với `cause` là `shot`, ngay sau Thợ săn trong mục `vote`; mục `night` xếp `deaths` theo ghế.
 - `entries` xếp theo thứ tự xảy ra. Câu chat nằm giữa hai sự kiện mà nó được gửi ở giữa; `at_night` là `true` khi gửi trong pha `night`.
 - Ý nghĩa các trường còn lại giống nhật ký ở [game-history.md](game-history.md#game_events).
@@ -64,7 +66,7 @@ Không thêm bảng hay migration. Chat và ai nghi ai chỉ nằm trong RAM t�
 
 Không cần DB:
 
-- `cargo test --lib`: thứ tự chat xen giữa sự kiện, hình dạng mục `night`, Già làng sống sót và mất năng lực trong phim.
+- `cargo test --lib`: thứ tự chat xen giữa sự kiện, hình dạng mục `night`, Già làng sống sót và mất năng lực trong phim, mục tiêu của Thợ săn người đứng trước chat đêm 1.
 - `cargo test --test game`: phim của ván đủ và ván bị `end_game`, gửi lại khi kết nối lại, chat sau hết ván không lọt vào.
 
 ## Giới hạn
