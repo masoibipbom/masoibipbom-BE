@@ -206,4 +206,5 @@ Lộ trình anh trai chốt ngày 2026-12-14:
   - Tổng kết đêm: người bị cắn chết nếu không được Bảo vệ đỡ và không được Phù thủy cứu, trừ Bán sói chưa hóa (hóa Sói) và Già làng chưa từng bị cắn trúng (sống sót); người bị đầu độc luôn chết; sau đó xử lý người yêu chết theo. `DeathCause` chỉ dùng nội bộ, không được gửi cho client.
   - Gấu gầm (`Game::bear_growl()`) được tính sau khi xử lý người chết trong đêm, giữ tới khi đêm sau bắt đầu (`begin_night` tắt). Ghế sát bên là chỉ số liền trước và liền sau trong `seats`, vòng tròn.
 
+
 M1 đã xong. Phòng, kết nối (M2), đồng hồ, góc nhìn riêng trong `state`, tạm dừng khi rớt mạng và quyền quản trò (M3) nằm ở [src/realtime/](../src/realtime/).
