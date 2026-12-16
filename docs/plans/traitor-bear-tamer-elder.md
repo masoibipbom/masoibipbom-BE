@@ -1,6 +1,6 @@
 # Kế hoạch: thêm Kẻ phản bội, Người nuôi gấu, Già làng
 
-> **Trạng thái (2026-12-15): BE đã xong (bước 1, 2, 3, 5), FE (bước 4) chưa làm.** Anh trai duyệt hết 10 đề xuất ngày 2026-12-15. Luật đã chuyển sang [game-rules.md](../game-rules.md), giao thức ở [realtime-protocol.md](../features/realtime-protocol.md), nhật ký ở [game-history.md](../features/game-history.md) và [truth-film.md](../features/truth-film.md); các tài liệu đó là nguồn chính, file này chỉ còn để theo dõi phần FE. Migration `20261215200000_add_traitor_bear_tamer_elder.sql` đã chạy trên DB Neon ngày 2026-12-15 (qua `cargo test -- --ignored`, anh trai cho phép). Làm xong FE thì xóa file này.
+> **Trạng thái (2026-12-15): BE đã xong (bước 1, 2, 3, 5). FE (bước 4) đã code xong, chưa chạy thử ván thật với 3 vai mới; chưa có tiếng gấu gầm.** Anh trai duyệt hết 10 đề xuất ngày 2026-12-15. Luật đã chuyển sang [game-rules.md](../game-rules.md), giao thức ở [realtime-protocol.md](../features/realtime-protocol.md), nhật ký ở [game-history.md](../features/game-history.md) và [truth-film.md](../features/truth-film.md); các tài liệu đó là nguồn chính, file này chỉ còn để theo dõi phần FE. Migration `20261215200000_add_traitor_bear_tamer_elder.sql` đã chạy trên DB Neon ngày 2026-12-15 (qua `cargo test -- --ignored`, anh trai cho phép). Chạy thử xong và anh trai đồng ý thì xóa file này.
 
 ## Luật đã chốt
 
