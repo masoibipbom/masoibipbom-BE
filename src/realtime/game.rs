@@ -62,7 +62,7 @@ impl Cutscene {
             Cutscene::WinLovers => 9,
             Cutscene::WinFool => 12,
             Cutscene::WinPiper => 11,
-            Cutscene::WinHeadhunter => 16,
+            Cutscene::WinHeadhunter => 11,
             Cutscene::NoWinner => 7,
         }
     }

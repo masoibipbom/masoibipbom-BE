@@ -26,7 +26,7 @@ Anh trai chốt ngày 2026-12-16.
 Kẻ thổi sáo:
 
 1. Không có trong bộ gợi ý, chủ phòng tự bật. Tính là vai đặc biệt khi kiểm tra "còn ít nhất 1 Dân", không tính vào số Sói.
-2. Tiên tri soi ra **Tốt**. Khi đếm số Sói với số người còn lại thì thuộc bên **người còn lại**.
+2. Tiên tri soi ra **Tốt** (đổi thành **Không rõ** ngày 2026-12-16). Khi đếm số Sói với số người còn lại thì thuộc bên **người còn lại**.
 3. Bước `piper` chạy **cuối đêm**, sau Tiên tri. Giống các vai khác, bước vẫn chạy khi Kẻ thổi sáo đã chết.
 4. Phải chọn đúng 2 người khác nhau, còn sống, chưa bị mê hoặc, không phải chính mình. Chỉ còn 1 người chưa bị mê hoặc thì chọn 1.
 5. Bảo vệ và Phù thủy **không** chặn được mê hoặc. Bị mê hoặc không làm mất vai hay năng lực, và không hết.

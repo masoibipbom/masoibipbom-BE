@@ -627,6 +627,7 @@ mod tests {
                         target: ids[0],
                         alignment: Role::Werewolf.alignment(),
                     }),
+                    detective_check: None,
                     turned: None,
                     elder_survived: None,
                     bear_growl: false,

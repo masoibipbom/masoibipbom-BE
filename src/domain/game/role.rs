@@ -15,19 +15,35 @@ pub enum Role {
     Piper,
     BeastHunter,
     Headhunter,
+    Detective,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Alignment {
     Good,
     Evil,
+    Unknown,
 }
 
 impl Role {
     pub fn alignment(self) -> Alignment {
         match self {
             Self::Werewolf => Alignment::Evil,
-            _ => Alignment::Good,
+            Self::Hunter
+            | Self::Fool
+            | Self::Traitor
+            | Self::Piper
+            | Self::BeastHunter
+            | Self::Headhunter => Alignment::Unknown,
+            Self::Villager
+            | Self::Seer
+            | Self::Guard
+            | Self::Witch
+            | Self::Cupid
+            | Self::HalfWolf
+            | Self::BearTamer
+            | Self::Elder
+            | Self::Detective => Alignment::Good,
         }
     }
 
@@ -55,6 +71,7 @@ impl Role {
                 | Self::Hunter
                 | Self::BearTamer
                 | Self::BeastHunter
+                | Self::Detective
         )
     }
 }
@@ -74,6 +91,7 @@ pub struct RoleToggles {
     pub piper: bool,
     pub beast_hunter: bool,
     pub headhunter: bool,
+    pub detective: bool,
 }
 
 impl RoleToggles {
@@ -92,6 +110,7 @@ impl RoleToggles {
             (self.piper, Role::Piper),
             (self.beast_hunter, Role::BeastHunter),
             (self.headhunter, Role::Headhunter),
+            (self.detective, Role::Detective),
         ]
         .into_iter()
         .filter_map(|(on, role)| on.then_some(role))
@@ -117,6 +136,7 @@ pub struct RoleTogglesPatch {
     pub piper: Option<bool>,
     pub beast_hunter: Option<bool>,
     pub headhunter: Option<bool>,
+    pub detective: Option<bool>,
 }
 
 impl RoleTogglesPatch {
@@ -135,6 +155,7 @@ impl RoleTogglesPatch {
             piper: self.piper.unwrap_or(base.piper),
             beast_hunter: self.beast_hunter.unwrap_or(base.beast_hunter),
             headhunter: self.headhunter.unwrap_or(base.headhunter),
+            detective: self.detective.unwrap_or(base.detective),
         }
     }
 }
@@ -144,24 +165,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_werewolf_is_evil() {
+    fn seer_sees_werewolf_as_evil_some_roles_as_unknown_and_the_rest_as_good() {
         for role in [
             Role::Villager,
             Role::Seer,
             Role::Guard,
             Role::Witch,
-            Role::Hunter,
             Role::Cupid,
             Role::HalfWolf,
-            Role::Fool,
-            Role::Traitor,
             Role::BearTamer,
             Role::Elder,
+            Role::Detective,
+        ] {
+            assert_eq!(role.alignment(), Alignment::Good, "{role:?}");
+        }
+        for role in [
+            Role::Hunter,
+            Role::Fool,
+            Role::Traitor,
             Role::Piper,
             Role::BeastHunter,
             Role::Headhunter,
         ] {
-            assert_eq!(role.alignment(), Alignment::Good, "{role:?}");
+            assert_eq!(role.alignment(), Alignment::Unknown, "{role:?}");
         }
         assert_eq!(Role::Werewolf.alignment(), Alignment::Evil);
     }
@@ -184,6 +210,7 @@ mod tests {
             Role::Piper,
             Role::BeastHunter,
             Role::Headhunter,
+            Role::Detective,
         ]
         .into_iter()
         .filter(|role| role.loses_power_when_elder_lynched())
@@ -196,7 +223,8 @@ mod tests {
                 Role::Witch,
                 Role::Hunter,
                 Role::BearTamer,
-                Role::BeastHunter
+                Role::BeastHunter,
+                Role::Detective
             ]
         );
     }

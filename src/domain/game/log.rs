@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use super::{
     player::PlayerId,
-    state::{Death, SeerResult},
+    state::{Death, DetectiveResult, SeerResult},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +28,7 @@ pub enum LogEntry {
         witch_saved: bool,
         witch_poison: Option<PlayerId>,
         seer_check: Option<SeerResult>,
+        detective_check: Option<DetectiveResult>,
         turned: Option<PlayerId>,
         elder_survived: Option<PlayerId>,
         bear_growl: bool,

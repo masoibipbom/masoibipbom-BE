@@ -57,6 +57,19 @@ pub struct SeerResult {
     pub alignment: Alignment,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DetectiveResult {
+    pub targets: [PlayerId; 2],
+    pub same_side: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Side {
+    Village,
+    Wolves,
+    Alone(PlayerId),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct WitchPotions {
     pub save_used: bool,
@@ -158,6 +171,7 @@ pub struct Game {
     pub(super) trap_outcome: Option<TrapOutcome>,
     pub(super) headhunter: Option<HeadhunterContract>,
     pub(super) seer_results: Vec<SeerResult>,
+    pub(super) detective_results: Vec<DetectiveResult>,
     pub(super) nights_started: u16,
     pub(super) last_deaths: Vec<PlayerId>,
     pub(super) suspects: Vec<PlayerId>,
@@ -224,6 +238,7 @@ impl Game {
             trap_outcome: None,
             headhunter: None,
             seer_results: Vec::new(),
+            detective_results: Vec::new(),
             nights_started: 0,
             last_deaths: Vec::new(),
             suspects: Vec::new(),
@@ -335,6 +350,26 @@ impl Game {
 
     pub fn seer_results(&self) -> &[SeerResult] {
         &self.seer_results
+    }
+
+    pub fn detective_results(&self) -> &[DetectiveResult] {
+        &self.detective_results
+    }
+
+    pub(super) fn side_of(&self, id: PlayerId) -> Option<Side> {
+        let seat = self.seat(id)?;
+        let headhunter_joined = self
+            .headhunter
+            .is_some_and(|contract| contract.joined_village);
+        Some(if seat.sides_with_wolves() {
+            Side::Wolves
+        } else {
+            match seat.role {
+                Role::Fool | Role::Piper => Side::Alone(id),
+                Role::Headhunter if !headhunter_joined => Side::Alone(id),
+                _ => Side::Village,
+            }
+        })
     }
 
     pub fn nights_started(&self) -> u16 {

@@ -134,7 +134,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
     "alive": true,
     "lover_id": null,                 // chỉ 2 người yêu thấy nhau
     "knowledge": {
-      "seer_results": [ { "target": "…", "alignment": "evil" } ],   // good | evil
+      "seer_results": [ { "target": "…", "alignment": "evil" } ],   // good | evil | unknown
       "wolf_team": [],                // Sói (kể cả Bán sói đã hóa) thấy đồng đội; Kẻ phản bội thấy cả bầy
       "witch": { "save_used": false, "poison_used": false },
       "guard_last_target": null,
@@ -407,7 +407,7 @@ Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh 
 | `win_village`, `win_lovers` | 8,04 s | 9 s |
 | `win_fool` | 11,03 s | 12 s |
 | `win_piper` | 10,03 s | 11 s |
-| `win_headhunter` | Chưa có video | 16 s (số tạm, đủ cho video 15 giây; có file thật thì đo lại) |
+| `win_headhunter` | 10,03 s | 11 s |
 | `no_winner` | 6,04 s | 7 s |
 
 | Khi | `cutscene` |

@@ -15,7 +15,7 @@ use crate::domain::{
 
 use super::{
     chat::ChatPhrase,
-    view::{RoleView, SeerResultView},
+    view::{DetectiveResultView, RoleView, SeerResultView},
 };
 
 pub(super) const MAX_FILM_CHATS: usize = 300;
@@ -85,6 +85,7 @@ enum FilmEntry {
         witch_saved: bool,
         witch_poison: Option<Uuid>,
         seer_check: Option<SeerResultView>,
+        detective_check: Option<DetectiveResultView>,
         turned: Option<Uuid>,
         elder_survived: Option<Uuid>,
         bear_growl: bool,
@@ -171,6 +172,7 @@ impl From<&LogEntry> for FilmEntry {
                 witch_saved,
                 witch_poison,
                 seer_check,
+                detective_check,
                 turned,
                 elder_survived,
                 bear_growl,
@@ -189,6 +191,7 @@ impl From<&LogEntry> for FilmEntry {
                 witch_saved: *witch_saved,
                 witch_poison: uuid(*witch_poison),
                 seer_check: seer_check.map(Into::into),
+                detective_check: detective_check.map(Into::into),
                 turned: uuid(*turned),
                 elder_survived: uuid(*elder_survived),
                 bear_growl: *bear_growl,
@@ -321,6 +324,8 @@ mod tests {
 
     #[test]
     fn night_entry_carries_actions_suspicions_and_causes() {
+        use crate::domain::game::state::DetectiveResult;
+
         let (wolf, victim) = (PlayerId::generate(), PlayerId::generate());
         let film = FilmView::new(
             Vec::new(),
@@ -334,6 +339,10 @@ mod tests {
                 witch_saved: false,
                 witch_poison: None,
                 seer_check: None,
+                detective_check: Some(DetectiveResult {
+                    targets: [wolf, victim],
+                    same_side: false,
+                }),
                 turned: None,
                 elder_survived: None,
                 bear_growl: true,
@@ -363,6 +372,10 @@ mod tests {
                     "witch_saved": false,
                     "witch_poison": null,
                     "seer_check": null,
+                    "detective_check": {
+                        "targets": [wolf.as_uuid(), victim.as_uuid()],
+                        "same_side": false,
+                    },
                     "turned": null,
                     "elder_survived": null,
                     "bear_growl": true,
@@ -396,6 +409,7 @@ mod tests {
                     witch_saved: false,
                     witch_poison: None,
                     seer_check: None,
+                    detective_check: None,
                     turned: None,
                     elder_survived: Some(elder),
                     bear_growl: false,

@@ -1,16 +1,14 @@
 # Kế hoạch: thêm Thợ săn người
 
-> **Trạng thái (2026-12-16): BE và FE đã code xong, chưa commit. Còn thiếu ảnh thẻ và video.** Anh trai duyệt hết 15 đề xuất. Luật nằm ở [game-rules.md](../game-rules.md#mục-tiêu-của-thợ-săn-người), giao thức ở [realtime-protocol.md](../features/realtime-protocol.md), nhật ký ở [game-history.md](../features/game-history.md) và [truth-film.md](../features/truth-film.md); các tài liệu đó là nguồn chính, file này chỉ theo dõi phần còn lại. Xong hết thì xóa file này.
+> **Trạng thái (2026-12-16): BE, FE, ảnh thẻ và video đã xong.** Anh trai duyệt hết 15 đề xuất. Luật nằm ở [game-rules.md](../game-rules.md#mục-tiêu-của-thợ-săn-người), giao thức ở [realtime-protocol.md](../features/realtime-protocol.md), nhật ký ở [game-history.md](../features/game-history.md) và [truth-film.md](../features/truth-film.md); các tài liệu đó là nguồn chính, file này chỉ theo dõi phần còn lại. Xong hết thì xóa file này.
 
 Mã vai: `headhunter`. Đây là vai thứ ba có chữ "Thợ săn", tách hẳn với Thợ săn (`hunter`) và Thợ săn quái thú (`beast_hunter`).
 
 ## Việc còn lại
 
-1. Anh trai tạo `public/cards/headhunter.webp` và `public/cutscenes/win_headhunter.mp4` ở repo FE. Chưa có ảnh thì thẻ 3D tự vẽ, ô trong lưới thư viện hiện ảnh vỡ. Chưa có video thì app bỏ qua, và test "mỗi cutscene có file video trong public/" của FE đỏ.
-2. Có video `win_headhunter` thì đo độ dài, sửa `Cutscene::secs` (đang để tạm 16 giây) và bảng ở [realtime-protocol.md](../features/realtime-protocol.md). Prompt ở [cutscene-prompt.md](../cutscene-prompt.md#515-win_headhunter-thợ-săn-người-thắng).
-3. Chạy migration `20261216190000_add_headhunter.sql` trên DB, sau `20261216150000_add_beast_hunter.sql`. Chưa chạy trên DB nào, cần anh trai cho phép.
-4. Chạy `cargo test -- --ignored` (ghi vào DB, cần anh trai cho phép).
-5. Đưa BE và FE lên cùng lúc.
+1. Chạy migration `20261216190000_add_headhunter.sql` trên DB, sau `20261216150000_add_beast_hunter.sql`. Chưa chạy trên DB nào, cần anh trai cho phép.
+2. Chạy `cargo test -- --ignored` (ghi vào DB, cần anh trai cho phép).
+3. Đưa BE và FE lên cùng lúc.
 
 ## FE (repo `masoibipbom-FE`)
 

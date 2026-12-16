@@ -11,7 +11,7 @@ use masoibipbom::{
             player::PlayerId,
             role::Role,
             settings::RoomSettings,
-            state::{Death, DeathCause, Winner},
+            state::{Death, DeathCause, DetectiveResult, Winner},
         },
         history::{EndReason, GameId, GameRecord, LoggedEntry, PlayerRecord},
         lobby::{Nickname, RoomCode},
@@ -73,6 +73,7 @@ fn sample_record() -> GameRecord {
                     witch_saved: false,
                     witch_poison: None,
                     seer_check: None,
+                    detective_check: None,
                     turned: None,
                     elder_survived: None,
                     bear_growl: false,
@@ -411,4 +412,56 @@ async fn headhunter_win_and_target_are_saved() {
     );
     assert_eq!(winners, [("headhunter".to_owned(),)]);
     assert_eq!(events, [(target.as_uuid().to_string(),)]);
+}
+
+#[tokio::test]
+#[ignore = "cần PostgreSQL: đặt TEST_DATABASE_URL"]
+async fn detective_role_and_check_are_saved() {
+    let pool = test_pool().await;
+    let mut record = sample_record();
+    for player in &mut record.players {
+        if player.seat == 1 {
+            player.role = Role::Detective;
+        }
+    }
+    let pair = [record.players[0].player, record.players[3].player];
+    if let Some(LoggedEntry {
+        entry: LogEntry::NightResolved {
+            detective_check, ..
+        },
+        ..
+    }) = record.events.first_mut()
+    {
+        *detective_check = Some(DetectiveResult {
+            targets: pair,
+            same_side: false,
+        });
+    }
+    let id = record.id.as_uuid();
+
+    let saved = save_game(&pool, &record).await;
+    let roles: Vec<(String,)> =
+        sqlx::query_as("SELECT role FROM game_players WHERE game_id = $1 AND seat = 1")
+            .bind(id)
+            .fetch_all(&pool)
+            .await
+            .expect("đọc game_players");
+    let checks: Vec<(Value,)> = sqlx::query_as(
+        "SELECT data -> 'detective_check' FROM game_events WHERE game_id = $1 AND kind = 'night_resolved'",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .expect("đọc game_events");
+    delete_game(&pool, id).await;
+
+    assert!(saved.expect("ghi được"));
+    assert_eq!(roles, [("detective".to_owned(),)]);
+    assert_eq!(
+        checks,
+        [(json!({
+            "targets": pair.map(PlayerId::as_uuid),
+            "same_side": false,
+        }),)]
+    );
 }

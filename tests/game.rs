@@ -956,6 +956,79 @@ async fn piper_charms_the_village_and_wins_alone() {
 }
 
 #[tokio::test]
+async fn detective_learns_whether_two_players_share_a_side() {
+    let server = fast_server().await;
+    let (_, mut players) = five_connected(&server).await;
+    start_with_roles(&mut players, json!({"guard": false, "detective": true})).await;
+    let wolf_id = find(&players, "werewolf").id();
+    let seer_id = find(&players, "seer").id();
+    let detective_id = find(&players, "detective").id();
+
+    play_night_step(&mut players, "wolves", |role, _| {
+        (role == "werewolf").then(|| json!({"type": "wolf_choose", "data": {"target": seer_id}}))
+    })
+    .await;
+    play_night_step(&mut players, "seer", |role, _| {
+        (role == "seer").then(|| json!({"type": "seer_check", "data": {"target": detective_id}}))
+    })
+    .await;
+
+    let expected = json!([{"targets": [wolf_id, seer_id], "same_side": false}]);
+    for player in &mut players {
+        let state = wait_state(&mut player.socket, step_is("detective")).await;
+        if player.role != "detective" {
+            assert_eq!(state["prompt"]["action"], "decoy", "{}", player.role);
+            send(
+                &mut player.socket,
+                json!({"type": "decoy", "data": {"target": state["prompt"]["targets"][0]}}),
+            )
+            .await;
+            continue;
+        }
+        assert_eq!(state["prompt"]["action"], "detective_check");
+        expect_error(
+            &mut player.socket,
+            json!({"type": "detective_check", "data": {"targets": [wolf_id]}}),
+            "bad_message",
+        )
+        .await;
+        expect_error(
+            &mut player.socket,
+            json!({"type": "detective_check", "data": {"targets": [wolf_id, wolf_id]}}),
+            "invalid_target",
+        )
+        .await;
+        expect_error(
+            &mut player.socket,
+            json!({"type": "detective_check", "data": {"targets": [wolf_id, detective_id]}}),
+            "invalid_target",
+        )
+        .await;
+        expect_ack(
+            &mut player.socket,
+            json!({"type": "detective_check", "data": {"targets": [wolf_id, seer_id]}}),
+        )
+        .await;
+        let state = wait_state(&mut player.socket, |state| {
+            state["you"]["knowledge"]["detective_results"] != json!([])
+        })
+        .await;
+        assert_eq!(state["you"]["knowledge"]["detective_results"], expected);
+    }
+
+    for player in &mut players {
+        let state = wait_state(&mut player.socket, phase_is("dawn")).await;
+        assert_eq!(state["phase"]["last_deaths"], json!([seer_id]));
+        let seen = &state["you"]["knowledge"]["detective_results"];
+        if player.role == "detective" {
+            assert_eq!(seen, &expected);
+        } else {
+            assert_eq!(seen, &json!([]), "{}", player.role);
+        }
+    }
+}
+
+#[tokio::test]
 async fn trap_set_last_night_kills_the_wolf_and_only_its_owner_is_told() {
     let server = fast_server().await;
     let (_, mut players) = five_connected(&server).await;

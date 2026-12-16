@@ -54,4 +54,6 @@ pub enum GameError {
     CharmCount { needed: usize },
     #[error("người này đã bị mê hoặc")]
     AlreadyCharmed,
+    #[error("phải điều tra 2 người khác nhau")]
+    DetectiveTargetsMustDiffer,
 }

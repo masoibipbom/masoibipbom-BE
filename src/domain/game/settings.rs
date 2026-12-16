@@ -320,6 +320,7 @@ pub fn suggested_roles(players: u8) -> RoleToggles {
         piper: false,
         beast_hunter: false,
         headhunter: false,
+        detective: false,
     }
 }
 
@@ -357,6 +358,7 @@ mod tests {
             piper: false,
             beast_hunter: false,
             headhunter: false,
+            detective: false,
         }
     }
 
@@ -872,5 +874,24 @@ mod tests {
         let setup = settings.role_setup(6).expect("còn Dân");
         assert_eq!(setup.villagers, 1);
         assert!(setup.deck().contains(&Role::Headhunter));
+    }
+
+    #[test]
+    fn detective_is_off_until_enabled_and_counts_as_a_special() {
+        let mut settings = RoomSettings::default();
+        for players in MIN_PLAYERS..=MAX_PLAYERS {
+            assert!(!settings.roles_for(players).detective, "{players} người");
+        }
+        let patch = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                detective: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        settings.apply(patch, 6).expect("hợp lệ");
+        let setup = settings.role_setup(6).expect("còn Dân");
+        assert_eq!(setup.villagers, 1);
+        assert!(setup.deck().contains(&Role::Detective));
     }
 }

@@ -26,12 +26,12 @@ Nguồn: bảng mô tả vai anh trai gửi và các câu trả lời ngày 2026
 - Cùng đêm vừa bị Sói cắn vừa bị đầu độc thì bẫy **chặn cả hai**: người đó sống và một Sói chết.
 - Sáng hôm sau **chỉ Thợ săn quái thú** được báo riêng, với hai câu khác nhau: bẫy đã nổ trúng Sói, hoặc bẫy đã mất vì chặn một đòn không phải của Sói. Cả làng chỉ thấy danh sách người chết như thường.
 
-Bảng mô tả ghi hào quang "Không rõ", nhưng Tiên tri trong game chỉ trả Tốt hoặc Xấu, xem đề xuất 2.
+Bảng mô tả ghi hào quang "Không rõ". Ngày 2026-12-16 anh trai chốt thêm kết quả soi **Không rõ**, Thợ săn quái thú ra Không rõ (xem [game-rules.md](../game-rules.md)), thay cho đề xuất 2.
 
 ## Claude đề xuất, anh trai đã duyệt
 
 1. Không có trong bộ gợi ý, chủ phòng tự bật. Tính là vai đặc biệt khi kiểm tra "còn ít nhất 1 Dân".
-2. Tiên tri soi ra **Tốt**.
+2. Tiên tri soi ra **Tốt**. Đã đổi thành **Không rõ** ngày 2026-12-16.
 3. Bước `beast_hunter` chạy **ngay sau Bảo vệ, trước Sói**. Thứ tự này không ảnh hưởng kết quả, vì bẫy đặt đêm nay chưa canh đêm nay. Giống các vai khác, bước vẫn chạy khi người giữ vai đã chết.
 4. Sói phải **thống nhất cắn** đúng người đó thì bẫy mới nổ. Bình độc bị bẫy chặn thì vẫn tính là **đã dùng**, và Phù thủy không được báo. Bẫy chỉ canh ban đêm nên không chặn treo cổ. Chết theo người yêu không phải bị giết nên bẫy cũng không chặn.
 5. Người có bẫy bị cắn thì coi như **được đỡ**: Bán sói không hóa Sói, Già làng không mất lượt sống sót.

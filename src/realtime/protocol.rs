@@ -3,7 +3,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::domain::game::{
-    night::{CHARMS_PER_NIGHT, NightAction},
+    night::{CHARMS_PER_NIGHT, DETECTIVE_TARGETS, NightAction},
     player::PlayerId,
     role::RoleTogglesPatch,
     settings::{ModeratorMode, RolesPatch, SettingsPatch},
@@ -307,6 +307,7 @@ struct RoleTogglesData {
     piper: Option<bool>,
     beast_hunter: Option<bool>,
     headhunter: Option<bool>,
+    detective: Option<bool>,
 }
 
 pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
@@ -406,6 +407,18 @@ pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
         "seer_check" => {
             let target = target(data).map_err(&reject)?;
             night(NightAction::SeerCheck { target })
+        }
+        "detective_check" => {
+            let check: TargetsData = required(data).map_err(&reject)?;
+            let [first, second] = check.targets[..] else {
+                return Err(reject(format!(
+                    "`targets` phải có đúng {DETECTIVE_TARGETS} người"
+                )));
+            };
+            night(NightAction::DetectiveCheck {
+                first: PlayerId::from_uuid(first),
+                second: PlayerId::from_uuid(second),
+            })
         }
         "piper_charm" => {
             let charm: TargetsData = required(data).map_err(&reject)?;
@@ -512,6 +525,7 @@ impl From<SettingsData> for SettingsPatch {
                     piper: toggles.piper,
                     beast_hunter: toggles.beast_hunter,
                     headhunter: toggles.headhunter,
+                    detective: toggles.detective,
                 }),
             }),
             wolves: data.wolves.map(saturate_u8),
@@ -559,6 +573,7 @@ mod tests {
         WolfChoose(TargetData),
         WitchAct(WitchData),
         SeerCheck(TargetData),
+        DetectiveCheck(TargetsData),
         PiperCharm(TargetsData),
         Decoy(TargetData),
         Vote(OptionalTargetData),
@@ -613,6 +628,7 @@ mod tests {
                         piper: Some(true),
                         beast_hunter: Some(true),
                         headhunter: Some(true),
+                        detective: Some(true),
                     })),
                     wolves: Some(2),
                     night_step_secs: Some(20),
@@ -639,6 +655,7 @@ mod tests {
                         piper: Some(true),
                         beast_hunter: Some(true),
                         headhunter: Some(true),
+                        detective: Some(true),
                     })),
                     wolves: Some(2),
                     night_step_secs: Some(20),
@@ -714,6 +731,15 @@ mod tests {
             (
                 ClientMessage::SeerCheck(TargetData { target: a }),
                 night(NightAction::SeerCheck { target: id(a) }),
+            ),
+            (
+                ClientMessage::DetectiveCheck(TargetsData {
+                    targets: vec![a, b],
+                }),
+                night(NightAction::DetectiveCheck {
+                    first: id(a),
+                    second: id(b),
+                }),
             ),
             (
                 ClientMessage::PiperCharm(TargetsData {
@@ -1026,6 +1052,17 @@ mod tests {
         for targets in [vec![], vec![id; 3]] {
             let request =
                 json!({"type": "piper_charm", "req_id": "r", "data": {"targets": targets}});
+            let rejected = parse_value(request).expect_err("sai số người");
+            assert_eq!(rejected.req_id.as_deref(), Some("r"));
+        }
+    }
+
+    #[test]
+    fn detective_check_takes_exactly_two_targets() {
+        let id = Uuid::now_v7();
+        for targets in [vec![], vec![id], vec![id; 3]] {
+            let request =
+                json!({"type": "detective_check", "req_id": "r", "data": {"targets": targets}});
             let rejected = parse_value(request).expect_err("sai số người");
             assert_eq!(rejected.req_id.as_deref(), Some("r"));
         }

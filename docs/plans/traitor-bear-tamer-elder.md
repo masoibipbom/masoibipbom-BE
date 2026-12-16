@@ -10,7 +10,7 @@ Anh trai chốt ngày 2026-12-15.
 
 - Thắng cùng phe Sói, kể cả khi đã chết. Không thức dậy cùng Sói, không được cắn.
 - Biết ai là Sói. **Sói không biết** ai là Kẻ phản bội, nên có thể cắn nhầm.
-- Tiên tri soi ra **Tốt**.
+- Tiên tri soi ra **Tốt** (Gã hề và Kẻ phản bội đổi thành **Không rõ** ngày 2026-12-16).
 - Khi xét "số Sói còn sống ≥ số người còn lại", Kẻ phản bội tính vào **bên người còn lại**.
 - Bị Cupid ghép đôi thì **ai theo phe nấy**: ghép với Sói là cùng phe, thắng cùng Sói; ghép với người không phải Sói thì mỗi người thắng thua theo phe mình, chỉ thêm luật chết theo nhau. Không bao giờ thành cặp đôi khác phe.
 

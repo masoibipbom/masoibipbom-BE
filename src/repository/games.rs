@@ -11,7 +11,7 @@ use crate::domain::{
         player::PlayerId,
         role::{Alignment, Role},
         settings::ModeratorMode,
-        state::{Death, DeathCause, SeerResult, Winner},
+        state::{Death, DeathCause, DetectiveResult, SeerResult, Winner},
     },
     history::{EndReason, GameRecord},
 };
@@ -160,6 +160,7 @@ fn settings_json(record: &GameRecord) -> Value {
             "piper": roles.piper,
             "beast_hunter": roles.beast_hunter,
             "headhunter": roles.headhunter,
+            "detective": roles.detective,
         },
         "roles_customized": settings.roles_customized(),
         "wolves": settings.wolves(count),
@@ -192,6 +193,7 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
             witch_saved,
             witch_poison,
             seer_check,
+            detective_check,
             turned,
             elder_survived,
             bear_growl,
@@ -212,6 +214,7 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
                 "witch_saved": witch_saved,
                 "witch_poison": uuid(*witch_poison),
                 "seer_check": seer_check.map(seer_check_json),
+                "detective_check": detective_check.map(detective_check_json),
                 "turned": uuid(*turned),
                 "elder_survived": uuid(*elder_survived),
                 "bear_growl": bear_growl,
@@ -262,7 +265,15 @@ fn seer_check_json(check: SeerResult) -> Value {
         "alignment": match check.alignment {
             Alignment::Good => "good",
             Alignment::Evil => "evil",
+            Alignment::Unknown => "unknown",
         },
+    })
+}
+
+fn detective_check_json(check: DetectiveResult) -> Value {
+    json!({
+        "targets": check.targets.map(PlayerId::as_uuid),
+        "same_side": check.same_side,
     })
 }
 
@@ -308,6 +319,7 @@ fn role_name(role: Role) -> &'static str {
         Role::Piper => "piper",
         Role::BeastHunter => "beast_hunter",
         Role::Headhunter => "headhunter",
+        Role::Detective => "detective",
     }
 }
 
@@ -357,6 +369,10 @@ mod tests {
                 target: wolf,
                 alignment: Alignment::Evil,
             }),
+            detective_check: Some(DetectiveResult {
+                targets: [wolf, victim],
+                same_side: false,
+            }),
             turned: None,
             elder_survived: None,
             bear_growl: true,
@@ -382,6 +398,7 @@ mod tests {
                 "witch_saved": false,
                 "witch_poison": null,
                 "seer_check": { "target": wolf.as_uuid(), "alignment": "evil" },
+                "detective_check": { "targets": [wolf.as_uuid(), victim.as_uuid()], "same_side": false },
                 "turned": null,
                 "elder_survived": null,
                 "bear_growl": true,
@@ -406,6 +423,7 @@ mod tests {
             witch_saved: false,
             witch_poison: None,
             seer_check: None,
+            detective_check: None,
             turned: None,
             elder_survived: Some(elder),
             bear_growl: false,

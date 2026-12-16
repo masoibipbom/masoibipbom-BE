@@ -656,6 +656,7 @@ fn game_error_code(error: &GameError) -> ErrorCode {
         | GameError::NothingToSave
         | GameError::LoversMustDiffer
         | GameError::CharmCount { .. }
-        | GameError::AlreadyCharmed => ErrorCode::InvalidTarget,
+        | GameError::AlreadyCharmed
+        | GameError::DetectiveTargetsMustDiffer => ErrorCode::InvalidTarget,
     }
 }
