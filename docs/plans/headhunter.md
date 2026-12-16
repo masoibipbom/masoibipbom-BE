@@ -6,9 +6,9 @@ Mã vai: `headhunter`. Đây là vai thứ ba có chữ "Thợ săn", tách hẳ
 
 ## Việc còn lại
 
-1. Chạy migration `20261216190000_add_headhunter.sql` trên DB, sau `20261216150000_add_beast_hunter.sql`. Chưa chạy trên DB nào, cần anh trai cho phép.
-2. Chạy `cargo test -- --ignored` (ghi vào DB, cần anh trai cho phép).
-3. Đưa BE và FE lên cùng lúc.
+Migration đã chạy trên DB Neon ngày 2026-12-16 và `cargo test -- --ignored` qua (anh trai cho phép).
+
+1. Đưa BE và FE lên cùng lúc.
 
 ## FE (repo `masoibipbom-FE`)
 
