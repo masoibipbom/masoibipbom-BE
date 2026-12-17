@@ -1,7 +1,7 @@
 use axum::{
     Json,
     extract::{
-        rejection::{JsonRejection, PathRejection, QueryRejection},
+        rejection::{BytesRejection, JsonRejection, PathRejection, QueryRejection},
         ws::rejection::WebSocketUpgradeRejection,
     },
     http::StatusCode,
@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use crate::{
     domain::{ValidationError, lobby::LobbyError},
-    realtime::RegistryError,
+    realtime::{FaceError, RegistryError},
 };
 
 pub type AppResult<T> = Result<T, AppError>;
@@ -32,6 +32,9 @@ pub enum AppError {
 
     #[error(transparent)]
     Conflict(#[from] LobbyError),
+
+    #[error(transparent)]
+    Face(#[from] FaceError),
 
     #[error(transparent)]
     Database(#[from] sqlx::Error),
@@ -58,6 +61,11 @@ impl AppError {
                     LobbyError::GameInProgress => HttpErrorCode::GameInProgress,
                 },
             ),
+            Self::Face(FaceError::Unauthorized) => {
+                (StatusCode::UNAUTHORIZED, HttpErrorCode::Unauthorized)
+            }
+            Self::Face(FaceError::NotInLobby) => (StatusCode::CONFLICT, HttpErrorCode::NotInLobby),
+            Self::Face(FaceError::NoFace) => (StatusCode::NOT_FOUND, HttpErrorCode::NotFound),
             Self::Database(_) | Self::Internal(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 HttpErrorCode::InternalError,
@@ -71,6 +79,7 @@ impl From<RegistryError> for AppError {
         match error {
             RegistryError::NotFound => Self::NotFound("phòng"),
             RegistryError::Lobby(conflict) => Self::Conflict(conflict),
+            RegistryError::Face(face) => Self::Face(face),
             RegistryError::NoCodeAvailable => Self::Internal(error.into()),
         }
     }
@@ -87,6 +96,8 @@ pub enum HttpErrorCode {
     RoomFull,
     NicknameTaken,
     GameInProgress,
+    Unauthorized,
+    NotInLobby,
     InternalError,
 }
 
@@ -138,6 +149,7 @@ macro_rules! impl_from_rejection {
 }
 
 impl_from_rejection!(
+    BytesRejection,
     JsonRejection,
     PathRejection,
     QueryRejection,
@@ -182,6 +194,21 @@ mod tests {
                 HttpErrorCode::GameInProgress,
             ),
             (
+                AppError::Face(FaceError::Unauthorized),
+                StatusCode::UNAUTHORIZED,
+                HttpErrorCode::Unauthorized,
+            ),
+            (
+                AppError::Face(FaceError::NotInLobby),
+                StatusCode::CONFLICT,
+                HttpErrorCode::NotInLobby,
+            ),
+            (
+                AppError::Face(FaceError::NoFace),
+                StatusCode::NOT_FOUND,
+                HttpErrorCode::NotFound,
+            ),
+            (
                 AppError::Database(sqlx::Error::PoolTimedOut),
                 StatusCode::INTERNAL_SERVER_ERROR,
                 HttpErrorCode::InternalError,
@@ -208,6 +235,8 @@ mod tests {
             (HttpErrorCode::RoomFull, "room_full"),
             (HttpErrorCode::NicknameTaken, "nickname_taken"),
             (HttpErrorCode::GameInProgress, "game_in_progress"),
+            (HttpErrorCode::Unauthorized, "unauthorized"),
+            (HttpErrorCode::NotInLobby, "not_in_lobby"),
             (HttpErrorCode::InternalError, "internal_error"),
         ];
         for (code, expected) in cases {
@@ -227,6 +256,10 @@ mod tests {
         assert!(matches!(
             AppError::from(RegistryError::Lobby(LobbyError::RoomFull)),
             AppError::Conflict(LobbyError::RoomFull)
+        ));
+        assert!(matches!(
+            AppError::from(RegistryError::Face(FaceError::NotInLobby)),
+            AppError::Face(FaceError::NotInLobby)
         ));
         assert!(matches!(
             AppError::from(RegistryError::NoCodeAvailable),

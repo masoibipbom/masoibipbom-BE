@@ -7,6 +7,7 @@ use tokio::{
 };
 
 use crate::domain::{
+    face::FacePhoto,
     game::{GameError, player::PlayerId, settings::ModeratorMode, state::PhaseKind},
     lobby::{
         Credentials, LeaveOutcome, Lobby, LobbyActionError, LobbyError, Nickname, RoomInfo,
@@ -15,7 +16,7 @@ use crate::domain::{
 };
 
 use super::{
-    GameArchive, RealtimeTimeouts, RoomRegistry,
+    FaceError, GameArchive, RealtimeTimeouts, RoomRegistry,
     chat::ChatPhrase,
     film::FilmPlayer,
     game::{Cutscene, GameSession, PauseChange, ResumeVote},
@@ -45,6 +46,16 @@ pub(super) enum RoomCommand {
     },
     Disconnect {
         session: SessionKey,
+    },
+    SetFace {
+        token: String,
+        photo: Option<FacePhoto>,
+        reply: oneshot::Sender<Result<(), FaceError>>,
+    },
+    Face {
+        token: String,
+        player: PlayerId,
+        reply: oneshot::Sender<Result<FacePhoto, FaceError>>,
     },
 }
 
@@ -218,8 +229,46 @@ impl Room {
                     self.broadcast_state();
                 }
             }
+            RoomCommand::SetFace {
+                token,
+                photo,
+                reply,
+            } => {
+                let _ = reply.send(self.set_face(&token, photo));
+            }
+            RoomCommand::Face {
+                token,
+                player,
+                reply,
+            } => {
+                let result = match self.lobby.authenticate(&token) {
+                    None => Err(FaceError::Unauthorized),
+                    Some(_) => self
+                        .lobby
+                        .face(player)
+                        .map(|face| face.photo.clone())
+                        .ok_or(FaceError::NoFace),
+                };
+                let _ = reply.send(result);
+            }
         }
         Flow::Continue
+    }
+
+    fn set_face(&mut self, token: &str, photo: Option<FacePhoto>) -> Result<(), FaceError> {
+        let player = self
+            .lobby
+            .authenticate(token)
+            .ok_or(FaceError::Unauthorized)?;
+        self.lobby
+            .set_face(player, photo)
+            .map_err(|error| match error {
+                LobbyActionError::InvalidPhase => FaceError::NotInLobby,
+                _ => FaceError::Unauthorized,
+            })?;
+        tracing::info!(room = %self.lobby.code(), player = %player.as_uuid(), "người chơi đổi ảnh mặt");
+        self.broadcast_state();
+        Ok(())
     }
 
     fn connect(

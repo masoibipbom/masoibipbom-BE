@@ -15,6 +15,8 @@ use std::{
 use tokio::sync::{mpsc, oneshot};
 
 use crate::domain::{
+    face::FacePhoto,
+    game::player::PlayerId,
     history::GameRecord,
     lobby::{Credentials, Lobby, LobbyError, Nickname, RoomCode, RoomInfo},
 };
@@ -52,8 +54,20 @@ pub enum RegistryError {
     NotFound,
     #[error(transparent)]
     Lobby(#[from] LobbyError),
+    #[error(transparent)]
+    Face(#[from] FaceError),
     #[error("không còn mã phòng trống")]
     NoCodeAvailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum FaceError {
+    #[error("thiếu token hoặc token không thuộc phòng này")]
+    Unauthorized,
+    #[error("chỉ đổi được ảnh mặt khi phòng đang ở sảnh chờ")]
+    NotInLobby,
+    #[error("không tìm thấy ảnh mặt")]
+    NoFace,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,6 +196,38 @@ impl RoomRegistry {
     pub async fn info(&self, code: &RoomCode) -> Result<RoomInfo, RegistryError> {
         self.request(code, |reply| RoomCommand::Info { reply })
             .await
+    }
+
+    pub async fn set_face(
+        &self,
+        code: &RoomCode,
+        token: String,
+        photo: Option<FacePhoto>,
+    ) -> Result<(), RegistryError> {
+        let result = self
+            .request(code, |reply| RoomCommand::SetFace {
+                token,
+                photo,
+                reply,
+            })
+            .await?;
+        Ok(result?)
+    }
+
+    pub async fn face(
+        &self,
+        code: &RoomCode,
+        token: String,
+        player: PlayerId,
+    ) -> Result<FacePhoto, RegistryError> {
+        let result = self
+            .request(code, |reply| RoomCommand::Face {
+                token,
+                player,
+                reply,
+            })
+            .await?;
+        Ok(result?)
     }
 
     pub fn contains(&self, code: &RoomCode) -> bool {
@@ -316,5 +362,47 @@ mod tests {
         assert_eq!(session.key.player, host.player_id);
         let welcome = inbox.recv().await.expect("có welcome");
         assert!(matches!(welcome, Outbound::Text(text) if text.contains("\"welcome\"")));
+    }
+
+    fn photo() -> FacePhoto {
+        FacePhoto::parse(&crate::domain::face::sample_jpeg(64)).expect("JPEG hợp lệ")
+    }
+
+    #[tokio::test]
+    async fn face_upload_is_broadcast_as_revision() {
+        let registry = RoomRegistry::new(RealtimeTimeouts::default());
+        let (code, host) = registry.create(nick("An")).expect("tạo phòng");
+        let token = host.token.expose().to_owned();
+        let (outbound, mut inbox) = mpsc::channel(8);
+        let _session = registry
+            .connect(&code, token.clone(), outbound)
+            .await
+            .expect("token đúng");
+        while inbox.try_recv().is_ok() {}
+
+        registry
+            .set_face(&code, token.clone(), Some(photo()))
+            .await
+            .expect("đổi ảnh");
+        let state = inbox.recv().await.expect("có state");
+        assert!(matches!(&state, Outbound::Text(text) if text.contains("\"face\":1")));
+        let stored = registry
+            .face(&code, token.clone(), host.player_id)
+            .await
+            .expect("có ảnh");
+        assert_eq!(stored, photo());
+
+        assert_eq!(
+            registry.face(&code, "sai".to_owned(), host.player_id).await,
+            Err(RegistryError::Face(FaceError::Unauthorized))
+        );
+        registry
+            .set_face(&code, token.clone(), None)
+            .await
+            .expect("xóa ảnh");
+        assert_eq!(
+            registry.face(&code, token, host.player_id).await,
+            Err(RegistryError::Face(FaceError::NoFace))
+        );
     }
 }

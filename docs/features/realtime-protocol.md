@@ -44,6 +44,8 @@ sequenceDiagram
 | POST | `/api/v1/rooms/{code}/players` | `{"nickname":"Bình"}` | `201 {"player_id":"…","token":"…"}` |
 | GET | `/api/v1/rooms/{code}` | — | `200 {"code","status","player_count","max_players"}`. FE dùng để kiểm tra mã phòng trước khi nhập nickname |
 | GET | `/api/v1/rooms/{code}/ws` | — | Upgrade lên WebSocket |
+| PUT, DELETE | `/api/v1/rooms/{code}/face` | JPEG (chỉ `PUT`) | `204`. Đổi hoặc xóa ảnh mặt của mình, chỉ ở lobby. Xem [player-faces.md](player-faces.md) |
+| GET | `/api/v1/rooms/{code}/players/{player_id}/face` | — | `200` JPEG. Ảnh mặt của một người trong phòng. Xem [player-faces.md](player-faces.md) |
 
 | Tình huống | HTTP | `code` |
 | --- | --- | --- |
@@ -124,7 +126,8 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
       "connected": true, "alive": true,
       "is_host": true, "is_spectator": false,
       "role": null,                   // chỉ có giá trị khi người xem được phép biết
-      "turned": false                 // Bán sói đã hóa Sói; chỉ true khi role đang hiện là half_wolf
+      "turned": false,                // Bán sói đã hóa Sói; chỉ true khi role đang hiện là half_wolf
+      "face": 3                       // số phiên bản ảnh mặt, null khi chưa có; xem player-faces.md
     }
   ],
   "you": {
