@@ -72,6 +72,7 @@ fn sample_record() -> GameRecord {
                     bitten: Some(villager),
                     witch_saved: false,
                     witch_poison: None,
+                    hexed: None,
                     seer_check: None,
                     detective_check: None,
                     turned: None,
@@ -464,4 +465,51 @@ async fn detective_role_and_check_are_saved() {
             "same_side": false,
         }),)]
     );
+}
+
+#[tokio::test]
+#[ignore = "cần PostgreSQL: đặt TEST_DATABASE_URL"]
+async fn wolf_shaman_and_alpha_wolf_roles_and_the_hex_are_saved() {
+    let pool = test_pool().await;
+    let mut record = sample_record();
+    for player in &mut record.players {
+        match player.seat {
+            1 => player.role = Role::WolfShaman,
+            2 => player.role = Role::AlphaWolf,
+            _ => {}
+        }
+    }
+    let framed = record.players[3].player;
+    if let Some(LoggedEntry {
+        entry: LogEntry::NightResolved { hexed, .. },
+        ..
+    }) = record.events.first_mut()
+    {
+        *hexed = Some(framed);
+    }
+    let id = record.id.as_uuid();
+
+    let saved = save_game(&pool, &record).await;
+    let roles: Vec<(String,)> = sqlx::query_as(
+        "SELECT role FROM game_players WHERE game_id = $1 AND seat IN (1, 2) ORDER BY seat",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .expect("đọc game_players");
+    let hexes: Vec<(Value,)> = sqlx::query_as(
+        "SELECT data -> 'hexed' FROM game_events WHERE game_id = $1 AND kind = 'night_resolved'",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .expect("đọc game_events");
+    delete_game(&pool, id).await;
+
+    assert!(saved.expect("ghi được"));
+    assert_eq!(
+        roles,
+        [("wolf_shaman".to_owned(),), ("alpha_wolf".to_owned(),)]
+    );
+    assert_eq!(hexes, [(json!(framed.as_uuid()),)]);
 }

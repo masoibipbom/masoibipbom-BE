@@ -27,6 +27,7 @@ pub enum LogEntry {
         bitten: Option<PlayerId>,
         witch_saved: bool,
         witch_poison: Option<PlayerId>,
+        hexed: Option<PlayerId>,
         seer_check: Option<SeerResult>,
         detective_check: Option<DetectiveResult>,
         turned: Option<PlayerId>,

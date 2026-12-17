@@ -28,6 +28,10 @@ pub enum GameError {
         "số Sói phải ít hơn một nửa số người: {players} người chơi thì tối đa {max} Sói, đang chọn {wolves}"
     )]
     TooManyWolves { wolves: u8, max: u8, players: u8 },
+    #[error(
+        "bật {wolf_roles} vai Sói đặc biệt nhưng ván chỉ có {wolves} Sói: tăng số Sói hoặc tắt bớt vai"
+    )]
+    WolfRolesExceedWolves { wolf_roles: u8, wolves: u8 },
     #[error("cần ít nhất {min} người chơi, hiện có {players}")]
     NotEnoughPlayers { min: u8, players: u8 },
     #[error("lệnh không hợp lệ ở pha hiện tại")]
@@ -56,4 +60,6 @@ pub enum GameError {
     AlreadyCharmed,
     #[error("phải điều tra 2 người khác nhau")]
     DetectiveTargetsMustDiffer,
+    #[error("không được yểm người trong bầy Sói")]
+    HexTargetIsWolf,
 }

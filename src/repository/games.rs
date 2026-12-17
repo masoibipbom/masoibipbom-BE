@@ -161,6 +161,8 @@ fn settings_json(record: &GameRecord) -> Value {
             "beast_hunter": roles.beast_hunter,
             "headhunter": roles.headhunter,
             "detective": roles.detective,
+            "wolf_shaman": roles.wolf_shaman,
+            "alpha_wolf": roles.alpha_wolf,
         },
         "roles_customized": settings.roles_customized(),
         "wolves": settings.wolves(count),
@@ -192,6 +194,7 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
             bitten,
             witch_saved,
             witch_poison,
+            hexed,
             seer_check,
             detective_check,
             turned,
@@ -213,6 +216,7 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
                 "bitten": uuid(*bitten),
                 "witch_saved": witch_saved,
                 "witch_poison": uuid(*witch_poison),
+                "hexed": uuid(*hexed),
                 "seer_check": seer_check.map(seer_check_json),
                 "detective_check": detective_check.map(detective_check_json),
                 "turned": uuid(*turned),
@@ -320,6 +324,8 @@ fn role_name(role: Role) -> &'static str {
         Role::BeastHunter => "beast_hunter",
         Role::Headhunter => "headhunter",
         Role::Detective => "detective",
+        Role::WolfShaman => "wolf_shaman",
+        Role::AlphaWolf => "alpha_wolf",
     }
 }
 
@@ -365,6 +371,7 @@ mod tests {
             bitten: Some(victim),
             witch_saved: false,
             witch_poison: None,
+            hexed: Some(victim),
             seer_check: Some(SeerResult {
                 target: wolf,
                 alignment: Alignment::Evil,
@@ -397,6 +404,7 @@ mod tests {
                 "bitten": victim.as_uuid(),
                 "witch_saved": false,
                 "witch_poison": null,
+                "hexed": victim.as_uuid(),
                 "seer_check": { "target": wolf.as_uuid(), "alignment": "evil" },
                 "detective_check": { "targets": [wolf.as_uuid(), victim.as_uuid()], "same_side": false },
                 "turned": null,
@@ -422,6 +430,7 @@ mod tests {
             bitten: Some(elder),
             witch_saved: false,
             witch_poison: None,
+            hexed: None,
             seer_check: None,
             detective_check: None,
             turned: None,

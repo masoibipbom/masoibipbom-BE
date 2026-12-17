@@ -54,7 +54,9 @@ FE (repo `masoibipbom-FE`) không tự viết kiểu cho hợp đồng với ser
   - `start_game(actor, rng) -> Game`: chủ phòng, ở lobby; tạo `Game` từ các thành viên trừ quản trò đứng ngoài, theo thứ tự ghế, rồi chuyển sang `InGame`. Lỗi bộ vai/thiếu người trả `Rules(_)`.
   - `finish_game()`: `InGame` → `GameOver`; task phòng gọi khi ván vào pha `GameOver`. `return_to_lobby(actor)`: chủ phòng, chỉ từ `GameOver` về `Lobby`.
 - **`game::night::Night`**: ngoài `number()`, `step()` còn có các getter chỉ đọc `submitted()`, `wolf_choices()`, `cupid_pair()`, `guard_target()`, `trap_target()`, `bitten()`, `witch_save()`, `witch_poison()`. Chỉ dùng cho bảng quản trò; không đưa vào `state` của người chơi.
-- **`RoomSettings::preview(players)`**: bộ vai xem trước cho lobby (`wolves`, `specials`, `villagers`, `valid`). Dưới 5 người thì tính như 5 người. `valid = false` khi bộ vai không đủ chỗ cho ít nhất 1 Dân; khi đó `villagers` là 0.
+- **`Role::is_werewolf()`**: đúng cho Sói, Sói Pháp Sư và Sói Đầu Đàn. Muốn tính cả Bán sói đã hóa thì dùng `Seat::is_wolf()` hoặc `Game::is_wolf(id)`; đừng so trực tiếp với `Role::Werewolf`.
+- **`Game::hex_prompt(player)`**, **`Game::hex(player, target)`**: thao tác yểm ban ngày của Sói Pháp Sư. `hex` trả `InvalidPhase` ngoài pha thảo luận, `NotYourTurn`, `AlreadySubmitted`, `TargetNotAlive` hoặc `HexTargetIsWolf`, và không đổi gì khi lỗi. `Game::hexed()` là bí mật: chỉ đưa cho bầy Sói và quản trò đứng ngoài. Luật: [game-rules.md](game-rules.md#sói-pháp-sư-yểm).
+- **`RoomSettings::preview(players)`**: bộ vai xem trước cho lobby (`wolves`, `specials`, `villagers`, `valid`). Dưới 5 người thì tính như 5 người. `wolves` gồm cả Sói Pháp Sư và Sói Đầu Đàn; `villagers` không trừ hai vai này lần nữa. `valid = false` khi `role_setup` báo lỗi: không còn chỗ cho ít nhất 1 Dân (khi đó `villagers` là 0), quá nhiều Sói, hoặc bật nhiều vai Sói đặc biệt hơn số Sói.
 
 ## Phòng trong RAM — [src/realtime/](../src/realtime/)
 

@@ -6,7 +6,7 @@ use super::{
     GameError,
     log::LogEntry,
     player::PlayerId,
-    role::Role,
+    role::{Alignment, Role},
     state::{Death, DeathCause, DetectiveResult, Game, Phase, SeerResult, TrapOutcome},
 };
 
@@ -499,7 +499,7 @@ impl Game {
                 }
             }
             NightStep::Wolves => {
-                let bitten = self.agreed_wolf_target();
+                let bitten = self.most_voted_bite(rng);
                 if let Some(night) = self.night_mut() {
                     night.bitten = bitten;
                 }
@@ -684,6 +684,7 @@ impl Game {
             bitten: night.bitten,
             witch_saved: night.witch_save,
             witch_poison: night.witch_poison,
+            hexed: self.hexed.take(),
             seer_check: night.seer_check,
             detective_check: night.detective_check,
             turned,
@@ -789,10 +790,12 @@ impl Game {
     }
 
     fn learn_alignment(&mut self, target: PlayerId) -> Option<SeerResult> {
-        let result = self.seat(target).map(|seat| SeerResult {
-            target,
-            alignment: seat.alignment(),
-        })?;
+        let alignment = if self.hexed == Some(target) {
+            Alignment::Evil
+        } else {
+            self.seat(target)?.alignment()
+        };
+        let result = SeerResult { target, alignment };
         self.seer_results.push(result);
         Some(result)
     }
@@ -838,6 +841,30 @@ impl Game {
         !self.witch.save_used || self.settings.witch_sees_bite_after_save()
     }
 
+    fn most_voted_bite<R>(&self, rng: &mut R) -> Option<PlayerId>
+    where
+        R: Rng + ?Sized,
+    {
+        let night = self.night()?;
+        let mut votes: BTreeMap<PlayerId, u32> = BTreeMap::new();
+        for seat in self
+            .seats
+            .iter()
+            .filter(|seat| seat.alive && seat.is_wolf())
+        {
+            if let Some(&target) = night.wolf_choices.get(&seat.id) {
+                *votes.entry(target).or_default() += seat.bite_votes();
+            }
+        }
+        let most = votes.values().copied().max()?;
+        let leaders: Vec<PlayerId> = votes
+            .into_iter()
+            .filter(|&(_, count)| count == most)
+            .map(|(target, _)| target)
+            .collect();
+        leaders.choose(rng).copied()
+    }
+
     fn agreed_wolf_target(&self) -> Option<PlayerId> {
         let night = self.night()?;
         let mut choices = self
@@ -856,7 +883,6 @@ mod tests {
 
     use super::*;
     use crate::domain::game::{
-        role::Alignment,
         settings::{RoomSettings, SettingsPatch},
         state::{HeadhunterContract, Seat, Winner},
     };
@@ -1124,7 +1150,7 @@ mod tests {
     }
 
     #[test]
-    fn wolves_must_agree_and_can_change_choice() {
+    fn wolves_end_the_step_early_only_by_agreeing_and_can_change_choice() {
         let (mut game, ids) = full_game();
         let mut rng = rng();
         advance_to(&mut game, NightStep::Wolves, &mut rng);
@@ -1166,15 +1192,88 @@ mod tests {
     }
 
     #[test]
-    fn wolves_without_agreement_bite_nobody() {
-        let (mut game, ids) = full_game();
-        let mut rng = rng();
-        advance_to(&mut game, NightStep::Wolves, &mut rng);
-        game.submit_night_action(ids[WOLF_A], NightAction::WolfChoose { target: ids[SEER] })
+    fn pack_bites_the_most_voted_target_and_ties_are_random() {
+        const WOLF: Role = Role::Werewolf;
+        const ALPHA: Role = Role::AlphaWolf;
+        let (a, b, c) = (Some(0), Some(1), Some(2));
+        let cases = [
+            (vec![WOLF, WOLF], vec![a, a], vec![a]),
+            (vec![WOLF, WOLF], vec![a, b], vec![a, b]),
+            (vec![WOLF, WOLF], vec![a, None], vec![a]),
+            (vec![WOLF, WOLF], vec![None, None], vec![None]),
+            (vec![WOLF, WOLF, WOLF], vec![a, a, b], vec![a]),
+            (vec![WOLF, WOLF, WOLF], vec![a, b, c], vec![a, b, c]),
+            (vec![ALPHA, WOLF], vec![a, b], vec![a]),
+            (vec![ALPHA, WOLF], vec![None, b], vec![b]),
+            (vec![ALPHA, WOLF, WOLF], vec![a, b, b], vec![a, b]),
+            (vec![ALPHA, WOLF, WOLF], vec![a, b, c], vec![a]),
+            (vec![ALPHA, WOLF, WOLF, WOLF], vec![a, b, b, b], vec![b]),
+            (
+                vec![ALPHA, WOLF, WOLF, WOLF, WOLF],
+                vec![a, b, b, c, None],
+                vec![a, b],
+            ),
+        ];
+        for (pack, choices, expected) in cases {
+            let mut roles = pack.clone();
+            roles.extend([Role::Villager; 6]);
+            let mut bitten = BTreeSet::new();
+            for seed in 0..60 {
+                let (mut game, ids) = Game::for_test(&roles, RoomSettings::default());
+                let prey = &ids[pack.len()..];
+                for (&wolf, choice) in ids.iter().zip(&choices) {
+                    if let Some(index) = *choice {
+                        game.submit_night_action(
+                            wolf,
+                            NightAction::WolfChoose {
+                                target: prey[index],
+                            },
+                        )
+                        .expect("hợp lệ");
+                    }
+                }
+                let outcome = finish_night(&mut game, &mut StdRng::seed_from_u64(seed));
+                let dead = deaths(&outcome);
+                assert!(dead.len() <= 1);
+                bitten.insert(
+                    dead.first()
+                        .and_then(|dead| prey.iter().position(|id| id == dead)),
+                );
+            }
+            assert_eq!(
+                bitten,
+                expected.into_iter().collect::<BTreeSet<_>>(),
+                "{pack:?} chọn {choices:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn disagreeing_pack_waits_for_the_clock_even_with_an_alpha() {
+        let (mut game, ids) = Game::for_test(
+            &[
+                Role::AlphaWolf,
+                Role::Werewolf,
+                Role::Villager,
+                Role::Villager,
+                Role::Villager,
+            ],
+            RoomSettings::default(),
+        );
+        decoy_everyone_else(&mut game);
+        for (wolf, target) in [(0, 2), (1, 3)] {
+            game.submit_night_action(
+                ids[wolf],
+                NightAction::WolfChoose {
+                    target: ids[target],
+                },
+            )
             .expect("hợp lệ");
-        game.submit_night_action(ids[WOLF_B], NightAction::WolfChoose { target: ids[GUARD] })
-            .expect("hợp lệ");
-        assert!(finish_night(&mut game, &mut rng).deaths.is_empty());
+        }
+        assert!(!game.night_step_complete());
+        game.submit_night_action(ids[1], NightAction::WolfChoose { target: ids[2] })
+            .expect("đổi được");
+        assert!(game.night_step_complete());
     }
 
     #[test]
@@ -2609,21 +2708,31 @@ mod tests {
     }
 
     #[test]
-    fn trap_stays_silent_when_the_wolves_disagree() {
-        let (mut game, ids) = armed_trap_game(PREY);
-        let mut rng = rng();
-        advance_to(&mut game, NightStep::Wolves, &mut rng);
-        for (wolf, target) in [(WOLF_A, PREY), (WOLF_B, BYSTANDER)] {
-            game.submit_night_action(
-                ids[wolf],
-                NightAction::WolfChoose {
-                    target: ids[target],
-                },
-            )
-            .expect("hợp lệ");
+    fn trap_springs_only_when_the_tied_bite_lands_on_the_prey() {
+        let mut sprung = BTreeSet::new();
+        for seed in 0..60 {
+            let (mut game, ids) = armed_trap_game(PREY);
+            let mut rng = StdRng::seed_from_u64(seed);
+            advance_to(&mut game, NightStep::Wolves, &mut rng);
+            for (wolf, target) in [(WOLF_A, PREY), (WOLF_B, BYSTANDER)] {
+                game.submit_night_action(
+                    ids[wolf],
+                    NightAction::WolfChoose {
+                        target: ids[target],
+                    },
+                )
+                .expect("hợp lệ");
+            }
+            let outcome = finish_night(&mut game, &mut rng);
+            if deaths(&outcome) == [ids[BYSTANDER]] {
+                assert_eq!(game.trap_outcome(), None);
+                sprung.insert(false);
+            } else {
+                assert_one_wolf_trapped(&game, &ids, &outcome);
+                sprung.insert(true);
+            }
         }
-        assert!(finish_night(&mut game, &mut rng).deaths.is_empty());
-        assert_eq!(game.trap_outcome(), None);
+        assert_eq!(sprung.len(), 2, "cả hai kết quả đều xảy ra");
     }
 
     #[test]

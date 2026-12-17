@@ -1219,3 +1219,94 @@ async fn headhunter_wins_alone_when_the_village_lynches_the_target() {
         );
     }
 }
+
+#[tokio::test]
+async fn hexed_villager_looks_evil_the_next_night_and_nobody_else_notices() {
+    let server = fast_server().await;
+    let (_, mut players) = five_connected(&server).await;
+    start_with_roles(&mut players, json!({"guard": false, "wolf_shaman": true})).await;
+    let shaman_id = find(&players, "wolf_shaman").id();
+    let villagers: Vec<String> = players
+        .iter()
+        .filter(|player| player.role == "villager")
+        .map(Player::id)
+        .collect();
+    let (framed, first, second) = (&villagers[0], &villagers[1], &villagers[2]);
+
+    play_night_step(&mut players, "wolves", |role, action| {
+        (role == "wolf_shaman").then(|| {
+            assert_eq!(action, "wolf_choose");
+            json!({"type": "wolf_choose", "data": {"target": first}})
+        })
+    })
+    .await;
+    play_night_step(&mut players, "seer", |role, _| {
+        (role == "seer").then(|| json!({"type": "seer_check", "data": {"target": framed}}))
+    })
+    .await;
+    for player in &mut players {
+        wait_state(&mut player.socket, phase_is("dawn")).await;
+    }
+    players.retain(|player| player.id() != *first);
+
+    let hex = |target: &str| json!({"type": "shaman_hex", "data": {"target": target}});
+    for player in &mut players {
+        let state = wait_state(&mut player.socket, phase_is("discussion")).await;
+        if player.role != "wolf_shaman" {
+            assert_eq!(state["prompt"], Value::Null, "{}", player.role);
+            expect_error(&mut player.socket, hex(framed), "not_your_turn").await;
+            continue;
+        }
+        assert_eq!(state["prompt"]["action"], "shaman_hex");
+        expect_error(&mut player.socket, hex(&shaman_id), "invalid_target").await;
+        expect_error(&mut player.socket, hex(first), "invalid_target").await;
+        expect_ack(&mut player.socket, hex(framed)).await;
+        expect_error(&mut player.socket, hex(second), "already_submitted").await;
+    }
+
+    play_night_step(&mut players, "wolves", |role, _| {
+        (role == "wolf_shaman").then(|| json!({"type": "wolf_choose", "data": {"target": second}}))
+    })
+    .await;
+    play_night_step(&mut players, "seer", |role, _| {
+        (role == "seer").then(|| json!({"type": "seer_check", "data": {"target": framed}}))
+    })
+    .await;
+    for player in &mut players {
+        let state = wait_state(&mut player.socket, |state| {
+            state["phase"]["kind"] == "dawn" && state["phase"]["last_deaths"] == json!([second])
+        })
+        .await;
+        let expected = if player.role == "seer" {
+            json!([
+                {"target": framed, "alignment": "good"},
+                {"target": framed, "alignment": "evil"},
+            ])
+        } else {
+            json!([])
+        };
+        assert_eq!(state["you"]["knowledge"]["seer_results"], expected);
+        assert_eq!(state["you"]["knowledge"]["hexed"], Value::Null);
+    }
+}
+
+#[tokio::test]
+async fn game_does_not_start_with_more_special_wolves_than_wolves() {
+    let server = fast_server().await;
+    let (_, mut players) = five_connected(&server).await;
+    let host = &mut players[0].socket;
+    expect_ack(
+        host,
+        json!({"type": "update_settings", "data": {"roles": {
+            "guard": false, "seer": false, "wolf_shaman": true, "alpha_wolf": true,
+        }}}),
+    )
+    .await;
+    expect_error(host, json!({"type": "start_game"}), "invalid_settings").await;
+    expect_ack(
+        host,
+        json!({"type": "update_settings", "data": {"wolves": 2}}),
+    )
+    .await;
+    expect_ack(host, json!({"type": "start_game"})).await;
+}

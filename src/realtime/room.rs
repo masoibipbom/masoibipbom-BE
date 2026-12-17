@@ -354,6 +354,11 @@ impl Room {
                 session.game_mut().cast_vote(actor, target)?;
                 Ok(Effect::Game(session.after_command(&mut rng)))
             }
+            RoomAction::Hex(target) => {
+                let session = self.running_session()?;
+                session.game_mut().hex(actor, target)?;
+                Ok(Effect::Game(session.after_command(&mut rng)))
+            }
             RoomAction::ModSkip => {
                 self.require_moderator(actor, ModeratorPower::Timer)?;
                 let session = self.running_session()?;
@@ -643,7 +648,8 @@ fn game_error_code(error: &GameError) -> ErrorCode {
         GameError::SettingOutOfRange { .. }
         | GameError::MaxPlayersBelowPlayerCount { .. }
         | GameError::NoVillagerLeft { .. }
-        | GameError::TooManyWolves { .. } => ErrorCode::InvalidSettings,
+        | GameError::TooManyWolves { .. }
+        | GameError::WolfRolesExceedWolves { .. } => ErrorCode::InvalidSettings,
         GameError::NotEnoughPlayers { .. } => ErrorCode::NotEnoughPlayers,
         GameError::InvalidPhase => ErrorCode::InvalidPhase,
         GameError::NotYourTurn => ErrorCode::NotYourTurn,
@@ -657,6 +663,7 @@ fn game_error_code(error: &GameError) -> ErrorCode {
         | GameError::LoversMustDiffer
         | GameError::CharmCount { .. }
         | GameError::AlreadyCharmed
-        | GameError::DetectiveTargetsMustDiffer => ErrorCode::InvalidTarget,
+        | GameError::DetectiveTargetsMustDiffer
+        | GameError::HexTargetIsWolf => ErrorCode::InvalidTarget,
     }
 }
