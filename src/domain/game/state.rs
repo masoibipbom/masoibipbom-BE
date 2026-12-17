@@ -93,6 +93,7 @@ pub enum DeathCause {
     Shot,
     Lynched,
     Trapped,
+    HolyWater,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,6 +185,8 @@ pub struct Game {
     pub(super) trap_outcome: Option<TrapOutcome>,
     pub(super) headhunter: Option<HeadhunterContract>,
     pub(super) hexed: Option<PlayerId>,
+    pub(super) holy_water_target: Option<PlayerId>,
+    pub(super) holy_water_deaths: Vec<PlayerId>,
     pub(super) seer_results: Vec<SeerResult>,
     pub(super) detective_results: Vec<DetectiveResult>,
     pub(super) nights_started: u16,
@@ -252,6 +255,8 @@ impl Game {
             trap_outcome: None,
             headhunter: None,
             hexed: None,
+            holy_water_target: None,
+            holy_water_deaths: Vec::new(),
             seer_results: Vec::new(),
             detective_results: Vec::new(),
             nights_started: 0,
@@ -365,6 +370,14 @@ impl Game {
 
     pub fn hexed(&self) -> Option<PlayerId> {
         self.hexed
+    }
+
+    pub fn holy_water_target(&self) -> Option<PlayerId> {
+        self.holy_water_target
+    }
+
+    pub fn holy_water_deaths(&self) -> &[PlayerId] {
+        &self.holy_water_deaths
     }
 
     pub fn seer_results(&self) -> &[SeerResult] {

@@ -359,6 +359,11 @@ impl Room {
                 session.game_mut().hex(actor, target)?;
                 Ok(Effect::Game(session.after_command(&mut rng)))
             }
+            RoomAction::Splash(target) => {
+                let session = self.running_session()?;
+                let events = session.game_mut().splash(actor, target)?;
+                Ok(Effect::Game(session.interrupt(&events)))
+            }
             RoomAction::ModSkip => {
                 self.require_moderator(actor, ModeratorPower::Timer)?;
                 let session = self.running_session()?;

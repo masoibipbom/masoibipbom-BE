@@ -31,9 +31,9 @@ Người tạo phòng là **chủ phòng** và chọn một trong các chế đ�
 
 ## Vai và chia vai
 
-Bộ vai: Sói, Dân, Tiên tri, Bảo vệ, Phù thủy, Thợ săn, Cupid, Bán sói (thêm ngày 2026-12-14), Gã hề, Kẻ phản bội, Người nuôi gấu, Già làng (thêm ngày 2026-12-15), Kẻ thổi sáo, Thợ săn quái thú, Thợ săn người, Thám tử (thêm ngày 2026-12-16), Sói Pháp Sư, Sói Đầu Đàn (thêm ngày 2026-12-17). Luật từng vai ở bảng dưới.
+Bộ vai: Sói, Dân, Tiên tri, Bảo vệ, Phù thủy, Thợ săn, Cupid, Bán sói (thêm ngày 2026-12-14), Gã hề, Kẻ phản bội, Người nuôi gấu, Già làng (thêm ngày 2026-12-15), Kẻ thổi sáo, Thợ săn quái thú, Thợ săn người, Thám tử (thêm ngày 2026-12-16), Sói Pháp Sư, Sói Đầu Đàn, Mục Sư (thêm ngày 2026-12-17). Luật từng vai ở bảng dưới.
 
-- Bán sói, Gã hề, Kẻ phản bội, Người nuôi gấu, Già làng, Kẻ thổi sáo, Thợ săn quái thú, Thợ săn người và Thám tử **không có trong bộ gợi ý**: chủ phòng tự bật như một vai đặc biệt. Các vai này tính là vai đặc biệt khi kiểm tra "còn ít nhất 1 Dân", **không** tính vào số Sói.
+- Bán sói, Gã hề, Kẻ phản bội, Người nuôi gấu, Già làng, Kẻ thổi sáo, Thợ săn quái thú, Thợ săn người, Thám tử và Mục Sư **không có trong bộ gợi ý**: chủ phòng tự bật như một vai đặc biệt. Các vai này tính là vai đặc biệt khi kiểm tra "còn ít nhất 1 Dân", **không** tính vào số Sói.
 - Sói Pháp Sư và Sói Đầu Đàn cũng không có trong bộ gợi ý, chủ phòng tự bật. Hai vai này **nằm trong số Sói**, thay chỗ Sói thường: phòng 3 Sói bật cả hai thì có 1 Sói thường, 1 Sói Pháp Sư, 1 Sói Đầu Đàn. Không chiếm chỗ của Dân và không tính vào số vai đặc biệt. Bật nhiều hơn số Sói thì báo `invalid_settings` lúc bấm bắt đầu (anh trai chốt ngày 2026-12-17).
 
 - Số Sói mặc định: 5–6 người có 1 Sói, 7–10 người có 2 Sói, 11–15 người có 3 Sói.
@@ -74,12 +74,13 @@ Bộ vai gợi ý:
 | Gã hề | Chơi một mình, không thuộc phe nào. Ban đêm chỉ nhận thao tác giả, Tiên tri soi ra **Không rõ**. **Bị làng treo cổ thì thắng một mình và ván kết thúc ngay**, kể cả ngày đầu. Chết kiểu khác (bị cắn, đầu độc, Thợ săn kéo theo, chết theo người yêu bị treo) thì không thắng. Anh trai chốt ngày 2026-12-15 |
 | Kẻ phản bội | Thắng cùng **phe Sói**, kể cả khi đã chết. **Không** thức dậy cùng Sói và không được cắn, ban đêm chỉ nhận thao tác giả. Biết ai là Sói (kể cả Bán sói đã hóa, ngay từ sáng hôm hóa) nhưng không biết vai cụ thể trong bầy hay ai bị yểm; ngược lại, **Sói không biết** ai là Kẻ phản bội, nên có thể cắn nhầm. Tiên tri soi ra **Không rõ**. Anh trai chốt ngày 2026-12-15 |
 | Người nuôi gấu | Phe Dân, ban đêm chỉ nhận thao tác giả. Mỗi sáng, nếu một trong **đúng hai ghế sát bên** là Sói còn sống thì cả làng được báo **gấu gầm**, không kèm tên ai. Ghế là thứ tự vào phòng (ghế cuối sát ghế đầu), mọi người tự ngồi theo số ghế trên màn hình. Quản trò đứng ngoài không chiếm ghế: hai người chơi hai bên quản trò được tính là sát nhau. Ghế sát bên đã chết thì bên đó không tính, **không** xét sang người kế tiếp. Kẻ phản bội ngồi sát bên thì gấu không gầm; Bán sói vừa hóa Sói trong đêm thì được tính là Sói ngay sáng đó. Gấu xét lúc trời sáng, sau khi tính hết người chết trong đêm, kể cả người bị Thợ săn kéo theo; Người nuôi gấu chết trong đêm đó thì không gầm. Gấu không gầm thì không báo gì. Anh trai chốt ngày 2026-12-15 |
-| Già làng | Phe Dân, ban đêm chỉ nhận thao tác giả. Sống sót qua **lần bị Sói cắn trúng đầu tiên**: được Bảo vệ đỡ hay Phù thủy cứu thì chưa tính là trúng. Đêm đó cả làng thấy không ai chết, sáng hôm sau Già làng được **báo riêng**. Lần cắn trúng thứ hai thì chết. Cùng đêm bị cắn lần đầu và bị đầu độc thì chết vì độc. **Bị làng treo cổ** thì Tiên tri, Bảo vệ, Phù thủy, Thợ săn, Người nuôi gấu, Thợ săn quái thú và Thám tử **mất năng lực tới hết ván**, cả làng được báo kể cả khi phòng tắt lộ vai người chết. Mất năng lực được tính **trước** khi xử lý chết dây chuyền, nên Thợ săn là người yêu của Già làng chết theo thì không kéo ai. Chết vì độc, bị Thợ săn kéo theo hay chết theo người yêu bị treo thì **không** phạt. Anh trai chốt ngày 2026-12-15 |
+| Già làng | Phe Dân, ban đêm chỉ nhận thao tác giả. Sống sót qua **lần bị Sói cắn trúng đầu tiên**: được Bảo vệ đỡ hay Phù thủy cứu thì chưa tính là trúng. Đêm đó cả làng thấy không ai chết, sáng hôm sau Già làng được **báo riêng**. Lần cắn trúng thứ hai thì chết. Cùng đêm bị cắn lần đầu và bị đầu độc thì chết vì độc. **Bị làng treo cổ** thì Tiên tri, Bảo vệ, Phù thủy, Thợ săn, Người nuôi gấu, Thợ săn quái thú, Thám tử và Mục Sư **mất năng lực tới hết ván**, cả làng được báo kể cả khi phòng tắt lộ vai người chết. Mất năng lực được tính **trước** khi xử lý chết dây chuyền, nên Thợ săn là người yêu của Già làng chết theo thì không kéo ai. Chết vì độc, bị Thợ săn kéo theo hay chết theo người yêu bị treo thì **không** phạt. Anh trai chốt ngày 2026-12-15 |
 | Kẻ thổi sáo | Chơi một mình, không thuộc phe nào. Mỗi đêm, sau Tiên tri, mê hoặc **2 người** còn sống, chưa bị mê hoặc, không phải chính mình; chỉ còn 1 người như vậy thì chọn 1. Hết giờ mà chưa chọn thì máy chọn ngẫu nhiên. Trời sáng, người bị mê hoặc được **báo riêng** và thấy danh sách mọi người đã bị mê hoặc, nhưng không biết ai là Kẻ thổi sáo; cả làng không được báo gì. Mê hoặc không chặn được (Bảo vệ, Phù thủy), không hết, và không đổi vai hay năng lực. **Thắng một mình** khi còn sống và mọi người khác còn sống đều đã bị mê hoặc. Chết ngay trong đêm thì những người vừa chọn vẫn bị mê hoặc. Tiên tri soi ra **Không rõ**. Anh trai chốt ngày 2026-12-16 |
 | Thợ săn người | Có một **mục tiêu** do máy chọn ngẫu nhiên lúc chia vai, luôn thuộc phe Dân (Dân và các vai phe Dân, kể cả Cupid và Bán sói chưa hóa). Thấy tên mục tiêu ngay khi xem vai. Ban đêm chỉ nhận thao tác giả, Tiên tri soi ra **Không rõ**. Luật thắng ở mục [Mục tiêu của Thợ săn người](#mục-tiêu-của-thợ-săn-người). Anh trai chốt ngày 2026-12-16 |
 | Thám tử | Phe Dân, Tiên tri soi ra **Tốt**. Mỗi đêm, sau Tiên tri, chọn **2 người khác nhau** còn sống, không phải chính mình, và biết **ngay khi gửi** hai người đó có **cùng phe** hay không. Được chọn lại người hoặc cặp đã chọn. Hết giờ mà chưa chọn thì máy chọn ngẫu nhiên 2 người hợp lệ; kết quả có khi bước kết thúc. Cách tính phe ở mục [Cùng phe với Thám tử](#cùng-phe-với-thám-tử). Anh trai chốt ngày 2026-12-16 |
+| Mục Sư | Phe Dân, ban đêm chỉ nhận thao tác giả, Tiên tri soi ra **Tốt**. **Một lần cả ván**, trong pha thảo luận, vẩy nước thánh lên một người: người đó là Sói thì **chết**, không phải Sói thì **Mục Sư chết**. Chi tiết ở mục [Nước thánh của Mục Sư](#nước-thánh-của-mục-sư). Anh trai chốt ngày 2026-12-17 |
 
-**Mất năng lực** (sau khi Già làng bị treo): bước đêm của vai đó vẫn chạy, người giữ vai nhận thao tác giả như mọi người nên nhịp ván không đổi. Tiên tri và Thám tử vẫn xem lại được các kết quả đã có. Phù thủy không dùng được bình nào và không còn thấy ai bị cắn. Thợ săn chết thì không kéo ai. Người nuôi gấu không gầm nữa. Bẫy đang chờ của Thợ săn quái thú mất tác dụng. Cupid, Bán sói, Kẻ phản bội, Kẻ thổi sáo, Thợ săn người và mọi vai Sói không bị ảnh hưởng.
+**Mất năng lực** (sau khi Già làng bị treo): bước đêm của vai đó vẫn chạy, người giữ vai nhận thao tác giả như mọi người nên nhịp ván không đổi. Tiên tri và Thám tử vẫn xem lại được các kết quả đã có. Phù thủy không dùng được bình nào và không còn thấy ai bị cắn. Thợ săn chết thì không kéo ai. Người nuôi gấu không gầm nữa. Bẫy đang chờ của Thợ săn quái thú mất tác dụng. Mục Sư chưa vẩy thì không vẩy được nữa. Cupid, Bán sói, Kẻ phản bội, Kẻ thổi sáo, Thợ săn người và mọi vai Sói không bị ảnh hưởng.
 
 ### Bầy Sói bỏ phiếu
 
@@ -111,13 +112,26 @@ Anh trai chốt ngày 2026-12-17.
 - Sói Pháp Sư chết trong ngày, sau khi đã yểm, thì bùa **vẫn còn** đêm đó.
 - Không báo cho Tiên tri hay người bị yểm. Mọi người biết khi xem phim cuối ván.
 
+### Nước thánh của Mục Sư
+
+Anh trai chốt ngày 2026-12-17.
+
+- Vẩy trong pha **thảo luận**, từ ngày 1. Chưa dùng thì để dành cho ngày sau, máy không vẩy thay. Gửi rồi không đổi.
+- Chọn người còn sống, không phải chính mình; được chọn người yêu của mình. Chỉ máy của Mục Sư có thao tác này.
+- Người bị vẩy là **Sói thật** (Sói, Sói Pháp Sư, Sói Đầu Đàn, Bán sói đã hóa) thì chết. Mọi người khác, kể cả Kẻ phản bội, Bán sói chưa hóa và người đang bị Sói Pháp Sư yểm, thì **Mục Sư chết** và người bị vẩy không sao.
+- Cả làng **chỉ biết ai chết** vì nước thánh, không biết ai vẩy hay vẩy trúng ai. Phòng bật lộ vai người chết thì vẫn thấy vai.
+- Chết theo (người yêu, mục tiêu của Thợ săn) xử lý và công bố như lúc treo cổ. Ban ngày không gì chặn được nước thánh.
+- Xét thắng ngay sau khi vẩy. Chưa ai thắng thì thảo luận tiếp phần thời gian còn lại rồi bỏ phiếu; người vừa chết không được bỏ phiếu.
+- **Không tính là treo cổ:** Gã hề không thắng, Già làng không làm ai mất năng lực, mục tiêu của Thợ săn người chết kiểu này thì Thợ săn người về phe Dân.
+- Sói Pháp Sư chết vì nước thánh sau khi đã yểm thì bùa vẫn còn đêm đó; chưa yểm thì mất lượt. Người bị yểm chết thì không được yểm lại người khác.
+
 ### Mục tiêu của Thợ săn người
 
 Anh trai chốt ngày 2026-12-16.
 
 - Làng **treo cổ** đúng mục tiêu khi Thợ săn người **còn sống** thì Thợ săn người thắng một mình và ván kết thúc ngay, kể cả ngày đầu.
 - "Còn sống" tính lúc chốt phiếu: mục tiêu bị treo mà kéo Thợ săn người chết theo (người yêu, hoặc mục tiêu là Thợ săn) thì Thợ săn người vẫn thắng. Đã chết từ trước thì ván chơi tiếp bình thường.
-- Mục tiêu chết **kiểu khác** (bị cắn, đầu độc, chết theo người yêu, bị Thợ săn kéo theo, ban đêm hay ban ngày) thì Thợ săn người **về phe Dân** tới hết ván và thắng cùng Dân, kể cả khi đã chết. Không nhận mục tiêu mới.
+- Mục tiêu chết **kiểu khác** (bị cắn, đầu độc, chết theo người yêu, bị Thợ săn kéo theo, vì nước thánh, ban đêm hay ban ngày) thì Thợ săn người **về phe Dân** tới hết ván và thắng cùng Dân, kể cả khi đã chết. Không nhận mục tiêu mới.
 - Mục tiêu là Bán sói rồi hóa Sói thì vẫn là mục tiêu, vì chưa chết. Mục tiêu là Già làng bị treo thì Thợ săn người thắng như thường.
 - Mục tiêu **không** được báo. Chỉ Thợ săn người và quản trò đứng ngoài biết mục tiêu là ai và Thợ săn người đã về phe Dân hay chưa; những người khác biết khi xem phim cuối ván.
 
@@ -126,7 +140,7 @@ Anh trai chốt ngày 2026-12-16.
 Anh trai chốt ngày 2026-12-16. Phe tính theo **phe thắng lúc Thám tử gửi** (hoặc lúc máy chọn thay):
 
 - **Phe Sói**: Sói, Sói Pháp Sư, Sói Đầu Đàn, Bán sói đã hóa Sói, Kẻ phản bội.
-- **Phe Dân**: Dân, các vai phe Dân (kể cả Cupid, Bán sói chưa hóa, Thám tử) và Thợ săn người **đã về phe Dân**.
+- **Phe Dân**: Dân, các vai phe Dân (kể cả Cupid, Bán sói chưa hóa, Thám tử, Mục Sư) và Thợ săn người **đã về phe Dân**.
 - **Phe riêng**: Gã hề, Kẻ thổi sáo, Thợ săn người chưa về phe Dân. Mỗi người một phe, nên luôn **khác phe** với người còn lại.
 - **Không xét cặp đôi**: hai người yêu khác phe vẫn ra khác phe.
 - Kết quả không đổi về sau, kể cả khi người được điều tra hóa Sói hay về phe Dân sau đó.
@@ -153,7 +167,7 @@ Anh trai chốt ngày 2026-12-16.
    - Mỗi người chỉ gửi **1 lần** mỗi bước. Riêng Sói được đổi lựa chọn tới khi hết giờ.
    - Hết giờ mà chưa gửi thì Sói (Sói đó không có phiếu), Phù thủy và thao tác giả coi như bỏ qua; Cupid, Bảo vệ, Tiên tri, Thám tử, Kẻ thổi sáo và Thợ săn quái thú thì **máy chọn ngẫu nhiên thay**; Thợ săn giữ mục tiêu cũ, không có thì máy chọn. Quản trò bỏ qua bước cũng xử lý như hết giờ. Máy không chọn thay người đã chết hoặc đã mất năng lực.
 3. **Sáng**: công bố ai chết, **không** nói nguyên nhân. Người bị Thợ săn kéo theo trong đêm nằm chung danh sách này.
-4. **Thảo luận**: mọi người nói chuyện trực tiếp với nhau. Sói Pháp Sư được yểm một người trong lúc này.
+4. **Thảo luận**: mọi người nói chuyện trực tiếp với nhau. Sói Pháp Sư được yểm một người và Mục Sư được vẩy nước thánh trong lúc này.
 5. **Bỏ phiếu**:
    - Phiếu **công khai theo thời gian thực**: ai cũng thấy ai đang vote ai và đổi phiếu.
    - Được quyền không vote.
@@ -224,8 +238,8 @@ Thời gian mặc định (chủ phòng chỉnh được): mỗi bước đêm 2
 
 - **Máy nào cũng phát đầy đủ** lời dẫn, nhạc và tiếng video. Mỗi người tự chỉnh âm lượng.
 - Cutscene là video MP4 (H.264 + AAC), dọc 720×1280, 30fps, dài 5–10 giây, bật faststart, dưới 4 MB/file. Anh trai tự tạo video. Video không được lộ thông tin bí mật, ví dụ không có video riêng cho "chết vì độc".
-- Có 15 cutscene, gồm cả `no_winner` cho ván không ai thắng, `win_fool` cho Gã hề (thêm ngày 2026-12-15), `win_piper` cho Kẻ thổi sáo và `win_headhunter` cho Thợ săn người (thêm ngày 2026-12-16). Phong cách điện ảnh chân thực, tông đêm xanh lam + ngày vàng hổ phách, chỉ có nhạc và tiếng động, không lời (anh trai chốt ngày 2026-12-14). Bộ nhận diện và prompt từng video: [cutscene-prompt.md](cutscene-prompt.md).
-- `lover_died` chỉ phát ban ngày, sau khi treo cổ. `hunter_shot` cũng vậy: chỉ phát khi Thợ săn chết ban ngày và kéo được người (anh trai chốt ngày 2026-12-16). Buổi sáng không phát, để không lộ cặp đôi (anh trai chốt ngày 2026-12-14).
+- Có 16 cutscene, gồm cả `no_winner` cho ván không ai thắng, `win_fool` cho Gã hề (thêm ngày 2026-12-15), `win_piper` cho Kẻ thổi sáo và `win_headhunter` cho Thợ săn người (thêm ngày 2026-12-16), `holy_water` khi có người chết vì nước thánh (thêm ngày 2026-12-17). Phong cách điện ảnh chân thực, tông đêm xanh lam + ngày vàng hổ phách, chỉ có nhạc và tiếng động, không lời (anh trai chốt ngày 2026-12-14). Bộ nhận diện và prompt từng video: [cutscene-prompt.md](cutscene-prompt.md).
+- `lover_died` chỉ phát ban ngày, sau khi treo cổ hoặc sau `holy_water`. `hunter_shot` cũng vậy: chỉ phát khi Thợ săn chết ban ngày và kéo được người (anh trai chốt ngày 2026-12-16). Buổi sáng không phát, để không lộ cặp đôi (anh trai chốt ngày 2026-12-14).
 
 ## Trạng thái triển khai
 
@@ -281,6 +295,7 @@ Lộ trình anh trai chốt ngày 2026-12-14:
   - Kẻ thổi sáo được xét đầu tiên trong `check_win()`; Gã hề và Thợ săn người vẫn đứng trước vì đã kết thúc ván trong `resolve_vote`.
   - `check_win()` theo mục [Điều kiện thắng](#điều-kiện-thắng). `GameResult.winner = None` nghĩa là không ai thắng.
 - Yểm nằm trong [flow.rs](../src/domain/game/flow.rs) vì là thao tác ban ngày, không phải `NightAction`: `hex_prompt(player)` chỉ có giá trị với Sói Pháp Sư còn sống ở pha thảo luận, `hex(player, target)` ghi vào `Game::hexed()`. `learn_alignment` trả Xấu cho người này; `resolve_night` chuyển nó vào nhật ký đêm rồi xóa.
+- Nước thánh cũng nằm trong [flow.rs](../src/domain/game/flow.rs): `splash_targets(player)` trả mục tiêu khi Mục Sư còn vẩy được, `splash(player, target)` gọi `kill` với `DeathCause::HolyWater`, ghi `LogEntry::HolyWater`, xét thắng và trả `GameEvent`. `Game::holy_water_target()` có giá trị nghĩa là đã dùng. `Game::holy_water_deaths()` tách khỏi `last_deaths()` và bị xóa khi đêm xuống.
 - Ban đêm trong [night.rs](../src/domain/game/night.rs):
   - Bước của vai có trong ván **luôn chạy**, kể cả khi người giữ vai đã chết; Cupid chỉ chạy đêm 1.
   - `night_prompt(player)`: prompt của từng người còn sống. Người không giữ vai của bước đó, hoặc giữ vai nhưng đã mất năng lực, nhận `Decoy`. `targets` luôn là mọi người còn sống. `bitten` chỉ có ở prompt Phù thủy, `wolf_choices` chỉ có ở prompt Sói, `charm_count` chỉ có ở prompt Kẻ thổi sáo.

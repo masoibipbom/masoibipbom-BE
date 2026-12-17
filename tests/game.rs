@@ -1310,3 +1310,126 @@ async fn game_does_not_start_with_more_special_wolves_than_wolves() {
     .await;
     expect_ack(host, json!({"type": "start_game"})).await;
 }
+
+async fn priest_day() -> (TestServer, Vec<Player>) {
+    let server = fast_server().await;
+    let (_, mut players) = five_connected(&server).await;
+    start_with_roles(&mut players, json!({"guard": false, "priest": true})).await;
+    for player in &mut players {
+        let state = wait_state(&mut player.socket, phase_is("discussion")).await;
+        if player.role == "priest" {
+            assert_eq!(state["prompt"]["action"], "priest_splash");
+            assert_eq!(state["prompt"]["submitted"], false);
+        } else {
+            assert_eq!(state["prompt"], Value::Null, "{}", player.role);
+        }
+    }
+    (server, players)
+}
+
+fn splash(target: &str) -> Value {
+    json!({"type": "priest_splash", "data": {"target": target}})
+}
+
+async fn priest_splashes(players: &mut [Player], target: &str) {
+    let priest = players
+        .iter_mut()
+        .find(|player| player.role == "priest")
+        .expect("có Mục Sư");
+    expect_ack(&mut priest.socket, splash(target)).await;
+}
+
+#[tokio::test]
+async fn missed_holy_water_kills_the_priest_and_the_discussion_goes_on() {
+    let (_server, mut players) = priest_day().await;
+    let priest_id = find(&players, "priest").id();
+    let wolf_id = find(&players, "werewolf").id();
+    let villager_id = find(&players, "villager").id();
+
+    for player in &mut players {
+        if player.role == "priest" {
+            expect_error(&mut player.socket, splash(&priest_id), "invalid_target").await;
+        } else {
+            expect_error(&mut player.socket, splash(&wolf_id), "not_your_turn").await;
+        }
+    }
+    priest_splashes(&mut players, &villager_id).await;
+
+    for player in &mut players {
+        let state = wait_state(&mut player.socket, |state| {
+            state["phase"]["holy_water_deaths"] == json!([priest_id])
+        })
+        .await;
+        assert_eq!(state["phase"]["kind"], "discussion");
+        assert_ne!(state["phase"]["cutscene_until"], Value::Null);
+        assert_eq!(state["phase"]["last_deaths"], json!([]));
+        let own_target = if player.role == "priest" {
+            json!(villager_id)
+        } else {
+            Value::Null
+        };
+        assert_eq!(state["you"]["knowledge"]["holy_water_target"], own_target);
+        if player.role != "priest" {
+            let priest = state["players"]
+                .as_array()
+                .expect("mảng")
+                .iter()
+                .find(|seen| seen["id"] == json!(priest_id))
+                .expect("còn trong danh sách");
+            assert_eq!(priest["alive"], false);
+            assert_eq!(priest["role"], Value::Null, "không lộ là Mục Sư");
+        }
+    }
+
+    players.retain(|player| player.role != "priest");
+    for player in &mut players {
+        wait_state(&mut player.socket, phase_is("vote")).await;
+        if player.id() != wolf_id {
+            send(
+                &mut player.socket,
+                json!({"type": "vote", "data": {"target": wolf_id}}),
+            )
+            .await;
+        }
+    }
+    for player in &mut players {
+        let film = next_of(&mut player.socket, "film").await;
+        let kinds: Vec<&str> = film["data"]["entries"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .filter_map(|entry| entry["kind"].as_str())
+            .collect();
+        assert_eq!(kinds, ["night", "holy_water", "vote"]);
+        assert_eq!(
+            film["data"]["entries"][1],
+            json!({
+                "kind": "holy_water", "day": 1, "priest": priest_id, "target": villager_id,
+                "deaths": [{"player": priest_id, "cause": "holy_water"}],
+            })
+        );
+    }
+}
+
+#[tokio::test]
+async fn holy_water_on_the_last_wolf_wins_the_game_at_once() {
+    let (_server, mut players) = priest_day().await;
+    let wolf_id = find(&players, "werewolf").id();
+    priest_splashes(&mut players, &wolf_id).await;
+
+    for player in &mut players {
+        loop {
+            let cutscene = next_of(&mut player.socket, "cutscene").await;
+            if cutscene["data"]["id"] == "holy_water" {
+                break;
+            }
+        }
+        assert_eq!(
+            next_of(&mut player.socket, "cutscene").await["data"]["id"],
+            "win_village"
+        );
+        let state = wait_state(&mut player.socket, phase_is("game_over")).await;
+        assert_eq!(state["phase"]["result"]["winner"], "village");
+        assert_eq!(state["phase"]["holy_water_deaths"], json!([wolf_id]));
+    }
+}

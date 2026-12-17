@@ -245,6 +245,7 @@ impl Game {
         }
         self.nights_started += 1;
         self.suspects.clear();
+        self.holy_water_deaths.clear();
         self.bear_growl = false;
         self.trap_outcome = None;
         let number = self.nights_started;

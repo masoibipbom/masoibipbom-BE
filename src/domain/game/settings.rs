@@ -329,6 +329,7 @@ pub fn suggested_roles(players: u8) -> RoleToggles {
         detective: false,
         wolf_shaman: false,
         alpha_wolf: false,
+        priest: false,
     }
 }
 
@@ -369,6 +370,7 @@ mod tests {
             detective: false,
             wolf_shaman: false,
             alpha_wolf: false,
+            priest: false,
         }
     }
 
@@ -903,6 +905,25 @@ mod tests {
         let setup = settings.role_setup(6).expect("còn Dân");
         assert_eq!(setup.villagers, 1);
         assert!(setup.deck().contains(&Role::Detective));
+    }
+
+    #[test]
+    fn priest_is_off_until_enabled_and_counts_as_a_special() {
+        let mut settings = RoomSettings::default();
+        for players in MIN_PLAYERS..=MAX_PLAYERS {
+            assert!(!settings.roles_for(players).priest, "{players} người");
+        }
+        let patch = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                priest: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        settings.apply(patch, 6).expect("hợp lệ");
+        let setup = settings.role_setup(6).expect("còn Dân");
+        assert_eq!(setup.villagers, 1);
+        assert!(setup.deck().contains(&Role::Priest));
     }
 
     fn with_wolf_roles(wolves: u8) -> RoomSettings {

@@ -18,6 +18,7 @@ pub enum Role {
     Detective,
     WolfShaman,
     AlphaWolf,
+    Priest,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +47,8 @@ impl Role {
             | Self::HalfWolf
             | Self::BearTamer
             | Self::Elder
-            | Self::Detective => Alignment::Good,
+            | Self::Detective
+            | Self::Priest => Alignment::Good,
         }
     }
 
@@ -76,6 +78,7 @@ impl Role {
                 | Self::BearTamer
                 | Self::BeastHunter
                 | Self::Detective
+                | Self::Priest
         )
     }
 }
@@ -98,6 +101,7 @@ pub struct RoleToggles {
     pub detective: bool,
     pub wolf_shaman: bool,
     pub alpha_wolf: bool,
+    pub priest: bool,
 }
 
 impl RoleToggles {
@@ -119,6 +123,7 @@ impl RoleToggles {
             (self.detective, Role::Detective),
             (self.wolf_shaman, Role::WolfShaman),
             (self.alpha_wolf, Role::AlphaWolf),
+            (self.priest, Role::Priest),
         ]
         .into_iter()
         .filter_map(|(on, role)| on.then_some(role))
@@ -151,6 +156,7 @@ pub struct RoleTogglesPatch {
     pub detective: Option<bool>,
     pub wolf_shaman: Option<bool>,
     pub alpha_wolf: Option<bool>,
+    pub priest: Option<bool>,
 }
 
 impl RoleTogglesPatch {
@@ -172,6 +178,7 @@ impl RoleTogglesPatch {
             detective: self.detective.unwrap_or(base.detective),
             wolf_shaman: self.wolf_shaman.unwrap_or(base.wolf_shaman),
             alpha_wolf: self.alpha_wolf.unwrap_or(base.alpha_wolf),
+            priest: self.priest.unwrap_or(base.priest),
         }
     }
 }
@@ -192,6 +199,7 @@ mod tests {
             Role::BearTamer,
             Role::Elder,
             Role::Detective,
+            Role::Priest,
         ] {
             assert_eq!(role.alignment(), Alignment::Good, "{role:?}");
         }
@@ -232,6 +240,7 @@ mod tests {
             Role::Detective,
             Role::WolfShaman,
             Role::AlphaWolf,
+            Role::Priest,
         ]
         .into_iter()
         .filter(|role| role.loses_power_when_elder_lynched())
@@ -245,7 +254,8 @@ mod tests {
                 Role::Hunter,
                 Role::BearTamer,
                 Role::BeastHunter,
-                Role::Detective
+                Role::Detective,
+                Role::Priest
             ]
         );
     }

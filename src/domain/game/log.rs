@@ -39,6 +39,12 @@ pub enum LogEntry {
         suspicions: BTreeMap<PlayerId, PlayerId>,
         deaths: Vec<Death>,
     },
+    HolyWater {
+        day: u16,
+        priest: PlayerId,
+        target: PlayerId,
+        deaths: Vec<Death>,
+    },
     VoteResolved {
         day: u16,
         votes: BTreeMap<PlayerId, Option<PlayerId>>,

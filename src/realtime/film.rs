@@ -96,6 +96,12 @@ enum FilmEntry {
         suspicions: BTreeMap<Uuid, Uuid>,
         deaths: Vec<FilmDeath>,
     },
+    HolyWater {
+        day: u16,
+        priest: Uuid,
+        target: Uuid,
+        deaths: Vec<FilmDeath>,
+    },
     Vote {
         day: u16,
         votes: BTreeMap<Uuid, Option<Uuid>>,
@@ -122,6 +128,7 @@ enum DeathCauseView {
     Shot,
     Lynched,
     Trapped,
+    HolyWater,
 }
 
 impl FilmView {
@@ -204,6 +211,17 @@ impl From<&LogEntry> for FilmEntry {
                 suspicions: uuid_map(suspicions),
                 deaths: film_deaths(deaths),
             },
+            LogEntry::HolyWater {
+                day,
+                priest,
+                target,
+                deaths,
+            } => Self::HolyWater {
+                day: *day,
+                priest: priest.as_uuid(),
+                target: target.as_uuid(),
+                deaths: film_deaths(deaths),
+            },
             LogEntry::VoteResolved {
                 day,
                 votes,
@@ -233,6 +251,7 @@ impl From<DeathCause> for DeathCauseView {
             DeathCause::Shot => Self::Shot,
             DeathCause::Lynched => Self::Lynched,
             DeathCause::Trapped => Self::Trapped,
+            DeathCause::HolyWater => Self::HolyWater,
         }
     }
 }
@@ -452,6 +471,35 @@ mod tests {
         assert_eq!(value["entries"][0]["deaths"], json!([]));
         assert_eq!(value["entries"][1]["kind"], "vote");
         assert_eq!(value["entries"][1]["powers_lost"], true);
+    }
+
+    #[test]
+    fn holy_water_shows_who_threw_it_at_whom() {
+        let [priest, target] = std::array::from_fn(|_| PlayerId::generate());
+        let film = FilmView::new(
+            Vec::new(),
+            &[logged(LogEntry::HolyWater {
+                day: 2,
+                priest,
+                target,
+                deaths: vec![Death {
+                    player: priest,
+                    cause: DeathCause::HolyWater,
+                }],
+            })],
+            &VecDeque::new(),
+        );
+        let value = serde_json::to_value(film).expect("serialize được");
+        assert_eq!(
+            value["entries"],
+            json!([{
+                "kind": "holy_water",
+                "day": 2,
+                "priest": priest.as_uuid(),
+                "target": target.as_uuid(),
+                "deaths": [{ "player": priest.as_uuid(), "cause": "holy_water" }],
+            }])
+        );
     }
 
     #[test]

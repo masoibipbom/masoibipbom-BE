@@ -163,6 +163,7 @@ fn settings_json(record: &GameRecord) -> Value {
             "detective": roles.detective,
             "wolf_shaman": roles.wolf_shaman,
             "alpha_wolf": roles.alpha_wolf,
+            "priest": roles.priest,
         },
         "roles_customized": settings.roles_customized(),
         "wolves": settings.wolves(count),
@@ -225,6 +226,20 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
                 "charmed": charmed.iter().copied().map(PlayerId::as_uuid).collect::<Vec<_>>(),
                 "trapped_wolf": uuid(*trapped_wolf),
                 "trap_saved": uuid(*trap_saved),
+                "deaths": deaths_json(deaths),
+            }),
+        ),
+        LogEntry::HolyWater {
+            day,
+            priest,
+            target,
+            deaths,
+        } => (
+            "holy_water",
+            json!({
+                "day": day,
+                "priest": priest.as_uuid(),
+                "target": target.as_uuid(),
                 "deaths": deaths_json(deaths),
             }),
         ),
@@ -303,6 +318,7 @@ fn death_cause_name(cause: DeathCause) -> &'static str {
         DeathCause::Shot => "shot",
         DeathCause::Lynched => "lynched",
         DeathCause::Trapped => "trapped",
+        DeathCause::HolyWater => "holy_water",
     }
 }
 
@@ -326,6 +342,7 @@ fn role_name(role: Role) -> &'static str {
         Role::Detective => "detective",
         Role::WolfShaman => "wolf_shaman",
         Role::AlphaWolf => "alpha_wolf",
+        Role::Priest => "priest",
     }
 }
 
@@ -472,6 +489,30 @@ mod tests {
             json!({ a.as_uuid().to_string(): b.as_uuid(), b.as_uuid().to_string(): null })
         );
         assert_eq!(data["lynched"], Value::Null);
+    }
+
+    #[test]
+    fn holy_water_event_keeps_the_priest_the_target_and_the_deaths() {
+        let (priest, wolf) = (PlayerId::generate(), PlayerId::generate());
+        let (kind, data) = event_json(&LogEntry::HolyWater {
+            day: 1,
+            priest,
+            target: wolf,
+            deaths: vec![Death {
+                player: wolf,
+                cause: DeathCause::HolyWater,
+            }],
+        });
+        assert_eq!(kind, "holy_water");
+        assert_eq!(
+            data,
+            json!({
+                "day": 1,
+                "priest": priest.as_uuid(),
+                "target": wolf.as_uuid(),
+                "deaths": [{ "player": wolf.as_uuid(), "cause": "holy_water" }],
+            })
+        );
     }
 
     #[test]

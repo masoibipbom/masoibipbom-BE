@@ -6,4 +6,4 @@ import type { SeerResultView } from "./SeerResultView";
 import type { TrapOutcomeView } from "./TrapOutcomeView";
 import type { WitchView } from "./WitchView";
 
-export type KnowledgeView = { seer_results: Array<SeerResultView>, detective_results: Array<DetectiveResultView>, wolf_team: Array<string>, wolf_roles: { [key in string]: RoleView }, hexed: string | null, witch: WitchView | null, guard_last_target: string | null, cupid_pair: [string, string] | null, elder_bitten: boolean | null, charmed: Array<string>, hunter_target: string | null, trap_target: string | null, trap_outcome: TrapOutcomeView | null, headhunter: HeadhunterView | null, };
+export type KnowledgeView = { seer_results: Array<SeerResultView>, detective_results: Array<DetectiveResultView>, wolf_team: Array<string>, wolf_roles: { [key in string]: RoleView }, hexed: string | null, witch: WitchView | null, guard_last_target: string | null, cupid_pair: [string, string] | null, elder_bitten: boolean | null, charmed: Array<string>, hunter_target: string | null, trap_target: string | null, trap_outcome: TrapOutcomeView | null, headhunter: HeadhunterView | null, holy_water_target: string | null, };
