@@ -84,6 +84,7 @@ enum FilmEntry {
         bitten: Option<Uuid>,
         witch_saved: bool,
         witch_poison: Option<Uuid>,
+        hexed: Option<Uuid>,
         seer_check: Option<SeerResultView>,
         detective_check: Option<DetectiveResultView>,
         turned: Option<Uuid>,
@@ -93,6 +94,12 @@ enum FilmEntry {
         trapped_wolf: Option<Uuid>,
         trap_saved: Option<Uuid>,
         suspicions: BTreeMap<Uuid, Uuid>,
+        deaths: Vec<FilmDeath>,
+    },
+    HolyWater {
+        day: u16,
+        priest: Uuid,
+        target: Uuid,
         deaths: Vec<FilmDeath>,
     },
     Vote {
@@ -121,6 +128,7 @@ enum DeathCauseView {
     Shot,
     Lynched,
     Trapped,
+    HolyWater,
 }
 
 impl FilmView {
@@ -171,6 +179,7 @@ impl From<&LogEntry> for FilmEntry {
                 bitten,
                 witch_saved,
                 witch_poison,
+                hexed,
                 seer_check,
                 detective_check,
                 turned,
@@ -190,6 +199,7 @@ impl From<&LogEntry> for FilmEntry {
                 bitten: uuid(*bitten),
                 witch_saved: *witch_saved,
                 witch_poison: uuid(*witch_poison),
+                hexed: uuid(*hexed),
                 seer_check: seer_check.map(Into::into),
                 detective_check: detective_check.map(Into::into),
                 turned: uuid(*turned),
@@ -199,6 +209,17 @@ impl From<&LogEntry> for FilmEntry {
                 trapped_wolf: uuid(*trapped_wolf),
                 trap_saved: uuid(*trap_saved),
                 suspicions: uuid_map(suspicions),
+                deaths: film_deaths(deaths),
+            },
+            LogEntry::HolyWater {
+                day,
+                priest,
+                target,
+                deaths,
+            } => Self::HolyWater {
+                day: *day,
+                priest: priest.as_uuid(),
+                target: target.as_uuid(),
                 deaths: film_deaths(deaths),
             },
             LogEntry::VoteResolved {
@@ -230,6 +251,7 @@ impl From<DeathCause> for DeathCauseView {
             DeathCause::Shot => Self::Shot,
             DeathCause::Lynched => Self::Lynched,
             DeathCause::Trapped => Self::Trapped,
+            DeathCause::HolyWater => Self::HolyWater,
         }
     }
 }
@@ -338,6 +360,7 @@ mod tests {
                 bitten: Some(victim),
                 witch_saved: false,
                 witch_poison: None,
+                hexed: Some(victim),
                 seer_check: None,
                 detective_check: Some(DetectiveResult {
                     targets: [wolf, victim],
@@ -371,6 +394,7 @@ mod tests {
                     "bitten": victim.as_uuid(),
                     "witch_saved": false,
                     "witch_poison": null,
+                    "hexed": victim.as_uuid(),
                     "seer_check": null,
                     "detective_check": {
                         "targets": [wolf.as_uuid(), victim.as_uuid()],
@@ -408,6 +432,7 @@ mod tests {
                     bitten: Some(elder),
                     witch_saved: false,
                     witch_poison: None,
+                    hexed: None,
                     seer_check: None,
                     detective_check: None,
                     turned: None,
@@ -446,6 +471,35 @@ mod tests {
         assert_eq!(value["entries"][0]["deaths"], json!([]));
         assert_eq!(value["entries"][1]["kind"], "vote");
         assert_eq!(value["entries"][1]["powers_lost"], true);
+    }
+
+    #[test]
+    fn holy_water_shows_who_threw_it_at_whom() {
+        let [priest, target] = std::array::from_fn(|_| PlayerId::generate());
+        let film = FilmView::new(
+            Vec::new(),
+            &[logged(LogEntry::HolyWater {
+                day: 2,
+                priest,
+                target,
+                deaths: vec![Death {
+                    player: priest,
+                    cause: DeathCause::HolyWater,
+                }],
+            })],
+            &VecDeque::new(),
+        );
+        let value = serde_json::to_value(film).expect("serialize được");
+        assert_eq!(
+            value["entries"],
+            json!([{
+                "kind": "holy_water",
+                "day": 2,
+                "priest": priest.as_uuid(),
+                "target": target.as_uuid(),
+                "deaths": [{ "player": priest.as_uuid(), "cause": "holy_water" }],
+            }])
+        );
     }
 
     #[test]

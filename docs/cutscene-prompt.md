@@ -1,6 +1,6 @@
 # Prompt tạo video cutscene
 
-Hướng dẫn và prompt để tạo bằng AI 15 video cutscene của game, sao cho mọi video cùng một thế giới, một tông màu và một kiểu quay. Quy cách kỹ thuật và luật ẩn thông tin lấy từ [game-rules.md](game-rules.md#âm-thanh-và-cutscene). Danh sách `cutscene.id` lấy từ [realtime-protocol.md](features/realtime-protocol.md#sự-kiện-server-gửi-xuống).
+Hướng dẫn và prompt để tạo bằng AI 16 video cutscene của game, sao cho mọi video cùng một thế giới, một tông màu và một kiểu quay. Quy cách kỹ thuật và luật ẩn thông tin lấy từ [game-rules.md](game-rules.md#âm-thanh-và-cutscene). Danh sách `cutscene.id` lấy từ [realtime-protocol.md](features/realtime-protocol.md#sự-kiện-server-gửi-xuống).
 
 Anh trai chốt ngày 2026-12-14:
 
@@ -104,7 +104,7 @@ text, letters, subtitles, captions, watermark, logo, modern objects, cars, elect
 3. **Cố định thiết lập.** Cùng một công cụ, cùng một model, cùng tỉ lệ 9:16, cùng độ phân giải. Công cụ có `seed` thì dùng một seed cho cả bộ.
 4. **Dán khối style nguyên văn** và negative prompt chung cho mọi video.
 5. **Tạo nhiều bản rồi chọn.** Mỗi video tạo 3–4 bản, chọn bản hợp tông nhất với các video đã chọn trước. Xếp các video cạnh nhau để so.
-6. **Chỉnh màu đồng bộ lần cuối.** Áp **một LUT/preset màu** giống nhau cho cả 15 video (ví dụ trong CapCut hoặc DaVinci Resolve) để xóa chênh lệch nhỏ còn lại.
+6. **Chỉnh màu đồng bộ lần cuối.** Áp **một LUT/preset màu** giống nhau cho cả 16 video (ví dụ trong CapCut hoặc DaVinci Resolve) để xóa chênh lệch nhỏ còn lại.
 7. **Âm thanh.** Công cụ không tự sinh tiếng thì ghép nhạc và tiếng động theo dòng `Audio` của từng video. Giữ âm lượng các video ngang nhau, khoảng −14 LUFS.
 
 ## 5. Prompt từng video
@@ -296,6 +296,30 @@ Audio: soft clinking of wooden cups, a creaking chair, a crackling hearth, soft 
 
 Negative prompt thêm: `pouch moving by itself, pouch disappearing, two pouches, stranger taking the pouch back, empty hand closing on nothing, two hands on the pouch, fire starting at the top of the parchment, fire away from the candle, several fires, parchment burning all at once, short hair, dark hair, hood over the hair`.
 
+### 5.16 `holy_water`: có người chết vì nước thánh
+
+- **Trạng thái (2026-12-17):** anh trai đã tạo video bằng prompt này: 720×1280, 10,03 giây, 6,97 MB. Server chờ 11 giây.
+- **Khi phát:** Mục Sư vẩy nước thánh giữa pha thảo luận. Trúng hay trượt đều phát cùng video này. Sau đó có thể là `lover_died`, `hunter_shot` hoặc cutscene thắng.
+- **Độ dài gợi ý:** 10 giây, chia ba cảnh 4, 3 và 3 giây. Khi dán khối style thì sửa dòng `VIDEO LENGTH` thành `10 seconds`.
+- **Cảm giác:** đang cãi nhau thì sững lại, linh thiêng mà lạnh người.
+- **Cách thể hiện:** đám đông cãi nhau, nước vàng bay qua rồi lóe sáng, sáng tan thì còn lại một áo choàng rỗng. Chỗ lóe sáng che lúc chuyển cảnh, nên công cụ AI không phải vẽ người biến mất.
+- **Lưu ý:** làng không được biết người chết là Mục Sư hay người bị vẩy, nên:
+  - Không thấy người vẩy, bàn tay hay bình nước. Cảnh 2 không có người.
+  - Không cho thấy nước trúng ai. Giọt nước rơi đều trên đá lẫn áo choàng.
+  - Áo choàng là áo nâu như mọi dân làng, không phải áo trắng kem viền vàng trên thẻ Mục Sư.
+  - Áo không bốc khói hay cháy, vì dễ bị hiểu là Sói bị nước thánh thiêu.
+
+```text
+SCENE: Late afternoon in the village square, low warm amber sunlight (#E8A33D) through thin mist, long blue shadows (#1C3A5E) on the cobblestones. Three calm shots joined by slow cuts, one single action per shot.
+Shot 1 (0-4 s): Medium-wide shot at shoulder height from behind a loose crowd of villagers in identical plain brown and grey hooded cloaks, gathered around the old stone well in a heated argument. Hooded heads turn sharply from one to another, shoulders lean in, cloaks sway. Slow push-in toward the well.
+Shot 2 (4-7 s): Extreme slow motion, low close shot just above the cobblestones at the foot of the well, nobody in frame. A thin ribbon of clear water is already in the air, crossing the frame from left to right and breaking into separate droplets. Each droplet catches the sun and glows soft gold (#F4C97A) from within. The first droplets touch the stones, and a soft white-gold light blooms from the ground until it fills the entire frame.
+Shot 3 (7-10 s): The white-gold light fades to reveal the same square, completely still. High three-quarter view looking down: one empty plain brown hooded cloak lies flat on the wet cobblestones beside the well, hood collapsed, nothing inside it. At the top edge of the frame the villagers stand motionless in a wide half circle, only the hems of their cloaks and their boots visible. Tiny golden droplets are scattered evenly over the stones and the wool, and their glow fades one by one. Very slow push-in toward the cloak as the sunlight cools to midnight blue (#0B1426).
+Audio: overlapping crowd murmurs with no distinct words, rising in tension; the murmurs cut off and one shimmering high string note swells as the water crosses the air; a single crystalline splash, then a deep church bell toll; near silence, only soft wind and one low cello note fading out.
+```
+
+Negative prompt thêm: `visible thrower, hand throwing water, bottle, flask, white robe, priest, cross, water hitting a person, person inside the cloak, person vanishing, several empty cloaks, smoke from the cloak, flames, rain, flood, wolf, animal, fur, claws`.
+
+Chọn bản tạo được theo các điểm sau: không thấy ai vẩy; chỉ có đúng một áo choàng, nằm phẳng và rỗng; giếng và quảng trường ở cảnh 1 và cảnh 3 là một chỗ. Công cụ cho nhập ảnh đầu thì dùng ảnh (b) ở [mục 4](#4-quy-trình-để-video-không-bị-lệch) cho cảnh 1.
 
 ## 6. Xuất file đúng quy cách
 

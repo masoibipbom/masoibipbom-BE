@@ -39,6 +39,8 @@ pub enum RoomAction {
     Ready,
     Night(NightAction),
     Vote(Option<PlayerId>),
+    Hex(PlayerId),
+    Splash(PlayerId),
     ModSkip,
     ModExtend(u16),
     ModPause,
@@ -308,6 +310,9 @@ struct RoleTogglesData {
     beast_hunter: Option<bool>,
     headhunter: Option<bool>,
     detective: Option<bool>,
+    wolf_shaman: Option<bool>,
+    alpha_wolf: Option<bool>,
+    priest: Option<bool>,
 }
 
 pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
@@ -440,6 +445,14 @@ pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
             let target = target(data).map_err(&reject)?;
             night(NightAction::Decoy { target })
         }
+        "shaman_hex" => {
+            let target = target(data).map_err(&reject)?;
+            ClientCommand::Room(RoomAction::Hex(target))
+        }
+        "priest_splash" => {
+            let target = target(data).map_err(&reject)?;
+            ClientCommand::Room(RoomAction::Splash(target))
+        }
         "vote" => {
             let vote: OptionalTargetData = required(data).map_err(&reject)?;
             ClientCommand::Room(RoomAction::Vote(vote.target.map(PlayerId::from_uuid)))
@@ -526,6 +539,9 @@ impl From<SettingsData> for SettingsPatch {
                     beast_hunter: toggles.beast_hunter,
                     headhunter: toggles.headhunter,
                     detective: toggles.detective,
+                    wolf_shaman: toggles.wolf_shaman,
+                    alpha_wolf: toggles.alpha_wolf,
+                    priest: toggles.priest,
                 }),
             }),
             wolves: data.wolves.map(saturate_u8),
@@ -576,6 +592,8 @@ mod tests {
         DetectiveCheck(TargetsData),
         PiperCharm(TargetsData),
         Decoy(TargetData),
+        ShamanHex(TargetData),
+        PriestSplash(TargetData),
         Vote(OptionalTargetData),
         ModSkip,
         ModExtend(ExtendData),
@@ -629,6 +647,9 @@ mod tests {
                         beast_hunter: Some(true),
                         headhunter: Some(true),
                         detective: Some(true),
+                        wolf_shaman: Some(true),
+                        alpha_wolf: None,
+                        priest: Some(true),
                     })),
                     wolves: Some(2),
                     night_step_secs: Some(20),
@@ -656,6 +677,9 @@ mod tests {
                         beast_hunter: Some(true),
                         headhunter: Some(true),
                         detective: Some(true),
+                        wolf_shaman: Some(true),
+                        alpha_wolf: None,
+                        priest: Some(true),
                     })),
                     wolves: Some(2),
                     night_step_secs: Some(20),
@@ -760,6 +784,14 @@ mod tests {
             (
                 ClientMessage::Decoy(TargetData { target: a }),
                 night(NightAction::Decoy { target: id(a) }),
+            ),
+            (
+                ClientMessage::ShamanHex(TargetData { target: a }),
+                room(RoomAction::Hex(id(a))),
+            ),
+            (
+                ClientMessage::PriestSplash(TargetData { target: a }),
+                room(RoomAction::Splash(id(a))),
             ),
             (
                 ClientMessage::Vote(OptionalTargetData { target: Some(a) }),

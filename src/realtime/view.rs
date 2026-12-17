@@ -85,6 +85,9 @@ struct RolesView {
     beast_hunter: bool,
     headhunter: bool,
     detective: bool,
+    wolf_shaman: bool,
+    alpha_wolf: bool,
+    priest: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -127,6 +130,8 @@ struct KnowledgeView {
     seer_results: Vec<SeerResultView>,
     detective_results: Vec<DetectiveResultView>,
     wolf_team: Vec<Uuid>,
+    wolf_roles: BTreeMap<Uuid, RoleView>,
+    hexed: Option<Uuid>,
     witch: Option<WitchView>,
     guard_last_target: Option<Uuid>,
     cupid_pair: Option<[Uuid; 2]>,
@@ -136,6 +141,7 @@ struct KnowledgeView {
     trap_target: Option<Uuid>,
     trap_outcome: Option<TrapOutcomeView>,
     headhunter: Option<HeadhunterView>,
+    holy_water_target: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize)]
@@ -175,6 +181,7 @@ struct PhaseView {
     deadline_at: Option<String>,
     cutscene_until: Option<String>,
     last_deaths: Vec<Uuid>,
+    holy_water_deaths: Vec<Uuid>,
     suspects: Vec<Uuid>,
     bear_growl: bool,
     powers_lost: bool,
@@ -218,6 +225,8 @@ struct ModeratorView {
     hunter_target: Option<Uuid>,
     trap_target: Option<Uuid>,
     headhunter: Option<HeadhunterView>,
+    hexed: Option<Uuid>,
+    holy_water_target: Option<Uuid>,
     night: Option<ModeratorNightView>,
 }
 
@@ -273,6 +282,9 @@ pub(super) enum RoleView {
     BeastHunter,
     Headhunter,
     Detective,
+    WolfShaman,
+    AlphaWolf,
+    Priest,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -335,6 +347,8 @@ enum PromptActionView {
     DetectiveCheck,
     PiperCharm,
     Decoy,
+    ShamanHex,
+    PriestSplash,
     Vote,
 }
 
@@ -479,6 +493,19 @@ fn knowledge(game: &Game, seat: &Seat) -> KnowledgeView {
         } else {
             Vec::new()
         },
+        wolf_roles: if seat.is_wolf() {
+            game.seats()
+                .iter()
+                .filter(|other| matches!(other.role, Role::WolfShaman | Role::AlphaWolf))
+                .map(|other| (other.id.as_uuid(), other.role.into()))
+                .collect()
+        } else {
+            BTreeMap::new()
+        },
+        hexed: game
+            .hexed()
+            .filter(|_| seat.is_wolf())
+            .map(PlayerId::as_uuid),
         witch: (seat.role == Role::Witch).then(|| witch_view(game.witch_potions())),
         guard_last_target: if seat.role == Role::Guard {
             game.guard_last_target().map(PlayerId::as_uuid)
@@ -512,6 +539,10 @@ fn knowledge(game: &Game, seat: &Seat) -> KnowledgeView {
             .headhunter()
             .filter(|_| seat.role == Role::Headhunter)
             .map(Into::into),
+        holy_water_target: game
+            .holy_water_target()
+            .filter(|_| seat.role == Role::Priest)
+            .map(PlayerId::as_uuid),
     }
 }
 
@@ -541,6 +572,24 @@ fn prompt(game: &Game, seat: &Seat) -> Option<PromptView> {
             }),
             charm_count: prompt.charm_count,
         }),
+        Phase::Discussion if seat.role == Role::Priest => {
+            game.splash_targets(seat.id).map(|targets| PromptView {
+                action: PromptActionView::PriestSplash,
+                targets: targets.into_iter().map(PlayerId::as_uuid).collect(),
+                submitted: false,
+                bitten_id: None,
+                wolf_choices: None,
+                charm_count: None,
+            })
+        }
+        Phase::Discussion => game.hex_prompt(seat.id).map(|prompt| PromptView {
+            action: PromptActionView::ShamanHex,
+            targets: prompt.targets.into_iter().map(PlayerId::as_uuid).collect(),
+            submitted: prompt.submitted,
+            bitten_id: None,
+            wolf_choices: None,
+            charm_count: None,
+        }),
         Phase::Vote { votes } if seat.alive => Some(PromptView {
             action: PromptActionView::Vote,
             targets: alive()
@@ -566,6 +615,12 @@ fn phase_view(session: &GameSession, now: DateTime<Utc>) -> PhaseView {
         cutscene_until: session.cutscene_until(now).map(timestamp),
         last_deaths: game
             .last_deaths()
+            .iter()
+            .copied()
+            .map(PlayerId::as_uuid)
+            .collect(),
+        holy_water_deaths: game
+            .holy_water_deaths()
             .iter()
             .copied()
             .map(PlayerId::as_uuid)
@@ -607,6 +662,7 @@ fn lobby_phase() -> PhaseView {
         deadline_at: None,
         cutscene_until: None,
         last_deaths: Vec::new(),
+        holy_water_deaths: Vec::new(),
         suspects: Vec::new(),
         bear_growl: false,
         powers_lost: false,
@@ -626,6 +682,8 @@ fn moderator_view(game: &Game) -> ModeratorView {
         hunter_target: game.hunter_target().map(PlayerId::as_uuid),
         trap_target: game.trap_target().map(PlayerId::as_uuid),
         headhunter: game.headhunter().map(Into::into),
+        hexed: game.hexed().map(PlayerId::as_uuid),
+        holy_water_target: game.holy_water_target().map(PlayerId::as_uuid),
         night: game.night().map(|night| ModeratorNightView {
             submitted: night
                 .submitted()
@@ -704,6 +762,9 @@ fn settings_view(settings: &RoomSettings, roles: RoleToggles) -> SettingsView {
             beast_hunter: roles.beast_hunter,
             headhunter: roles.headhunter,
             detective: roles.detective,
+            wolf_shaman: roles.wolf_shaman,
+            alpha_wolf: roles.alpha_wolf,
+            priest: roles.priest,
         },
         roles_customized: settings.roles_customized(),
         wolves_customized: settings.wolves_customized(),
@@ -749,6 +810,9 @@ impl From<Role> for RoleView {
             Role::BeastHunter => Self::BeastHunter,
             Role::Headhunter => Self::Headhunter,
             Role::Detective => Self::Detective,
+            Role::WolfShaman => Self::WolfShaman,
+            Role::AlphaWolf => Self::AlphaWolf,
+            Role::Priest => Self::Priest,
         }
     }
 }
@@ -895,6 +959,8 @@ mod tests {
             (json!(RoleView::BeastHunter), "beast_hunter"),
             (json!(RoleView::Headhunter), "headhunter"),
             (json!(RoleView::Detective), "detective"),
+            (json!(RoleView::WolfShaman), "wolf_shaman"),
+            (json!(RoleView::AlphaWolf), "alpha_wolf"),
             (json!(TrapOutcomeView::KilledWolf), "killed_wolf"),
             (json!(TrapOutcomeView::BlockedKill), "blocked_kill"),
             (json!(AlignmentView::Good), "good"),
@@ -930,6 +996,8 @@ mod tests {
             (json!(PromptActionView::DetectiveCheck), "detective_check"),
             (json!(PromptActionView::PiperCharm), "piper_charm"),
             (json!(PromptActionView::Decoy), "decoy"),
+            (json!(PromptActionView::ShamanHex), "shaman_hex"),
+            (json!(PromptActionView::PriestSplash), "priest_splash"),
             (json!(PromptActionView::Vote), "vote"),
             (json!(WinnerView::Village), "village"),
             (json!(WinnerView::Werewolves), "werewolves"),
@@ -992,7 +1060,7 @@ mod tests {
             state["room"]["settings"]["roles"],
             json!({"seer": true, "guard": true, "witch": false, "hunter": false, "cupid": false, "half_wolf": false, "fool": false,
                    "traitor": false, "bear_tamer": false, "elder": false, "piper": false, "beast_hunter": false, "headhunter": false,
-                   "detective": false})
+                   "detective": false, "wolf_shaman": false, "alpha_wolf": false, "priest": false})
         );
         assert_eq!(
             state["room"]["role_setup"],
@@ -1008,7 +1076,7 @@ mod tests {
         assert_eq!(
             state["phase"],
             json!({"kind": "lobby", "night": null, "step": null, "deadline_at": null,
-                   "cutscene_until": null, "last_deaths": [], "suspects": [], "bear_growl": false,
+                   "cutscene_until": null, "last_deaths": [], "holy_water_deaths": [], "suspects": [], "bear_growl": false,
                    "powers_lost": false, "votes": null, "result": null})
         );
         assert_eq!(state["prompt"], Value::Null);
@@ -1278,6 +1346,186 @@ mod tests {
                     .iter()
                     .all(|seen| seen["role"].is_null() || seen["id"] == json!(id.as_uuid())),
                 "không lộ vai của ai"
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_pack_and_the_spectating_host_know_special_wolves_and_the_hex() {
+        let (mut lobby, members, mut rng) = lobby_of(8);
+        let host = members[0].player_id;
+        let patch = SettingsPatch {
+            moderator_mode: Some(ModeratorMode::HostSpectates),
+            wolves: Some(3),
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                guard: Some(false),
+                witch: Some(false),
+                hunter: Some(false),
+                traitor: Some(true),
+                wolf_shaman: Some(true),
+                alpha_wolf: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        lobby.update_settings(host, patch).expect("hợp lệ");
+        let game = lobby.start_game(host, &mut rng).expect("đủ người");
+        let mut session = GameSession::start(game, Duration::from_secs(1));
+        while session.game().phase().kind() != PhaseKind::Discussion {
+            session.skip(&mut rng).expect("bỏ qua được");
+        }
+        let holder = |role: Role| {
+            session
+                .game()
+                .seats()
+                .iter()
+                .find(|seat| seat.role == role)
+                .expect("có vai này")
+                .id
+        };
+        let (shaman, alpha) = (holder(Role::WolfShaman), holder(Role::AlphaWolf));
+        let (villager, traitor) = (holder(Role::Villager), holder(Role::Traitor));
+        let pack = [shaman, alpha, holder(Role::Werewolf)];
+
+        for member in &members {
+            let id = member.player_id;
+            let prompt = &render(&lobby, Some(&session), id)["prompt"];
+            if id == shaman {
+                let targets: Vec<Uuid> = session
+                    .game()
+                    .alive_ids()
+                    .filter(|id| !pack.contains(id))
+                    .map(PlayerId::as_uuid)
+                    .collect();
+                assert_eq!(
+                    prompt,
+                    &json!({"action": "shaman_hex", "targets": targets, "submitted": false})
+                );
+            } else {
+                assert_eq!(prompt, &Value::Null, "không lộ ai là Sói Pháp Sư");
+            }
+        }
+
+        session
+            .game_mut()
+            .hex(shaman, villager)
+            .expect("yểm hợp lệ");
+        let roles = json!({
+            shaman.as_uuid().to_string(): "wolf_shaman",
+            alpha.as_uuid().to_string(): "alpha_wolf",
+        });
+        for member in &members[1..] {
+            let id = member.player_id;
+            let state = render(&lobby, Some(&session), id);
+            let knowledge = &state["you"]["knowledge"];
+            if pack.contains(&id) {
+                assert_eq!(knowledge["wolf_roles"], roles);
+                assert_eq!(knowledge["hexed"], json!(villager.as_uuid()));
+            } else {
+                assert_eq!(knowledge["wolf_roles"], json!({}));
+                assert_eq!(knowledge["hexed"], Value::Null);
+            }
+            let team = knowledge["wolf_team"].as_array().expect("mảng").len();
+            let expected = match id {
+                id if id == traitor => 3,
+                id if pack.contains(&id) => 2,
+                _ => 0,
+            };
+            assert_eq!(team, expected);
+            assert_eq!(state["moderator"], Value::Null);
+        }
+        let state = render(&lobby, Some(&session), shaman);
+        assert_eq!(state["prompt"]["submitted"], true);
+        let state = render(&lobby, Some(&session), host);
+        assert_eq!(state["moderator"]["hexed"], json!(villager.as_uuid()));
+    }
+
+    #[test]
+    fn holy_water_hides_the_priest_and_the_target_from_the_room() {
+        let (mut lobby, members, mut rng) = lobby_of(7);
+        let host = members[0].player_id;
+        let patch = SettingsPatch {
+            moderator_mode: Some(ModeratorMode::HostSpectates),
+            wolves: Some(1),
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                witch: Some(false),
+                priest: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        lobby.update_settings(host, patch).expect("hợp lệ");
+        let game = lobby.start_game(host, &mut rng).expect("đủ người");
+        let mut session = GameSession::start(game, Duration::from_secs(1));
+        while session.game().phase().kind() != PhaseKind::Discussion {
+            session.skip(&mut rng).expect("bỏ qua được");
+        }
+        let holder = |role: Role| {
+            session
+                .game()
+                .seats()
+                .iter()
+                .find(|seat| seat.role == role)
+                .expect("có vai này")
+                .id
+        };
+        let (priest, villager) = (holder(Role::Priest), holder(Role::Villager));
+
+        for member in &members {
+            let id = member.player_id;
+            let state = render(&lobby, Some(&session), id);
+            if id == priest {
+                let targets: Vec<Uuid> = session
+                    .game()
+                    .alive_ids()
+                    .filter(|&id| id != priest)
+                    .map(PlayerId::as_uuid)
+                    .collect();
+                assert_eq!(
+                    state["prompt"],
+                    json!({"action": "priest_splash", "targets": targets, "submitted": false})
+                );
+            } else {
+                assert_eq!(state["prompt"], Value::Null, "không lộ ai là Mục Sư");
+            }
+            assert_eq!(state["phase"]["holy_water_deaths"], json!([]));
+        }
+
+        let events = session
+            .game_mut()
+            .splash(priest, villager)
+            .expect("vẩy hợp lệ");
+        session.interrupt(&events);
+        for member in &members {
+            let id = member.player_id;
+            let state = render(&lobby, Some(&session), id);
+            assert_eq!(state["prompt"], Value::Null);
+            assert_eq!(
+                state["phase"]["holy_water_deaths"],
+                json!([priest.as_uuid()])
+            );
+            assert_eq!(state["phase"]["last_deaths"], json!([]));
+            if id == host {
+                assert_eq!(
+                    state["moderator"]["holy_water_target"],
+                    json!(villager.as_uuid())
+                );
+                continue;
+            }
+            let own_target = (id == priest).then(|| villager.as_uuid());
+            assert_eq!(
+                state["you"]["knowledge"]["holy_water_target"],
+                json!(own_target)
+            );
+            let text = state.to_string();
+            assert!(!text.contains("splash"));
+            assert!(
+                state["players"]
+                    .as_array()
+                    .expect("mảng")
+                    .iter()
+                    .all(|seen| seen["role"].is_null() || seen["id"] == json!(id.as_uuid())),
+                "không lộ vai Mục Sư vừa chết"
             );
         }
     }

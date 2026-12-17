@@ -228,10 +228,16 @@ impl RoomSettings {
             });
         }
         let specials = self.roles_for(players);
-        if wolves + specials.count() > players - 1 {
+        if specials.wolf_count() > wolves {
+            return Err(GameError::WolfRolesExceedWolves {
+                wolf_roles: specials.wolf_count(),
+                wolves,
+            });
+        }
+        if wolves + specials.non_wolf_count() > players - 1 {
             return Err(GameError::NoVillagerLeft {
                 wolves,
-                specials: specials.count(),
+                specials: specials.non_wolf_count(),
                 players,
             });
         }
@@ -239,7 +245,7 @@ impl RoomSettings {
         Ok(RoleSetup {
             wolves,
             specials,
-            villagers: players - wolves - specials.count(),
+            villagers: players - wolves - specials.non_wolf_count(),
         })
     }
 
@@ -251,7 +257,7 @@ impl RoomSettings {
             wolves,
             max_wolves: max_wolves_for(players),
             specials,
-            villagers: players.saturating_sub(wolves + specials.count()),
+            villagers: players.saturating_sub(wolves + specials.non_wolf_count()),
             valid: self.role_setup(players).is_ok(),
         }
     }
@@ -275,14 +281,14 @@ pub struct RoleSetup {
 
 impl RoleSetup {
     pub fn player_count(&self) -> u8 {
-        self.wolves + self.specials.count() + self.villagers
+        self.wolves + self.specials.non_wolf_count() + self.villagers
     }
 
     pub fn deck(&self) -> Vec<Role> {
         let mut deck = Vec::with_capacity(usize::from(self.player_count()));
         deck.extend(std::iter::repeat_n(
             Role::Werewolf,
-            usize::from(self.wolves),
+            usize::from(self.wolves.saturating_sub(self.specials.wolf_count())),
         ));
         deck.extend(self.specials.enabled());
         deck.extend(std::iter::repeat_n(
@@ -321,6 +327,9 @@ pub fn suggested_roles(players: u8) -> RoleToggles {
         beast_hunter: false,
         headhunter: false,
         detective: false,
+        wolf_shaman: false,
+        alpha_wolf: false,
+        priest: false,
     }
 }
 
@@ -359,6 +368,9 @@ mod tests {
             beast_hunter: false,
             headhunter: false,
             detective: false,
+            wolf_shaman: false,
+            alpha_wolf: false,
+            priest: false,
         }
     }
 
@@ -893,5 +905,79 @@ mod tests {
         let setup = settings.role_setup(6).expect("còn Dân");
         assert_eq!(setup.villagers, 1);
         assert!(setup.deck().contains(&Role::Detective));
+    }
+
+    #[test]
+    fn priest_is_off_until_enabled_and_counts_as_a_special() {
+        let mut settings = RoomSettings::default();
+        for players in MIN_PLAYERS..=MAX_PLAYERS {
+            assert!(!settings.roles_for(players).priest, "{players} người");
+        }
+        let patch = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                priest: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        settings.apply(patch, 6).expect("hợp lệ");
+        let setup = settings.role_setup(6).expect("còn Dân");
+        assert_eq!(setup.villagers, 1);
+        assert!(setup.deck().contains(&Role::Priest));
+    }
+
+    fn with_wolf_roles(wolves: u8) -> RoomSettings {
+        let mut settings = with_wolves(wolves);
+        let patch = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                wolf_shaman: Some(true),
+                alpha_wolf: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        settings.apply(patch, 5).expect("hợp lệ");
+        settings
+    }
+
+    #[test]
+    fn special_wolves_are_off_until_enabled() {
+        for players in MIN_PLAYERS..=MAX_PLAYERS {
+            assert_eq!(suggested_roles(players).wolf_count(), 0, "{players} người");
+        }
+    }
+
+    #[test]
+    fn special_wolves_replace_plain_wolves_without_taking_other_seats() {
+        for (wolves, plain) in [(2, 0), (3, 1)] {
+            let settings = with_wolf_roles(wolves);
+            let setup = settings.role_setup(9).expect("hợp lệ");
+            assert_eq!(setup.wolves, wolves);
+            assert_eq!(setup.villagers, 9 - wolves - 2, "Tiên tri và Bảo vệ");
+            assert_eq!(setup.player_count(), 9);
+            let deck = setup.deck();
+            assert_eq!(deck.len(), 9);
+            let count = |role| deck.iter().filter(|&&dealt| dealt == role).count();
+            assert_eq!(count(Role::Werewolf), plain);
+            assert_eq!(count(Role::WolfShaman), 1);
+            assert_eq!(count(Role::AlphaWolf), 1);
+
+            let preview = settings.preview(9);
+            assert_eq!(preview.villagers, setup.villagers);
+            assert!(preview.valid);
+        }
+    }
+
+    #[test]
+    fn special_wolves_cannot_exceed_the_wolf_count() {
+        let settings = with_wolf_roles(1);
+        assert_eq!(
+            settings.role_setup(6),
+            Err(GameError::WolfRolesExceedWolves {
+                wolf_roles: 2,
+                wolves: 1
+            })
+        );
+        assert!(!settings.preview(6).valid);
     }
 }

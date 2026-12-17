@@ -23,6 +23,8 @@ pub struct Seat {
     pub charmed: bool,
 }
 
+pub const ALPHA_WOLF_BITE_VOTES: u32 = 2;
+
 impl Seat {
     pub fn new(id: PlayerId, role: Role) -> Self {
         Self {
@@ -43,10 +45,17 @@ impl Seat {
     }
 
     pub fn alignment(&self) -> Alignment {
-        if self.is_wolf() {
+        if self.role == Role::HalfWolf && self.turned {
             Alignment::Evil
         } else {
             self.role.alignment()
+        }
+    }
+
+    pub fn bite_votes(&self) -> u32 {
+        match self.role {
+            Role::AlphaWolf => ALPHA_WOLF_BITE_VOTES,
+            _ => 1,
         }
     }
 }
@@ -84,6 +93,7 @@ pub enum DeathCause {
     Shot,
     Lynched,
     Trapped,
+    HolyWater,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,6 +184,9 @@ pub struct Game {
     pub(super) trap: Option<PlayerId>,
     pub(super) trap_outcome: Option<TrapOutcome>,
     pub(super) headhunter: Option<HeadhunterContract>,
+    pub(super) hexed: Option<PlayerId>,
+    pub(super) holy_water_target: Option<PlayerId>,
+    pub(super) holy_water_deaths: Vec<PlayerId>,
     pub(super) seer_results: Vec<SeerResult>,
     pub(super) detective_results: Vec<DetectiveResult>,
     pub(super) nights_started: u16,
@@ -241,6 +254,9 @@ impl Game {
             trap: None,
             trap_outcome: None,
             headhunter: None,
+            hexed: None,
+            holy_water_target: None,
+            holy_water_deaths: Vec::new(),
             seer_results: Vec::new(),
             detective_results: Vec::new(),
             nights_started: 0,
@@ -350,6 +366,18 @@ impl Game {
 
     pub fn headhunter(&self) -> Option<HeadhunterContract> {
         self.headhunter
+    }
+
+    pub fn hexed(&self) -> Option<PlayerId> {
+        self.hexed
+    }
+
+    pub fn holy_water_target(&self) -> Option<PlayerId> {
+        self.holy_water_target
+    }
+
+    pub fn holy_water_deaths(&self) -> &[PlayerId] {
+        &self.holy_water_deaths
     }
 
     pub fn seer_results(&self) -> &[SeerResult] {
@@ -510,7 +538,7 @@ mod tests {
         assert_eq!(game.lover_of(ids[2]), None);
     }
 
-    const EVERY_ROLE: [Role; 15] = [
+    const EVERY_ROLE: [Role; 17] = [
         Role::Werewolf,
         Role::Villager,
         Role::Seer,
@@ -526,6 +554,8 @@ mod tests {
         Role::Piper,
         Role::BeastHunter,
         Role::Headhunter,
+        Role::WolfShaman,
+        Role::AlphaWolf,
     ];
 
     #[test]

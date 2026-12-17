@@ -27,6 +27,7 @@ pub enum LogEntry {
         bitten: Option<PlayerId>,
         witch_saved: bool,
         witch_poison: Option<PlayerId>,
+        hexed: Option<PlayerId>,
         seer_check: Option<SeerResult>,
         detective_check: Option<DetectiveResult>,
         turned: Option<PlayerId>,
@@ -36,6 +37,12 @@ pub enum LogEntry {
         trapped_wolf: Option<PlayerId>,
         trap_saved: Option<PlayerId>,
         suspicions: BTreeMap<PlayerId, PlayerId>,
+        deaths: Vec<Death>,
+    },
+    HolyWater {
+        day: u16,
+        priest: PlayerId,
+        target: PlayerId,
         deaths: Vec<Death>,
     },
     VoteResolved {

@@ -17,13 +17,14 @@ use crate::domain::{
         GameError,
         flow::{GameEvent, ROLE_REVEAL_SECS},
         player::PlayerId,
-        state::{DeathCause, Game, Phase, PhaseKind, Winner},
+        state::{Death, DeathCause, Game, Phase, PhaseKind, Winner},
     },
     history::{EndReason, GameId, GameRecord, GameTimeline, LoggedEntry},
     lobby::{Nickname, RoomCode},
 };
 
 pub const DAWN_HOLD_SECS: u32 = 5;
+const HOLY_WATER_SECS: u32 = 11;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -37,6 +38,7 @@ pub enum Cutscene {
     HunterShot,
     CupidPair,
     LoverDied,
+    HolyWater,
     WinWerewolves,
     WinVillage,
     WinLovers,
@@ -57,6 +59,7 @@ impl Cutscene {
             Cutscene::HunterShot => 13,
             Cutscene::CupidPair => 16,
             Cutscene::LoverDied => 9,
+            Cutscene::HolyWater => HOLY_WATER_SECS,
             Cutscene::WinWerewolves => 11,
             Cutscene::WinVillage => 9,
             Cutscene::WinLovers => 9,
@@ -81,11 +84,11 @@ pub fn cutscenes_for(events: &[GameEvent]) -> Vec<Cutscene> {
             }),
             GameEvent::Lynched { deaths, .. } => {
                 cutscenes.push(Cutscene::Lynch);
-                cutscenes.extend(deaths.iter().filter_map(|death| match death.cause {
-                    DeathCause::Heartbreak => Some(Cutscene::LoverDied),
-                    DeathCause::Shot => Some(Cutscene::HunterShot),
-                    _ => None,
-                }));
+                cutscenes.extend(chained_by_day(deaths));
+            }
+            GameEvent::HolyWater { deaths } => {
+                cutscenes.push(Cutscene::HolyWater);
+                cutscenes.extend(chained_by_day(deaths));
             }
             GameEvent::NoLynch => cutscenes.push(Cutscene::NoLynch),
             GameEvent::GameOver(result) => cutscenes.push(match result.winner {
@@ -101,6 +104,14 @@ pub fn cutscenes_for(events: &[GameEvent]) -> Vec<Cutscene> {
         }
     }
     cutscenes
+}
+
+fn chained_by_day(deaths: &[Death]) -> impl Iterator<Item = Cutscene> + '_ {
+    deaths.iter().filter_map(|death| match death.cause {
+        DeathCause::Heartbreak => Some(Cutscene::LoverDied),
+        DeathCause::Shot => Some(Cutscene::HunterShot),
+        _ => None,
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -448,6 +459,16 @@ impl GameSession {
         cutscenes
     }
 
+    pub fn interrupt(&mut self, events: &[GameEvent]) -> Vec<Cutscene> {
+        let deadline = self.deadline;
+        let cutscenes = self.apply_events(events);
+        if !self.is_over() {
+            let secs: u32 = cutscenes.iter().map(|cutscene| cutscene.secs()).sum();
+            self.deadline = deadline.map(|moment| moment.after(self.second * secs));
+        }
+        cutscenes
+    }
+
     fn advance<R>(&mut self, rng: &mut R) -> Vec<Cutscene>
     where
         R: Rng + ?Sized,
@@ -486,11 +507,7 @@ mod tests {
     use rand::{SeedableRng, rngs::StdRng};
 
     use super::*;
-    use crate::domain::game::{
-        night::NightStep,
-        settings::RoomSettings,
-        state::{Death, GameResult},
-    };
+    use crate::domain::game::{night::NightStep, settings::RoomSettings, state::GameResult};
 
     fn session_of_five() -> (GameSession, Vec<PlayerId>) {
         let players: Vec<PlayerId> = (0..5).map(|_| PlayerId::generate()).collect();
@@ -514,6 +531,7 @@ mod tests {
             (Cutscene::HunterShot, "hunter_shot"),
             (Cutscene::CupidPair, "cupid_pair"),
             (Cutscene::LoverDied, "lover_died"),
+            (Cutscene::HolyWater, "holy_water"),
             (Cutscene::WinWerewolves, "win_werewolves"),
             (Cutscene::WinVillage, "win_village"),
             (Cutscene::WinLovers, "win_lovers"),
@@ -773,6 +791,89 @@ mod tests {
         for (deaths, expected) in cases {
             assert_eq!(cutscenes_for(&[lynched(&deaths)]), expected);
         }
+    }
+
+    #[test]
+    fn holy_water_plays_one_scene_then_the_chain_then_the_winner() {
+        use DeathCause::{Heartbreak, HolyWater, Shot};
+        let [a, b, c] = std::array::from_fn(|_| PlayerId::generate());
+        let events = [
+            GameEvent::HolyWater {
+                deaths: [(a, HolyWater), (b, Heartbreak), (c, Shot)]
+                    .map(|(player, cause)| Death { player, cause })
+                    .to_vec(),
+            },
+            GameEvent::GameOver(GameResult {
+                winner: Some(Winner::Village),
+                winners: Vec::new(),
+            }),
+        ];
+        assert_eq!(
+            cutscenes_for(&events),
+            [
+                Cutscene::HolyWater,
+                Cutscene::LoverDied,
+                Cutscene::HunterShot,
+                Cutscene::WinVillage
+            ]
+        );
+    }
+
+    fn discussion() -> GameSession {
+        let (mut session, _) = session_of_five();
+        while session.game().phase().kind() != PhaseKind::Discussion {
+            session
+                .skip(&mut StdRng::seed_from_u64(1))
+                .expect("chưa kết thúc");
+        }
+        session
+    }
+
+    fn holy_water_event() -> GameEvent {
+        GameEvent::HolyWater { deaths: Vec::new() }
+    }
+
+    #[test]
+    fn holy_water_keeps_the_rest_of_the_discussion() {
+        let mut session = discussion();
+        let mut rng = StdRng::seed_from_u64(1);
+        session.extend(60).expect("có hạn");
+        let before = session.deadline.expect("có hạn").instant;
+        assert_eq!(
+            session.interrupt(&[holy_water_event()]),
+            [Cutscene::HolyWater]
+        );
+        let scene = Duration::from_secs(HOLY_WATER_SECS.into());
+        let deadline = session.deadline.expect("có hạn").instant;
+        assert_eq!(deadline, before + scene, "không tính lại từ đầu pha");
+
+        let until = session.cutscene_until.expect("đang chiếu").instant;
+        session.moderator_pause().expect("tạm dừng được");
+        assert!(session.on_timer(deadline, &mut rng).is_empty());
+        session
+            .moderator_resume(connected_except(&[]))
+            .expect("chơi tiếp được");
+        let resumed_until = session.cutscene_until.expect("chiếu tiếp").instant;
+        let resumed_deadline = session.deadline.expect("có hạn").instant;
+        assert_eq!(resumed_deadline - resumed_until, deadline - until);
+
+        assert!(session.on_timer(resumed_until, &mut rng).is_empty());
+        assert_eq!(session.game().phase().kind(), PhaseKind::Discussion);
+        assert_eq!(session.next_wake(), Some(resumed_deadline));
+        session.on_timer(resumed_deadline, &mut rng);
+        assert_eq!(session.game().phase().kind(), PhaseKind::Vote);
+    }
+
+    #[test]
+    fn holy_water_that_ends_the_game_leaves_no_deadline() {
+        let mut session = discussion();
+        let mut events = vec![holy_water_event()];
+        events.extend(session.game_mut().end_game().expect("chưa kết thúc"));
+        assert_eq!(
+            session.interrupt(&events),
+            [Cutscene::HolyWater, Cutscene::NoWinner]
+        );
+        assert!(session.deadline.is_none());
     }
 
     #[test]

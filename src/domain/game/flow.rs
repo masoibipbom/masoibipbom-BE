@@ -26,12 +26,21 @@ pub enum GameEvent {
     },
     DiscussionStarted,
     VoteStarted,
+    HolyWater {
+        deaths: Vec<Death>,
+    },
     Lynched {
         player: PlayerId,
         deaths: Vec<Death>,
     },
     NoLynch,
     GameOver(GameResult),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HexPrompt {
+    pub targets: Vec<PlayerId>,
+    pub submitted: bool,
 }
 
 pub(super) struct KillReport {
@@ -89,6 +98,92 @@ impl Game {
             votes.insert(voter, target);
         }
         Ok(())
+    }
+
+    pub fn hex_prompt(&self, player: PlayerId) -> Option<HexPrompt> {
+        if self.phase.kind() != PhaseKind::Discussion {
+            return None;
+        }
+        self.seat(player)
+            .filter(|seat| seat.alive && seat.role == Role::WolfShaman)?;
+        Some(HexPrompt {
+            targets: self.alive_ids().filter(|&id| !self.is_wolf(id)).collect(),
+            submitted: self.hexed.is_some(),
+        })
+    }
+
+    pub fn hex(&mut self, player: PlayerId, target: PlayerId) -> Result<(), GameError> {
+        if self.phase.kind() != PhaseKind::Discussion {
+            return Err(GameError::InvalidPhase);
+        }
+        let prompt = self.hex_prompt(player).ok_or(GameError::NotYourTurn)?;
+        if prompt.submitted {
+            return Err(GameError::AlreadySubmitted);
+        }
+        self.require_alive(target)?;
+        if self.is_wolf(target) {
+            return Err(GameError::HexTargetIsWolf);
+        }
+        self.hexed = Some(target);
+        Ok(())
+    }
+
+    pub fn splash_targets(&self, player: PlayerId) -> Option<Vec<PlayerId>> {
+        if self.phase.kind() != PhaseKind::Discussion
+            || !self.is_armed_priest(player)
+            || self.holy_water_target.is_some()
+        {
+            return None;
+        }
+        Some(self.alive_ids().filter(|&id| id != player).collect())
+    }
+
+    pub fn splash(
+        &mut self,
+        player: PlayerId,
+        target: PlayerId,
+    ) -> Result<Vec<GameEvent>, GameError> {
+        if self.phase.kind() != PhaseKind::Discussion {
+            return Err(GameError::InvalidPhase);
+        }
+        if !self.is_armed_priest(player) {
+            return Err(GameError::NotYourTurn);
+        }
+        if self.holy_water_target.is_some() {
+            return Err(GameError::AlreadySubmitted);
+        }
+        self.require_alive(target)?;
+        if target == player {
+            return Err(GameError::TargetIsSelf);
+        }
+
+        self.holy_water_target = Some(target);
+        let victim = if self.is_wolf(target) { target } else { player };
+        let deaths = self
+            .kill(
+                vec![Death {
+                    player: victim,
+                    cause: DeathCause::HolyWater,
+                }],
+                None,
+            )
+            .deaths;
+        self.holy_water_deaths = deaths.iter().map(|death| death.player).collect();
+        self.log.push(LogEntry::HolyWater {
+            day: self.nights_started,
+            priest: player,
+            target,
+            deaths: deaths.clone(),
+        });
+        let mut events = vec![GameEvent::HolyWater { deaths }];
+        events.extend(self.finish_if_won());
+        Ok(events)
+    }
+
+    fn is_armed_priest(&self, player: PlayerId) -> bool {
+        self.seat(player)
+            .is_some_and(|seat| seat.alive && seat.role == Role::Priest)
+            && self.has_power(Role::Priest)
     }
 
     pub fn end_game(&mut self) -> Result<Vec<GameEvent>, GameError> {
@@ -371,7 +466,8 @@ mod tests {
 
     use super::*;
     use crate::domain::game::{
-        night::NightAction,
+        night::{NightAction, PromptAction},
+        role::Alignment,
         settings::RoomSettings,
         state::{HeadhunterContract, SeerResult},
     };
@@ -623,6 +719,7 @@ mod tests {
                     bitten: Some(ids[4]),
                     witch_saved: false,
                     witch_poison: None,
+                    hexed: None,
                     seer_check: Some(SeerResult {
                         target: ids[0],
                         alignment: Role::Werewolf.alignment(),
@@ -1672,5 +1769,494 @@ mod tests {
         assert!(!joined_village(&game), "hóa Sói là chưa chết");
         let events = lynch(&mut game, ids[2]);
         assert_eq!(winner(&events).cloned(), headhunter_alone(&ids));
+    }
+
+    const WITH_SHAMAN: [Role; 9] = [
+        Role::WolfShaman,
+        Role::AlphaWolf,
+        Role::Seer,
+        Role::Detective,
+        Role::Villager,
+        Role::Villager,
+        Role::HalfWolf,
+        Role::Villager,
+        Role::Villager,
+    ];
+    const SHAMAN: usize = 0;
+    const ALPHA: usize = 1;
+    const SEER: usize = 2;
+    const SLEUTH: usize = 3;
+    const FRAMED: usize = 4;
+    const HALF: usize = 6;
+
+    fn shaman_day() -> (Game, Vec<PlayerId>) {
+        let (mut game, ids) = game(&WITH_SHAMAN);
+        game.phase = Phase::Discussion;
+        (game, ids)
+    }
+
+    fn check_tonight(game: &mut Game, ids: &[PlayerId], target: usize) -> Alignment {
+        let mut rng = rng();
+        while game.night().expect("đang là đêm").step() != NightStep::Seer {
+            game.advance(&mut rng).expect("sang bước sau");
+        }
+        game.submit_night_action(
+            ids[SEER],
+            NightAction::SeerCheck {
+                target: ids[target],
+            },
+        )
+        .expect("soi hợp lệ");
+        game.seer_results().last().expect("vừa soi").alignment
+    }
+
+    fn end_night(game: &mut Game) {
+        let mut rng = rng();
+        while game.night().is_some() {
+            game.advance(&mut rng).expect("sang bước sau");
+        }
+    }
+
+    #[test]
+    fn hexed_player_looks_evil_to_the_seer_for_one_night_only() {
+        let (mut game, ids) = shaman_day();
+        game.hex(ids[SHAMAN], ids[FRAMED]).expect("hợp lệ");
+        assert_eq!(game.hexed(), Some(ids[FRAMED]));
+        game.advance(&mut rng()).expect("sang bỏ phiếu");
+        game.advance(&mut rng()).expect("sang đêm");
+
+        assert_eq!(
+            check_tonight(&mut game, &ids, FRAMED),
+            Alignment::Evil,
+            "bị yểm"
+        );
+        game.take_log();
+        end_night(&mut game);
+        assert!(matches!(
+            game.take_log().last(),
+            Some(LogEntry::NightResolved { hexed, .. }) if *hexed == Some(ids[FRAMED])
+        ));
+        assert_eq!(game.hexed(), None);
+
+        game.phase = Phase::Discussion;
+        game.fall_night().expect("đêm sau");
+        assert_eq!(
+            check_tonight(&mut game, &ids, FRAMED),
+            Alignment::Good,
+            "hết bùa"
+        );
+        assert_eq!(game.seer_results()[0].alignment, Alignment::Evil);
+    }
+
+    #[test]
+    fn hex_fools_neither_the_detective_nor_checks_on_other_players() {
+        let (mut game, ids) = shaman_day();
+        game.hex(ids[SHAMAN], ids[FRAMED]).expect("hợp lệ");
+        game.fall_night().expect("sang đêm");
+        for (target, alignment) in [
+            (SHAMAN, Alignment::Evil),
+            (ALPHA, Alignment::Unknown),
+            (SLEUTH, Alignment::Good),
+        ] {
+            let mut game = game.clone();
+            assert_eq!(check_tonight(&mut game, &ids, target), alignment);
+        }
+
+        let mut rng = rng();
+        while game.night().expect("đang là đêm").step() != NightStep::Detective {
+            game.advance(&mut rng).expect("sang bước sau");
+        }
+        game.submit_night_action(
+            ids[SLEUTH],
+            NightAction::DetectiveCheck {
+                first: ids[FRAMED],
+                second: ids[SEER],
+            },
+        )
+        .expect("hợp lệ");
+        assert!(game.detective_results()[0].same_side);
+    }
+
+    #[test]
+    fn hex_works_tonight_even_when_the_shaman_is_lynched_today() {
+        let (mut game, ids) = shaman_day();
+        game.hex(ids[SHAMAN], ids[FRAMED]).expect("hợp lệ");
+        lynch(&mut game, ids[SHAMAN]);
+        assert!(!game.is_alive(ids[SHAMAN]));
+        assert_eq!(check_tonight(&mut game, &ids, FRAMED), Alignment::Evil);
+    }
+
+    #[test]
+    fn hex_rules() {
+        let (mut night, ids) = game(&WITH_SHAMAN);
+        assert_eq!(
+            night.hex(ids[SHAMAN], ids[FRAMED]),
+            Err(GameError::InvalidPhase)
+        );
+        assert_eq!(night.hex_prompt(ids[SHAMAN]), None);
+        start_vote(&mut night);
+        assert_eq!(
+            night.hex(ids[SHAMAN], ids[FRAMED]),
+            Err(GameError::InvalidPhase)
+        );
+
+        let (mut game, ids) = shaman_day();
+        game.mark_dead(ids[5]);
+        game.turn_into_wolf(ids[HALF]);
+        for (player, target, error) in [
+            (ALPHA, FRAMED, GameError::NotYourTurn),
+            (SEER, FRAMED, GameError::NotYourTurn),
+            (SHAMAN, 5, GameError::TargetNotAlive),
+            (SHAMAN, SHAMAN, GameError::HexTargetIsWolf),
+            (SHAMAN, ALPHA, GameError::HexTargetIsWolf),
+            (SHAMAN, HALF, GameError::HexTargetIsWolf),
+        ] {
+            assert_eq!(game.hex(ids[player], ids[target]), Err(error));
+        }
+        assert_eq!(
+            game.hex_prompt(ids[SHAMAN]),
+            Some(HexPrompt {
+                targets: [SEER, SLEUTH, FRAMED, 7, 8]
+                    .map(|index| ids[index])
+                    .to_vec(),
+                submitted: false,
+            })
+        );
+        game.hex(ids[SHAMAN], ids[FRAMED])
+            .expect("lệnh sai không làm mất lượt");
+        assert_eq!(
+            game.hex(ids[SHAMAN], ids[SEER]),
+            Err(GameError::AlreadySubmitted)
+        );
+        assert!(
+            game.hex_prompt(ids[SHAMAN])
+                .is_some_and(|prompt| prompt.submitted)
+        );
+
+        let (mut dead, ids) = shaman_day();
+        dead.mark_dead(ids[SHAMAN]);
+        assert_eq!(dead.hex_prompt(ids[SHAMAN]), None);
+        assert_eq!(
+            dead.hex(ids[SHAMAN], ids[FRAMED]),
+            Err(GameError::NotYourTurn)
+        );
+    }
+
+    #[test]
+    fn shaman_may_skip_a_day_and_repeat_a_target() {
+        let (mut game, ids) = shaman_day();
+        game.fall_night().expect("sang đêm");
+        assert_eq!(check_tonight(&mut game, &ids, FRAMED), Alignment::Good);
+        for _ in 0..2 {
+            end_night(&mut game);
+            game.phase = Phase::Discussion;
+            game.hex(ids[SHAMAN], ids[FRAMED]).expect("được yểm lại");
+            game.fall_night().expect("sang đêm");
+            assert_eq!(check_tonight(&mut game, &ids, FRAMED), Alignment::Evil);
+        }
+    }
+
+    #[test]
+    fn special_wolves_hunt_count_and_win_with_the_pack() {
+        let (mut game, ids) = game(&WITH_SHAMAN);
+        for wolf in [SHAMAN, ALPHA] {
+            let prompt = game.night_prompt(ids[wolf]).expect("có prompt");
+            assert_eq!(prompt.action, PromptAction::WolfChoose);
+        }
+        for &dead in &ids[4..] {
+            game.mark_dead(dead);
+        }
+        assert_eq!(
+            game.check_win(),
+            Some(GameResult {
+                winner: Some(Winner::Werewolves),
+                winners: vec![ids[SHAMAN], ids[ALPHA]],
+            })
+        );
+    }
+
+    #[test]
+    fn alpha_wolf_has_one_vote_by_day() {
+        let (mut game, ids) = game(&WITH_SHAMAN);
+        start_vote(&mut game);
+        game.cast_vote(ids[ALPHA], Some(ids[FRAMED]))
+            .expect("hợp lệ");
+        game.cast_vote(ids[FRAMED], Some(ids[ALPHA]))
+            .expect("hợp lệ");
+        let events = game.advance(&mut rng()).expect("hợp lệ");
+        assert_eq!(events[0], GameEvent::NoLynch, "1–1 là hòa");
+    }
+
+    const PARISH: [Role; 13] = [
+        Role::Werewolf,
+        Role::WolfShaman,
+        Role::AlphaWolf,
+        Role::Priest,
+        Role::Villager,
+        Role::Traitor,
+        Role::HalfWolf,
+        Role::Hunter,
+        Role::Headhunter,
+        Role::Fool,
+        Role::Elder,
+        Role::Villager,
+        Role::Villager,
+    ];
+    const PRIEST: usize = 3;
+    const FARMER: usize = 4;
+    const PARISH_HALF: usize = 6;
+    const PARISH_HUNTER: usize = 7;
+    const PARISH_HEADHUNTER: usize = 8;
+    const PARISH_ELDER: usize = 10;
+
+    fn parish_day() -> (Game, Vec<PlayerId>) {
+        let (mut game, ids) = game(&PARISH);
+        game.phase = Phase::Discussion;
+        game.take_log();
+        (game, ids)
+    }
+
+    fn holy_water(deaths: &[(PlayerId, DeathCause)]) -> GameEvent {
+        GameEvent::HolyWater {
+            deaths: deaths
+                .iter()
+                .map(|&(player, cause)| Death { player, cause })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn holy_water_kills_every_kind_of_wolf_and_spares_the_priest() {
+        for wolf in [0, 1, 2, PARISH_HALF] {
+            let (mut game, ids) = parish_day();
+            game.turn_into_wolf(ids[PARISH_HALF]);
+            assert_eq!(
+                game.splash(ids[PRIEST], ids[wolf]),
+                Ok(vec![holy_water(&[(ids[wolf], DeathCause::HolyWater)])])
+            );
+            assert!(!game.is_alive(ids[wolf]));
+            assert!(game.is_alive(ids[PRIEST]));
+            assert_eq!(game.phase().kind(), PhaseKind::Discussion);
+            assert_eq!(game.holy_water_deaths(), [ids[wolf]]);
+            assert!(
+                game.last_deaths().is_empty(),
+                "không lẫn với người chết đêm"
+            );
+            assert_eq!(
+                game.take_log(),
+                [LogEntry::HolyWater {
+                    day: 1,
+                    priest: ids[PRIEST],
+                    target: ids[wolf],
+                    deaths: vec![Death {
+                        player: ids[wolf],
+                        cause: DeathCause::HolyWater
+                    }],
+                }]
+            );
+        }
+    }
+
+    #[test]
+    fn holy_water_on_anyone_else_kills_the_priest() {
+        for target in (FARMER..PARISH.len()).filter(|&index| index != PRIEST) {
+            let (mut game, ids) = parish_day();
+            game.hex(ids[1], ids[FARMER]).expect("yểm hợp lệ");
+            assert_eq!(
+                game.splash(ids[PRIEST], ids[target]),
+                Ok(vec![holy_water(&[(ids[PRIEST], DeathCause::HolyWater)])]),
+                "{:?}",
+                PARISH[target]
+            );
+            assert!(game.is_alive(ids[target]));
+            assert!(!game.is_alive(ids[PRIEST]));
+            assert_eq!(game.holy_water_target(), Some(ids[target]));
+        }
+    }
+
+    #[test]
+    fn holy_water_is_kept_until_used_and_works_once_per_game() {
+        let (mut game, ids) = parish_day();
+        let mut rng = rng();
+        game.fall_night().expect("để dành qua đêm");
+        while game.phase().kind() != PhaseKind::Discussion {
+            game.advance(&mut rng).expect("sang pha sau");
+        }
+        assert!(game.splash_targets(ids[PRIEST]).is_some());
+        game.splash(ids[PRIEST], ids[0]).expect("vẩy hợp lệ");
+        assert_eq!(game.splash_targets(ids[PRIEST]), None);
+        assert_eq!(
+            game.splash(ids[PRIEST], ids[2]),
+            Err(GameError::AlreadySubmitted)
+        );
+
+        game.fall_night().expect("đêm xuống");
+        assert!(
+            game.holy_water_deaths().is_empty(),
+            "đêm xuống thì thôi báo"
+        );
+        while game.phase().kind() != PhaseKind::Discussion {
+            game.advance(&mut rng).expect("sang pha sau");
+        }
+        if game.is_alive(ids[PRIEST]) {
+            assert_eq!(
+                game.splash(ids[PRIEST], ids[2]),
+                Err(GameError::AlreadySubmitted)
+            );
+        }
+    }
+
+    #[test]
+    fn splash_rules() {
+        let (mut night, ids) = game(&PARISH);
+        assert_eq!(night.splash_targets(ids[PRIEST]), None);
+        assert_eq!(
+            night.splash(ids[PRIEST], ids[0]),
+            Err(GameError::InvalidPhase)
+        );
+        start_vote(&mut night);
+        assert_eq!(
+            night.splash(ids[PRIEST], ids[0]),
+            Err(GameError::InvalidPhase)
+        );
+
+        let (mut game, ids) = parish_day();
+        game.mark_dead(ids[FARMER]);
+        for (player, target, error) in [
+            (0, PRIEST, GameError::NotYourTurn),
+            (PARISH_ELDER, 0, GameError::NotYourTurn),
+            (PRIEST, FARMER, GameError::TargetNotAlive),
+            (PRIEST, PRIEST, GameError::TargetIsSelf),
+        ] {
+            assert_eq!(game.splash(ids[player], ids[target]), Err(error));
+        }
+        let expected: Vec<PlayerId> = (0..PARISH.len())
+            .filter(|index| ![PRIEST, FARMER].contains(index))
+            .map(|index| ids[index])
+            .collect();
+        assert_eq!(game.splash_targets(ids[PRIEST]), Some(expected));
+        assert_eq!(game.splash_targets(ids[0]), None);
+        assert_eq!(game.holy_water_target(), None, "lệnh sai không mất lượt");
+
+        let mut powerless = game.clone();
+        lynch(&mut powerless, ids[PARISH_ELDER]);
+        powerless.phase = Phase::Discussion;
+        assert_eq!(powerless.splash_targets(ids[PRIEST]), None);
+        assert_eq!(
+            powerless.splash(ids[PRIEST], ids[0]),
+            Err(GameError::NotYourTurn)
+        );
+
+        game.mark_dead(ids[PRIEST]);
+        assert_eq!(
+            game.splash(ids[PRIEST], ids[0]),
+            Err(GameError::NotYourTurn)
+        );
+    }
+
+    #[test]
+    fn holy_water_drags_lovers_and_the_hunter_target() {
+        use DeathCause::{Heartbreak, HolyWater, Shot};
+        let (mut game, ids) = parish_day();
+        game.lovers = Some([ids[PRIEST], ids[PARISH_HUNTER]]);
+        game.hunter_target = Some(ids[FARMER]);
+        let chain = [
+            (ids[PRIEST], HolyWater),
+            (ids[PARISH_HUNTER], Heartbreak),
+            (ids[FARMER], Shot),
+        ];
+        assert_eq!(
+            game.splash(ids[PRIEST], ids[PARISH_ELDER]),
+            Ok(vec![holy_water(&chain)])
+        );
+        assert_eq!(game.holy_water_deaths(), chain.map(|(player, _)| player));
+
+        let (mut game, ids) = parish_day();
+        game.lovers = Some([ids[PRIEST], ids[0]]);
+        assert_eq!(
+            game.splash(ids[PRIEST], ids[0]),
+            Ok(vec![holy_water(&[
+                (ids[0], HolyWater),
+                (ids[PRIEST], Heartbreak)
+            ])]),
+            "vẩy trúng người yêu là Sói thì chết theo"
+        );
+    }
+
+    #[test]
+    fn holy_water_is_not_a_lynching() {
+        let (mut game, ids) = parish_day();
+        game.lovers = Some([ids[PRIEST], ids[PARISH_ELDER]]);
+        game.headhunter = Some(HeadhunterContract {
+            target: ids[PRIEST],
+            joined_village: false,
+        });
+        let events = game
+            .splash(ids[PRIEST], ids[PARISH_HEADHUNTER])
+            .expect("hợp lệ");
+        assert!(!game.is_alive(ids[PARISH_ELDER]));
+        assert!(!game.powers_lost());
+        assert!(joined_village(&game));
+        assert_eq!(winner(&events), None);
+    }
+
+    #[test]
+    fn holy_water_ends_the_game_at_once_for_either_side() {
+        let roles = [
+            Role::Werewolf,
+            Role::Priest,
+            Role::Villager,
+            Role::Villager,
+            Role::Villager,
+        ];
+        let day = || {
+            let (mut game, ids) = game(&roles);
+            game.phase = Phase::Discussion;
+            (game, ids)
+        };
+
+        let (mut hit, ids) = day();
+        let events = hit.splash(ids[1], ids[0]).expect("hợp lệ");
+        assert_eq!(
+            winner(&events),
+            Some(&GameResult {
+                winner: Some(Winner::Village),
+                winners: ids[1..].to_vec(),
+            })
+        );
+        assert_eq!(hit.phase().kind(), PhaseKind::GameOver);
+
+        let (mut missed, ids) = day();
+        missed.mark_dead(ids[4]);
+        let events = missed.splash(ids[1], ids[2]).expect("hợp lệ");
+        assert_eq!(winner(&events), None, "còn 1 Sói và 2 Dân");
+
+        let (mut lost, ids) = day();
+        lost.mark_dead(ids[3]);
+        lost.mark_dead(ids[4]);
+        let events = lost.splash(ids[1], ids[2]).expect("hợp lệ");
+        assert_eq!(
+            winner(&events),
+            Some(&GameResult {
+                winner: Some(Winner::Werewolves),
+                winners: vec![ids[0]],
+            })
+        );
+    }
+
+    #[test]
+    fn hex_outlives_a_shaman_killed_by_holy_water() {
+        let (mut game, ids) = parish_day();
+        let mut unused = game.clone();
+        unused.splash(ids[PRIEST], ids[1]).expect("hợp lệ");
+        assert_eq!(
+            unused.hex(ids[1], ids[FARMER]),
+            Err(GameError::NotYourTurn),
+            "chết trước khi yểm thì mất lượt"
+        );
+
+        game.hex(ids[1], ids[FARMER]).expect("hợp lệ");
+        game.splash(ids[PRIEST], ids[1]).expect("hợp lệ");
+        assert_eq!(game.hexed(), Some(ids[FARMER]));
     }
 }
