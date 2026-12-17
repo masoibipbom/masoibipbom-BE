@@ -1,25 +1,15 @@
 # Kế hoạch: thêm Sói Pháp Sư và Sói Đầu Đàn
 
-> **Trạng thái (2026-12-17): BE đã code xong, chưa commit. Migration chưa chạy trên DB Neon. FE chưa làm.** Anh trai duyệt hết các đề xuất ngày 2026-12-17. Luật nằm ở [game-rules.md](../game-rules.md#bầy-sói-bỏ-phiếu), giao thức ở [realtime-protocol.md](../features/realtime-protocol.md), nhật ký ở [game-history.md](../features/game-history.md) và [truth-film.md](../features/truth-film.md). Các tài liệu đó là nguồn chính; file này chỉ theo dõi phần còn lại và sẽ được xóa khi xong hết.
+> **Trạng thái (2026-12-17): BE đã commit và push lên `dev` (`7dee1f5`). FE đã code xong, chưa commit. Server chạy migration lúc khởi động nếu cấu hình bật; chưa kiểm tra DB Neon đã có migration này hay chưa. Hai lá thẻ chưa có ảnh.** Anh trai duyệt hết các đề xuất ngày 2026-12-17. Luật nằm ở [game-rules.md](../game-rules.md#bầy-sói-bỏ-phiếu), giao thức ở [realtime-protocol.md](../features/realtime-protocol.md), nhật ký ở [game-history.md](../features/game-history.md) và [truth-film.md](../features/truth-film.md); phần FE ở `docs/features/in-game.md` của repo `masoibipbom-FE`. Các tài liệu đó là nguồn chính; file này chỉ theo dõi phần còn lại và sẽ được xóa khi xong hết.
 
 Mã vai: `wolf_shaman`, `alpha_wolf`. Lệnh: `shaman_hex {target}`.
 
 ## Việc còn lại
 
-1. Chạy migration `20261217100000_add_wolf_shaman_alpha_wolf.sql` và `cargo test -- --ignored` trên DB, khi anh trai cho phép.
-2. Làm FE theo mục dưới.
-3. Chơi thử trên trình duyệt, rồi trên iPhone.
+1. Xác nhận migration `20261217100000_add_wolf_shaman_alpha_wolf.sql` đã áp dụng trên DB Neon, và chạy `cargo test -- --ignored` khi anh trai cho phép.
+2. Ảnh thẻ `alpha_wolf.webp` và `wolf_shaman.webp` trong `public/cards/` của FE. Prompt tạo ảnh nằm ở `docs/card-art-prompt.md` của FE. Chưa có ảnh thì thẻ chỉ hiện khung và tên.
+3. Chơi thử trên iPhone. Đã thử một ván 9 người trên Chromium khổ 390×844 với BE không nối DB.
 4. Đưa BE và FE lên cùng lúc.
-
-## FE (repo `masoibipbom-FE`)
-
-- Chạy `pnpm sync:protocol` để lấy kiểu mới từ `bindings/`.
-- Thêm công tắc, tên, hướng dẫn và ảnh thẻ cho 2 vai. Ảnh thẻ chưa có.
-- Khung yểm trong màn thảo luận, theo prompt `shaman_hex`.
-- **Tránh lộ Sói Pháp Sư:** `GameScreen.tsx` hiện nhãn "Cần thao tác" và câu "Ván đang chờ bạn thao tác" khi có prompt chưa gửi. Ban ngày chỉ Sói Pháp Sư có prompt, nên phải tắt hai chỗ này cho `shaman_hex`, nếu không người ngồi cạnh liếc qua là biết.
-- Màn cắn: bỏ câu "Cả bầy phải chọn trùng một người", ghi x2 cạnh Sói Đầu Đàn (`knowledge.wolf_roles`), đánh dấu người đang bị yểm (`knowledge.hexed`).
-- Các chỗ đang so `role === 'werewolf'` phải tính cả hai vai mới: `role-review.ts` và cảnh liệt kê Sói trong `build-film.ts`.
-- Phim: câu "Sói … cắn …" đang liệt kê mọi Sói đã chọn. Với luật mới phải chỉ nêu Sói chọn đúng người bị cắn. Câu "không chọn trùng một người nên không cắn được ai" không còn đúng, phải bỏ. Thêm cảnh yểm.
 
 ## Rủi ro
 
