@@ -111,6 +111,7 @@ struct PlayerView {
     is_spectator: bool,
     role: Option<RoleView>,
     turned: bool,
+    face: Option<u32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -439,6 +440,7 @@ pub fn room_state(
                     is_spectator: lobby.is_spectator(member.id),
                     role: visible_seat.map(|seat| seat.role.into()),
                     turned: visible_seat.is_some_and(|seat| seat.turned),
+                    face: member.face.as_ref().map(|face| face.revision),
                 }
             })
             .collect(),

@@ -1,32 +1,41 @@
 use axum::{
     Json, Router,
+    body::Bytes,
     extract::{
         Path, State,
-        rejection::{JsonRejection, PathRejection},
+        rejection::{BytesRejection, JsonRejection, PathRejection},
         ws::{WebSocketUpgrade, rejection::WebSocketUpgradeRejection},
     },
     http::{HeaderMap, StatusCode, header},
-    response::Response,
-    routing::{get, post},
+    response::{IntoResponse, Response},
+    routing::{get, post, put},
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    domain::lobby::{Credentials, Nickname, RoomCode},
+    domain::{
+        face::FacePhoto,
+        game::player::PlayerId,
+        lobby::{Credentials, Nickname, RoomCode},
+    },
     error::{AppError, AppResult},
     realtime::{
-        RoomStatusView,
+        FaceError, RoomStatusView,
         connection::{self, MAX_FRAME_BYTES},
     },
     state::AppState,
 };
+
+const FACE_CONTENT_TYPE: &str = "image/jpeg";
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/rooms", post(create_room))
         .route("/rooms/{code}", get(get_room))
         .route("/rooms/{code}/players", post(join_room))
+        .route("/rooms/{code}/face", put(upload_face).delete(delete_face))
+        .route("/rooms/{code}/players/{player_id}/face", get(get_face))
         .route("/rooms/{code}/ws", get(room_socket))
 }
 
@@ -141,6 +150,78 @@ async fn room_socket(
         .max_message_size(MAX_FRAME_BYTES)
         .max_frame_size(MAX_FRAME_BYTES)
         .on_upgrade(move |socket| connection::serve(socket, rooms, code)))
+}
+
+async fn upload_face(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    code: Result<Path<String>, PathRejection>,
+    body: Result<Bytes, BytesRejection>,
+) -> AppResult<StatusCode> {
+    let code = room_code(code?)?;
+    if !is_jpeg_content(&headers) {
+        return Err(AppError::BadRequest {
+            status: StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            message: format!("Content-Type phải là {FACE_CONTENT_TYPE}"),
+        });
+    }
+    let token = bearer_token(&headers)?;
+    let photo = FacePhoto::parse(&body?)?;
+    state.rooms.set_face(&code, token, Some(photo)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_face(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    code: Result<Path<String>, PathRejection>,
+) -> AppResult<StatusCode> {
+    let code = room_code(code?)?;
+    let token = bearer_token(&headers)?;
+    state.rooms.set_face(&code, token, None).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn get_face(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    path: Result<Path<(String, String)>, PathRejection>,
+) -> AppResult<Response> {
+    let Path((code, player)) = path?;
+    let code = RoomCode::parse(&code).ok_or(AppError::NotFound("phòng"))?;
+    let player = Uuid::parse_str(&player)
+        .map(PlayerId::from_uuid)
+        .map_err(|_| AppError::Face(FaceError::NoFace))?;
+    let token = bearer_token(&headers)?;
+    let photo = state.rooms.face(&code, token, player).await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, FACE_CONTENT_TYPE),
+            (header::CACHE_CONTROL, "private, no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        Bytes::copy_from_slice(photo.bytes()),
+    )
+        .into_response())
+}
+
+fn is_jpeg_content(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case(FACE_CONTENT_TYPE))
+}
+
+fn bearer_token(headers: &HeaderMap) -> AppResult<String> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .map(str::to_owned)
+        .ok_or(AppError::Face(FaceError::Unauthorized))
 }
 
 fn room_code(Path(raw): Path<String>) -> AppResult<RoomCode> {

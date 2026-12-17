@@ -20,12 +20,13 @@ Mục tra cứu các thành phần dùng chung. Mã `.rs` không có comment hay
 | `NotFound(&'static str)` | 404 | `not_found` |
 | `OriginNotAllowed` | 403 | `origin_not_allowed` |
 | `Conflict(LobbyError)` | 409 | `room_full` \| `nickname_taken` \| `game_in_progress` |
+| `Face(FaceError)` | 401 / 409 / 404 | `unauthorized` \| `not_in_lobby` \| `not_found` |
 | `Database(sqlx::Error)` | 500 | `internal_error` |
 | `Internal(anyhow::Error)` | 500 | `internal_error` |
 
 - Lỗi 5xx được log đầy đủ ở mức ERROR, client chỉ nhận thông điệp chung.
-- `From<RegistryError>`: `NotFound` → 404 `not_found`, `Lobby(_)` → 409, `NoCodeAvailable` → 500.
-- `From<JsonRejection | PathRejection | QueryRejection | WebSocketUpgradeRejection>` có sẵn. Trong handler, khai báo extractor dạng `Result<Json<T>, JsonRejection>` rồi dùng `?`.
+- `From<RegistryError>`: `NotFound` → 404 `not_found`, `Lobby(_)` → 409, `Face(_)` → `AppError::Face`, `NoCodeAvailable` → 500.
+- `From<BytesRejection | JsonRejection | PathRejection | QueryRejection | WebSocketUpgradeRejection>` có sẵn. Trong handler, khai báo extractor dạng `Result<Json<T>, JsonRejection>` rồi dùng `?`.
 - `code` là enum `HttpErrorCode` (serialize dạng `snake_case`); body lỗi là `ErrorBody`, sinh kiểu TypeScript tên `HttpErrorBody`.
 - Thêm biến thể mới thì cập nhật `status_and_code`, `HttpErrorCode`, các test `maps_variants_to_status_codes`, `http_error_codes_serialize_as_contract_strings` và bảng trên.
 
@@ -44,7 +45,8 @@ FE (repo `masoibipbom-FE`) không tự viết kiểu cho hợp đồng với ser
 
 ## Domain — [src/domain/](../src/domain/)
 
-- **`ValidationError`**: lỗi dữ liệu đầu vào (hiện là nickname), hiển thị bằng tiếng Việt, trả 422.
+- **`ValidationError`**: lỗi dữ liệu đầu vào (nickname, ảnh mặt), hiển thị bằng tiếng Việt, trả 422.
+- **`face::FacePhoto`**: ảnh mặt JPEG đã kiểm tra chữ ký và giới hạn 32 KiB, giữ trong `Arc<[u8]>` nên clone rẻ; `Debug` chỉ in số byte. Quy tắc: [player-faces.md](features/player-faces.md).
 - **`GameError`**: lỗi của bộ máy luật; bảng ánh xạ sang `code` nằm trong [game-rules.md](game-rules.md#trạng-thái-triển-khai).
 - **`lobby::PlayerToken`**: token bí mật của người chơi. `Debug` in `PlayerToken(***)`; chỉ gọi `expose()` khi trả response hoặc so khớp lúc xác thực.
 - **`game::player::PlayerId`**: định danh người chơi (UUID v7), dùng chung giữa lobby và ván.

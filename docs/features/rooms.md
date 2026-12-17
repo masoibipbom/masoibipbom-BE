@@ -4,7 +4,7 @@
 
 Tạo phòng, vào phòng bằng mã 6 chữ số và tra cứu thông tin phòng. Phòng chỉ nằm trong RAM của server; server khởi động lại thì mất hết phòng. Không cần đăng nhập: người chơi chỉ nhập nickname và nhận một token dùng riêng cho phòng đó.
 
-Đã triển khai: 3 API HTTP dưới đây (M2.1); kết nối WebSocket `GET /api/v1/rooms/{code}/ws` và các lệnh lobby (đổi cài đặt, kick, nhượng chủ phòng, rời phòng) (M2.2). Phần WebSocket mô tả ở [realtime-protocol.md](realtime-protocol.md#hành-vi-đã-triển-khai-m22).
+Đã triển khai: 3 API HTTP dưới đây (M2.1); kết nối WebSocket `GET /api/v1/rooms/{code}/ws` và các lệnh lobby (đổi cài đặt, kick, nhượng chủ phòng, rời phòng) (M2.2). Phần WebSocket mô tả ở [realtime-protocol.md](realtime-protocol.md#hành-vi-đã-triển-khai-m22). Ảnh mặt người chơi (`/api/v1/rooms/{code}/face`) mô tả ở [player-faces.md](player-faces.md).
 
 Mã nguồn:
 

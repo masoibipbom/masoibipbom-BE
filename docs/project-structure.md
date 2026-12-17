@@ -31,8 +31,9 @@
 │   │   │   ├── settings.rs    #     RoomSettings, bộ vai gợi ý, RoleSetup
 │   │   │   ├── state.rs       #     Game, Phase: chia vai, trạng thái người chơi
 │   │   │   └── night.rs       #     các bước đêm, prompt, thao tác giả, tổng kết đêm
+│   │   ├── face.rs            #   FacePhoto, Face: ảnh mặt JPEG của người chơi
 │   │   ├── history.rs         #   GameRecord: bản ghi ván đã kết thúc để lưu DB
-│   │   └── lobby.rs           #   Nickname, RoomCode, PlayerToken, Lobby (thành viên, kick, rời, nhượng host, bắt đầu/kết thúc ván)
+│   │   └── lobby.rs           #   Nickname, RoomCode, PlayerToken, Lobby (thành viên, ảnh mặt, kick, rời, nhượng host, bắt đầu/kết thúc ván)
 │   ├── repository/            # SQL, nhận impl PgExecutor
 │   │   └── games.rs           #   ghi games, game_players, game_events
 │   ├── service/               # logic nhiều bước quanh DB
@@ -49,11 +50,12 @@
 │   └── routes/                # lớp HTTP: route, DTO, handler
 │       ├── mod.rs             #   ghép router, nest /api/v1, fallback 404
 │       ├── health.rs          #   /health/live, /health/ready
-│       └── rooms.rs           #   /api/v1/rooms và upgrade /api/v1/rooms/{code}/ws
+│       └── rooms.rs           #   /api/v1/rooms, ảnh mặt /face và upgrade /api/v1/rooms/{code}/ws
 ├── tests/
 │   ├── common/mod.rs          # helper: dựng app, chạy server thật, gửi request, đọc JSON
 │   ├── common/ws_client.rs    # client WebSocket cho test: TestServer, send, next_of, wait_state
 │   ├── http.rs                # test HTTP không cần DB
+│   ├── faces.rs               # test HTTP ảnh mặt người chơi, không cần DB
 │   ├── ws.rs                  # test WebSocket lobby trên server thật, không cần DB
 │   ├── game.rs                # nhiều client giả chơi trọn ván với đồng hồ chạy nhanh, không cần DB
 │   ├── health_db.rs           # test với PostgreSQL thật (#[ignore] mặc định)

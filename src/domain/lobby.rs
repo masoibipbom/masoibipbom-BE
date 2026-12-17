@@ -4,6 +4,7 @@ use rand::{CryptoRng, Rng, RngExt};
 
 use super::{
     ValidationError,
+    face::{Face, FacePhoto},
     game::{
         GameError,
         player::PlayerId,
@@ -116,6 +117,7 @@ impl RoomStatus {
 pub struct Member {
     pub id: PlayerId,
     pub nickname: Nickname,
+    pub face: Option<Face>,
     token: PlayerToken,
 }
 
@@ -168,6 +170,7 @@ pub struct Lobby {
     host: PlayerId,
     settings: RoomSettings,
     status: RoomStatus,
+    face_revisions: u32,
 }
 
 impl Lobby {
@@ -183,6 +186,7 @@ impl Lobby {
             members: vec![member],
             settings: RoomSettings::default(),
             status: RoomStatus::Lobby,
+            face_revisions: 0,
         };
         (lobby, credentials)
     }
@@ -353,6 +357,37 @@ impl Lobby {
         }
     }
 
+    pub fn set_face(
+        &mut self,
+        actor: PlayerId,
+        photo: Option<FacePhoto>,
+    ) -> Result<(), LobbyActionError> {
+        if self.status != RoomStatus::Lobby {
+            return Err(LobbyActionError::InvalidPhase);
+        }
+        let index = self
+            .position(actor)
+            .ok_or(LobbyActionError::InvalidTarget)?;
+        let face = photo.map(|photo| {
+            self.face_revisions = self.face_revisions.wrapping_add(1);
+            Face {
+                photo,
+                revision: self.face_revisions,
+            }
+        });
+        if let Some(member) = self.members.get_mut(index) {
+            member.face = face;
+        }
+        Ok(())
+    }
+
+    pub fn face(&self, id: PlayerId) -> Option<&Face> {
+        self.members
+            .iter()
+            .find(|member| member.id == id)
+            .and_then(|member| member.face.as_ref())
+    }
+
     fn require_host_in_lobby(&self, actor: PlayerId) -> Result<(), LobbyActionError> {
         if actor != self.host {
             return Err(LobbyActionError::NotHost);
@@ -388,6 +423,7 @@ where
     Member {
         id: PlayerId::generate(),
         nickname,
+        face: None,
         token: PlayerToken::generate(rng),
     }
 }
@@ -727,5 +763,56 @@ mod tests {
         assert_eq!(info.status, RoomStatus::Lobby);
         assert_eq!(info.player_count, 2);
         assert_eq!(info.max_players, 15);
+    }
+
+    fn photo() -> FacePhoto {
+        FacePhoto::parse(&crate::domain::face::sample_jpeg(64)).expect("JPEG hợp lệ")
+    }
+
+    #[test]
+    fn face_revision_grows_and_clearing_removes_face() {
+        let (mut lobby, host, guests) = lobby_with_guests(&["Bình"]);
+        assert_eq!(lobby.face(host.player_id), None);
+
+        lobby
+            .set_face(host.player_id, Some(photo()))
+            .expect("hợp lệ");
+        lobby
+            .set_face(guests[0].player_id, Some(photo()))
+            .expect("hợp lệ");
+        lobby
+            .set_face(host.player_id, Some(photo()))
+            .expect("hợp lệ");
+        let revision = |id| lobby.face(id).map(|face| face.revision);
+        assert_eq!(revision(guests[0].player_id), Some(2));
+        assert_eq!(revision(host.player_id), Some(3));
+
+        lobby.set_face(host.player_id, None).expect("hợp lệ");
+        assert_eq!(lobby.face(host.player_id), None);
+        assert!(lobby.face(guests[0].player_id).is_some());
+    }
+
+    #[test]
+    fn face_changes_only_in_lobby_and_leaves_with_member() {
+        let (mut lobby, host, guests) = lobby_with_guests(&["Bình"]);
+        let guest = guests[0].player_id;
+        lobby.set_face(guest, Some(photo())).expect("hợp lệ");
+        assert_eq!(
+            lobby.set_face(PlayerId::generate(), Some(photo())),
+            Err(LobbyActionError::InvalidTarget)
+        );
+
+        for status in [RoomStatus::InGame, RoomStatus::GameOver] {
+            lobby.status = status;
+            assert_eq!(
+                lobby.set_face(guest, None),
+                Err(LobbyActionError::InvalidPhase)
+            );
+        }
+        assert!(lobby.face(guest).is_some());
+
+        lobby.status = RoomStatus::Lobby;
+        lobby.kick(host.player_id, guest).expect("hợp lệ");
+        assert_eq!(lobby.face(guest), None);
     }
 }
