@@ -188,9 +188,20 @@ pub enum ServerMessage {
         message: String,
     },
     Pong,
+    Closing {
+        code: u16,
+        reason: String,
+    },
 }
 
 impl ServerMessage {
+    pub fn closing(reason: CloseReason) -> Self {
+        Self::Closing {
+            code: reason.code(),
+            reason: reason.reason().to_owned(),
+        }
+    }
+
     pub fn error(req_id: Option<String>, code: ErrorCode, message: impl Into<String>) -> Self {
         Self::Error {
             req_id,
@@ -1261,6 +1272,10 @@ mod tests {
     #[test]
     fn serializes_server_messages() {
         assert_eq!(ServerMessage::Pong.to_text(), r#"{"type":"pong"}"#);
+        assert_eq!(
+            ServerMessage::closing(CloseReason::Left).to_text(),
+            r#"{"type":"closing","data":{"code":4006,"reason":"left"}}"#
+        );
         assert_eq!(
             ServerMessage::Ack { req_id: None }.to_text(),
             r#"{"type":"ack","data":{}}"#

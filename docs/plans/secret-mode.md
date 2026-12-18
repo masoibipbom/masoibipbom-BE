@@ -1,6 +1,6 @@
 # Kế hoạch: Secret mode (túi mù) và mode đổi tên giả
 
-> **Trạng thái (2026-12-18): BE đã code xong, chưa commit; FE chưa làm.** Anh trai chốt luật, duyệt cả 9 đề xuất, danh sách 20 tên giả và quy tắc tránh tên thật ngày 2026-12-18. Hành vi đang áp dụng nằm ở [secret-mode.md](../features/secret-mode.md); file này chỉ giữ lại quyết định gốc.
+> **Trạng thái (2026-12-18): BE đã code xong và commit; FE đã code ngày 2026-12-18, chưa chơi thử với BE thật.** Anh trai chốt luật, duyệt cả 9 đề xuất, danh sách 20 tên giả và quy tắc tránh tên thật ngày 2026-12-18. Hành vi đang áp dụng nằm ở [secret-mode.md](../features/secret-mode.md); file này chỉ giữ lại quyết định gốc.
 
 Mô tả gốc anh trai đưa:
 

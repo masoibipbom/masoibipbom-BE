@@ -1,6 +1,6 @@
 # Mode vòng quay
 
-> **Trạng thái (2026-12-18):** backend đã triển khai, FE chưa làm. Kế hoạch và các quyết định gốc: [plans/spin-mode.md](../plans/spin-mode.md).
+> **Trạng thái (2026-12-18):** backend đã triển khai; FE đã code ngày 2026-12-18 (chưa chơi thử với BE thật, chưa thử trên iPhone). Kế hoạch và các quyết định gốc: [plans/spin-mode.md](../plans/spin-mode.md).
 
 ## Mục đích
 
