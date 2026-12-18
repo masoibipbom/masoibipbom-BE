@@ -1083,6 +1083,62 @@ mod tests {
     }
 
     #[test]
+    fn map_players_rewrites_every_target_and_nothing_else() {
+        let [a, b, c] = [
+            PlayerId::generate(),
+            PlayerId::generate(),
+            PlayerId::generate(),
+        ];
+        let swap = |id| if id == a { c } else { id };
+        let cases = [
+            (RoomAction::Vote(Some(a)), RoomAction::Vote(Some(c))),
+            (RoomAction::Vote(None), RoomAction::Vote(None)),
+            (RoomAction::Hex(a), RoomAction::Hex(c)),
+            (RoomAction::Splash(a), RoomAction::Splash(c)),
+            (RoomAction::Kick(a), RoomAction::Kick(c)),
+            (RoomAction::TransferHost(a), RoomAction::TransferHost(c)),
+            (
+                RoomAction::Night(NightAction::CupidPair { a, b }),
+                RoomAction::Night(NightAction::CupidPair { a: c, b }),
+            ),
+            (
+                RoomAction::Night(NightAction::WitchAct {
+                    save: true,
+                    poison: Some(a),
+                }),
+                RoomAction::Night(NightAction::WitchAct {
+                    save: true,
+                    poison: Some(c),
+                }),
+            ),
+            (
+                RoomAction::Night(NightAction::PiperCharm {
+                    first: b,
+                    second: Some(a),
+                }),
+                RoomAction::Night(NightAction::PiperCharm {
+                    first: b,
+                    second: Some(c),
+                }),
+            ),
+            (
+                RoomAction::Night(NightAction::DetectiveCheck {
+                    first: a,
+                    second: b,
+                }),
+                RoomAction::Night(NightAction::DetectiveCheck {
+                    first: c,
+                    second: b,
+                }),
+            ),
+            (RoomAction::StartGame, RoomAction::StartGame),
+        ];
+        for (action, expected) in cases {
+            assert_eq!(action.map_players(swap), expected);
+        }
+    }
+
+    #[test]
     fn huge_numbers_saturate_so_domain_reports_range() {
         let patch = settings_patch(json!({"max_players": 300, "discussion_secs": 70000}));
         assert_eq!(patch.max_players, Some(u8::MAX));

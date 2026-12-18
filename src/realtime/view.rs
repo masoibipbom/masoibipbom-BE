@@ -1006,6 +1006,7 @@ mod tests {
 
     use super::*;
     use crate::domain::{
+        disguise::Disguise,
         game::{
             night::NightAction,
             role::RoleTogglesPatch,
@@ -1335,6 +1336,78 @@ mod tests {
             };
             assert_eq!(state["you"]["knowledge"]["cupid_pair"], expected);
         }
+    }
+
+    fn disguised_session(lobby: &mut Lobby, host: PlayerId, rng: &mut StdRng) -> GameSession {
+        let shuffle = SettingsPatch {
+            shuffle_names: Some(true),
+            ..SettingsPatch::default()
+        };
+        lobby.update_settings(host, shuffle).expect("hợp lệ");
+        let game = lobby.start_game(host, rng).expect("đủ người");
+        let seated: Vec<PlayerId> = game.seats().iter().map(|seat| seat.id).collect();
+        let disguise = Disguise::generate(&seated, rng);
+        GameSession::start(game, Duration::from_secs(1)).with_disguise(disguise)
+    }
+
+    fn host_entry_id(state: &Value) -> Value {
+        state["players"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .find(|player| player["is_host"] == true)
+            .map(|player| player["id"].clone())
+            .expect("có chủ phòng")
+    }
+
+    #[test]
+    fn players_see_disguised_ids_but_cheater_sees_real_ones() {
+        let (mut lobby, members, mut rng) = lobby_with_cheater();
+        let host = members[0].player_id;
+        let session = disguised_session(&mut lobby, host, &mut rng);
+        let host_uuid = json!(host.as_uuid());
+
+        let cheater = render_with(&lobby, Some(&session), members[1].player_id, true);
+        assert_eq!(host_entry_id(&cheater), host_uuid);
+        assert_eq!(cheater["room"]["host_id"], host_uuid);
+
+        for member in &members[2..] {
+            let state = render_with(&lobby, Some(&session), member.player_id, true);
+            assert_ne!(host_entry_id(&state), host_uuid);
+            assert_eq!(state["room"]["host_id"], host_entry_id(&state));
+            assert_eq!(state["you"]["player_id"], json!(member.player_id.as_uuid()));
+        }
+
+        let off = render_with(&lobby, Some(&session), members[1].player_id, false);
+        assert_ne!(
+            host_entry_id(&off),
+            host_uuid,
+            "tắt cheat thì bị tráo như thường"
+        );
+    }
+
+    #[test]
+    fn spectating_host_sees_real_ids_and_is_never_disguised() {
+        let (mut lobby, members, mut rng) = lobby_of(6);
+        let host = members[0].player_id;
+        let spectate = SettingsPatch {
+            moderator_mode: Some(ModeratorMode::HostSpectates),
+            ..SettingsPatch::default()
+        };
+        lobby.update_settings(host, spectate).expect("hợp lệ");
+        let session = disguised_session(&mut lobby, host, &mut rng);
+
+        let moderator = render(&lobby, Some(&session), host);
+        for (index, player) in moderator["players"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .enumerate()
+        {
+            assert_eq!(player["id"], json!(members[index].player_id.as_uuid()));
+        }
+        let player = render(&lobby, Some(&session), members[1].player_id);
+        assert_eq!(host_entry_id(&player), json!(host.as_uuid()));
     }
 
     fn lobby_with_cheater() -> (Lobby, Vec<Credentials>, StdRng) {

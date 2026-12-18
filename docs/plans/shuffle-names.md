@@ -1,6 +1,6 @@
 # Kế hoạch: chế độ tráo tên
 
-> **Trạng thái (2026-12-18): mới là kế hoạch, chưa code.** Luật ở mục *Luật đã chốt* do anh trai chốt ngày 2026-12-18. Mục *Đề xuất chờ duyệt* là phần Claude Opus 5.5 suy ra, chưa được duyệt, nên chưa được code theo.
+> **Trạng thái (2026-12-18): BE đã code xong, chưa commit; FE chưa làm.** Anh trai chốt luật và duyệt cả 10 đề xuất ngày 2026-12-18. Hành vi đang áp dụng nằm ở [shuffle-names.md](../features/shuffle-names.md); file này chỉ giữ lại quyết định gốc.
 
 Mô tả gốc anh trai đưa: chủ phòng có mode tự tráo tên. Ví dụ A đặt tên A, B đặt tên B, C đặt tên C; lúc vào game A vẫn thấy A tên A, nhưng B lại thấy A tên C.
 
@@ -18,7 +18,9 @@ Anh trai chốt ngày 2026-12-18:
 8. **Quản trò đứng ngoài và người cheat `j97`** (khi server bật cheat) **thấy tên thật.** Người chơi thường thì bị tráo.
 9. **Công khai trong cài đặt phòng.** Chỉ chủ phòng đổi được, và chỉ ở lobby. Cả phòng biết chế độ đang bật.
 
-## Đề xuất chờ duyệt
+## Đề xuất đã được duyệt
+
+Claude Opus 5.5 suy ra, anh trai duyệt hết ngày 2026-12-18.
 
 1. **Tên cài đặt:** `shuffle_names: bool`, mặc định `false`. Đổi qua `update_settings` như các cài đặt khác.
 2. **Chỉ tráo người có ghế trong ván.** Chủ phòng đứng ngoài (`host_spectates`) không được chia vai và đã có cờ `is_spectator`, nên luôn hiện đúng tên với mọi người.

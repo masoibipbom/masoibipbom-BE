@@ -2,4 +2,4 @@
 import type { ModeratorModeView } from "./ModeratorModeView";
 import type { RolesView } from "./RolesView";
 
-export type SettingsView = { max_players: number, moderator_mode: ModeratorModeView, roles: RolesView, roles_customized: boolean, wolves_customized: boolean, night_step_secs: number, discussion_secs: number, vote_secs: number, reveal_role_on_death: boolean, witch_sees_bite_after_save: boolean, announce_suspects: boolean, };
+export type SettingsView = { max_players: number, moderator_mode: ModeratorModeView, roles: RolesView, roles_customized: boolean, wolves_customized: boolean, night_step_secs: number, discussion_secs: number, vote_secs: number, reveal_role_on_death: boolean, witch_sees_bite_after_save: boolean, announce_suspects: boolean, shuffle_names: boolean, };

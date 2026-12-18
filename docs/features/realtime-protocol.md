@@ -180,6 +180,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 
 **Quy tắc ẩn thông tin:**
 
+- **Tráo tên:** khi bật `shuffle_names`, mọi id người chơi trong `state` (trừ `you.player_id` và `moderator`) là id **đã tráo** theo người xem, và id trong lệnh gửi lên cũng phải là id đã tráo đó. Lấy id từ chính `state` thì luôn đúng. Chi tiết: [shuffle-names.md](shuffle-names.md).
 - `players[].role` chỉ có giá trị khi thuộc một trong các trường hợp sau:
   - Đó là chính mình.
   - Người đó đã chết và phòng bật `reveal_role_on_death`.
@@ -263,7 +264,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | `welcome` | `{protocol_version, player_id}` | Sau khi `auth` thành công. Ngay sau đó là một `state` |
 | `state` | xem trên | Mỗi khi có thay đổi |
 | `cutscene` | `{id}` | Client phát video tương ứng. Không gửi lại khi vào lại phòng |
-| `chat` | `{player_id, phrase}` | Có người gửi chat mẫu. Không gửi lại khi vào lại phòng |
+| `chat` | `{player_id, phrase}` | Có người gửi chat mẫu. Không gửi lại khi vào lại phòng. Khi bật `shuffle_names`, trong ván `player_id` được dịch theo người nhận |
 | `film` | `{players, entries}` | Diễn biến thật của ván, chỉ gửi khi đã hết ván. Gửi lại khi vào lại phòng ở `game_over`: [truth-film.md](truth-film.md) |
 | `ack` | `{req_id}` | Lệnh hợp lệ đã được nhận |
 | `error` | `{req_id?, code, message}` | Lệnh bị từ chối, kết nối vẫn giữ |
@@ -289,6 +290,7 @@ Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Đ�
 | `reveal_role_on_death` | bool | false | — |
 | `witch_sees_bite_after_save` | bool | true | `false` thì Phù thủy đã dùng bình cứu sẽ không còn thấy `bitten_id` ở các đêm sau |
 | `announce_suspects` | bool | true | `false` thì không công bố ai bị nghi nhất đêm qua |
+| `shuffle_names` | bool | false | `true` thì trong ván mỗi người chơi thấy người khác dưới id, tên, ảnh, ghế của người khác, và mọi id trong state, chat, lệnh được dịch theo người xem. Xem [shuffle-names.md](shuffle-names.md) |
 
 `settings.roles` trong `state` là bộ vai đặc biệt đang áp dụng cho số người chơi hiện tại (dưới 5 người thì theo bộ của 5 người). Server gửi kèm `room.role_setup` chỉ đọc (anh trai chốt ngày 2026-12-14) để FE không phải tự chép bảng số Sói:
 
