@@ -195,6 +195,7 @@ async fn save_game_writes_summary_players_and_events_once() {
     let settings: Value = serde_json::from_str(&settings.0).expect("JSON");
     assert_eq!(settings["moderator_mode"], "auto");
     assert_eq!(settings["discussion_secs"], 180);
+    assert_eq!(settings["shuffle_names"], false);
 }
 
 #[tokio::test]
