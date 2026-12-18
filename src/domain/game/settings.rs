@@ -707,13 +707,14 @@ mod tests {
         mode: Option<bool>,
         shuffle: Option<bool>,
         fake: Option<bool>,
-        spin: Option<bool>,
+        rest: Option<bool>,
     ) -> SettingsPatch {
         let pool =
-            (shuffle.is_some() || fake.is_some() || spin.is_some()).then_some(SecretPoolPatch {
+            (shuffle.is_some() || fake.is_some() || rest.is_some()).then_some(SecretPoolPatch {
                 shuffle_names: shuffle,
                 fake_names: fake,
-                spin,
+                spin: rest,
+                lone_alpha: rest,
             });
         SettingsPatch {
             secret_mode: mode,

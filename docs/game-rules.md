@@ -45,6 +45,7 @@ Bộ vai: Sói, Dân, Tiên tri, Bảo vệ, Phù thủy, Thợ săn, Cupid, Bá
   - Chủ phòng **đã chỉnh tay** thì giữ nguyên lựa chọn, chỉ kiểm tra hợp lệ lúc bấm bắt đầu.
   - Chủ phòng bấm **"Dùng bộ gợi ý"** thì quay lại chế độ tự cập nhật.
 - Lobby chưa đủ 5 người chơi thì hiển thị bộ gợi ý của 5 người.
+- Túi mù bốc ra mode [Sói Đầu Đàn đơn độc](features/lone-alpha-mode.md) thì bộ vai bị thay bằng 1 Sói Đầu Đàn, 1 Mục Sư, còn lại là Dân. Bộ vai của chủ phòng vẫn phải hợp lệ thì mới bắt đầu được (anh trai chốt ngày 2026-12-18).
 
 Bộ vai gợi ý:
 
@@ -99,6 +100,13 @@ Anh trai chốt ngày 2026-12-17, áp dụng cho **mọi ván**, thay luật "ph
 | Đầu Đàn + 1 Sói | Đầu Đàn A, Sói B | A bị cắn |
 | Đầu Đàn + 2 Sói | Đầu Đàn A, hai Sói B | Hòa 2–2, máy chọn A hoặc B |
 | Bất kỳ | Không ai chọn | Không ai bị cắn |
+
+**Sói cắn 2 người** (chỉ ở mode [Sói Đầu Đàn đơn độc](features/lone-alpha-mode.md), anh trai chốt ngày 2026-12-18):
+
+- Mỗi đêm Sói chọn 2 người còn sống, khác nhau, không phải chính mình.
+- Hết giờ mà chưa chọn thì máy chọn ngẫu nhiên 2 người không phải Sói.
+- Hai người chết cùng lúc lúc trời sáng.
+- Nếu có nhiều Sói và hòa phiếu: mục tiêu thứ nhất đứng trước mục tiêu thứ hai, cùng loại thì theo thứ tự ghế của Sói đã chọn. Mode hiện tại chỉ có 1 Sói nên không xảy ra.
 
 ### Sói Pháp Sư yểm
 
@@ -304,8 +312,8 @@ Lộ trình anh trai chốt ngày 2026-12-14:
   - `Game::trap_outcome()` giữ kết quả bẫy từ lúc trời sáng tới khi đêm sau bắt đầu.
   - `submit_night_action`: kiểm tra đúng pha, đúng lượt, mục tiêu hợp lệ. Kết quả soi được ghi ngay. Bình thuốc bị đánh dấu đã dùng ngay khi Phù thủy gửi.
   - Mode [vòng quay](features/spin-mode.md) (`Game::enable_spin_mode`): `submit_night_action` từ chối lệnh chọn tay trừ `WitchAct` không có `poison`; `spin_night_action` bốc mục tiêu trong `spin_candidates` rồi áp dụng qua `apply_night_action`; `advance_night` gọi `spin_for_idle` để máy quay thay người chưa quay (trừ bình độc) trước khi chốt bước. `night_prompt` trả `targets` là các ô trên vòng quay và `spin_result` là kết quả của người đó ở bước hiện tại.
-  - Hết bước: Cupid chưa ghép thì máy ghép ngẫu nhiên; Bảo vệ, Thợ săn quái thú, Tiên tri, Thám tử, Kẻ thổi sáo còn sống, còn năng lực mà chưa gửi thì máy chọn thay (`actor_is_idle`, `random_alive_except`); mục tiêu của Sói do `most_voted_bite` đếm theo `Seat::bite_votes()` (Sói Đầu Đàn là `ALPHA_WOLF_BITE_VOTES`), hòa thì bốc ngẫu nhiên. `agreed_wolf_target` chỉ còn dùng để kết thúc bước sớm. Không có dấu hiệu nào trong nhật ký hay phim cho biết lựa chọn của các vai này (và của Thợ săn) là do máy.
-  - Tổng kết đêm: xét bẫy trước tiên. Người đang có bẫy không chết vì cắn, độc hay `Shot`; bị cắn thì thêm một Sói ngẫu nhiên chết với `DeathCause::Trapped`. Sau đó, người bị cắn chết nếu không được Bảo vệ đỡ và không được Phù thủy cứu, trừ Bán sói chưa hóa (hóa Sói) và Già làng chưa từng bị cắn trúng (sống sót); người bị đầu độc luôn chết; sau đó xử lý người yêu chết theo. `DeathCause` chỉ dùng nội bộ, không được gửi cho client.
+  - Hết bước: Cupid chưa ghép thì máy ghép ngẫu nhiên; Bảo vệ, Thợ săn quái thú, Tiên tri, Thám tử, Kẻ thổi sáo còn sống, còn năng lực mà chưa gửi thì máy chọn thay (`actor_is_idle`, `random_alive_except`); mục tiêu của Sói do `most_voted_bite` đếm theo `Seat::bite_votes()` (Sói Đầu Đàn là `ALPHA_WOLF_BITE_VOTES`), hòa thì bốc ngẫu nhiên. `agreed_wolf_target` chỉ còn dùng để kết thúc bước sớm. Khi `Game::bites_per_night()` là 2 (mode [Sói Đầu Đàn đơn độc](features/lone-alpha-mode.md), `Game::start_lone_alpha`), Sói gửi `NightAction::WolfChoosePair`, mục tiêu thứ hai nằm ở `Night::wolf_second_choices()`, và `paired_bites` thay `most_voted_bite`: đếm phiếu cho cả hai mục tiêu, thiếu thì bốc nốt người không phải Sói. Kết quả ở `Night::bitten()` và `Night::second_bitten()`. `night_prompt` trả thêm `bite_count` và `wolf_second_choices` cho Sói. Không có dấu hiệu nào trong nhật ký hay phim cho biết lựa chọn của các vai này (và của Thợ săn) là do máy.
+  - Tổng kết đêm: xét bẫy trước tiên. Người đang có bẫy không chết vì cắn, độc hay `Shot`; bị cắn thì thêm một Sói ngẫu nhiên chết với `DeathCause::Trapped`. Sau đó, người bị cắn chết nếu không được Bảo vệ đỡ và không được Phù thủy cứu, trừ Bán sói chưa hóa (hóa Sói) và Già làng chưa từng bị cắn trúng (sống sót); người bị đầu độc luôn chết; sau đó xử lý người yêu chết theo. Khi Sói cắn 2 người, mỗi người được xét như trên, nhưng bình cứu của Phù thủy chỉ áp dụng cho người thứ nhất (người Phù thủy thấy qua `bitten_id`). Bộ vai của mode cắn 2 hiện không có Bảo vệ, Phù thủy, bẫy, Bán sói hay Già làng, nên thực tế cả hai đều chết. `DeathCause` chỉ dùng nội bộ, không được gửi cho client.
   - Thám tử: kết quả được ghi vào `Game::detective_results()` ngay khi gửi (hoặc khi máy chọn thay lúc hết bước), giống kết quả soi. Phe so bằng `Game::side_of` (`Side::Wolves`, `Side::Village`, `Side::Alone(id)` cho vai chơi một mình), theo mục [Cùng phe với Thám tử](#cùng-phe-với-thám-tử). Số người mỗi lần là `DETECTIVE_TARGETS`.
   - Mê hoặc: lựa chọn nằm ở `Night::piper_targets()` tới lúc tổng kết đêm mới ghi vào `Seat::charmed`, nên không ai thấy trước khi trời sáng. Số người mỗi đêm là `CHARMS_PER_NIGHT`.
   - Gấu gầm (`Game::bear_growl()`) được tính sau khi xử lý người chết trong đêm, giữ tới khi đêm sau bắt đầu (`begin_night` tắt). Ghế sát bên là chỉ số liền trước và liền sau trong `seats`, vòng tròn.

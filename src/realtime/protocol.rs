@@ -8,6 +8,7 @@ use crate::domain::{
         player::PlayerId,
         role::{Role, RoleTogglesPatch},
         settings::{ModeratorMode, RolesPatch, SettingsPatch},
+        state::LONE_ALPHA_BITES,
     },
     secret::SecretPoolPatch,
 };
@@ -270,6 +271,14 @@ struct TargetsData {
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(Serialize, ts_rs::TS))]
+#[serde(untagged)]
+enum WolfChooseData {
+    One(TargetData),
+    Many(TargetsData),
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 struct ChatData {
     phrase: ChatPhrase,
@@ -321,6 +330,7 @@ struct SecretPoolData {
     shuffle_names: Option<bool>,
     fake_names: Option<bool>,
     spin: Option<bool>,
+    lone_alpha: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -454,10 +464,22 @@ pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
             let target = target(data).map_err(&reject)?;
             night(NightAction::HunterAim { target })
         }
-        "wolf_choose" => {
-            let target = target(data).map_err(&reject)?;
-            night(NightAction::WolfChoose { target })
-        }
+        "wolf_choose" => match required(data).map_err(&reject)? {
+            WolfChooseData::One(choice) => night(NightAction::WolfChoose {
+                target: PlayerId::from_uuid(choice.target),
+            }),
+            WolfChooseData::Many(choice) => {
+                let [first, second] = choice.targets[..] else {
+                    return Err(reject(format!(
+                        "`targets` phải có đúng {LONE_ALPHA_BITES} người"
+                    )));
+                };
+                night(NightAction::WolfChoosePair {
+                    first: PlayerId::from_uuid(first),
+                    second: PlayerId::from_uuid(second),
+                })
+            }
+        },
         "witch_act" => {
             let witch: WitchData = required(data).map_err(&reject)?;
             night(NightAction::WitchAct {
@@ -617,6 +639,7 @@ impl From<SettingsData> for SettingsPatch {
                 shuffle_names: pool.shuffle_names,
                 fake_names: pool.fake_names,
                 spin: pool.spin,
+                lone_alpha: pool.lone_alpha,
             }),
         }
     }
@@ -653,7 +676,7 @@ mod tests {
         GuardProtect(TargetData),
         BeastHunterTrap(TargetData),
         HunterAim(TargetData),
-        WolfChoose(TargetData),
+        WolfChoose(WolfChooseData),
         WitchAct(WitchData),
         SeerCheck(TargetData),
         DetectiveCheck(TargetsData),
@@ -732,6 +755,7 @@ mod tests {
                         shuffle_names: None,
                         fake_names: Some(false),
                         spin: Some(true),
+                        lone_alpha: Some(false),
                     }),
                 }),
                 room(RoomAction::UpdateSettings(SettingsPatch {
@@ -768,6 +792,7 @@ mod tests {
                         shuffle_names: None,
                         fake_names: Some(false),
                         spin: Some(true),
+                        lone_alpha: Some(false),
                     }),
                 })),
             ),
@@ -822,8 +847,17 @@ mod tests {
                 night(NightAction::HunterAim { target: id(a) }),
             ),
             (
-                ClientMessage::WolfChoose(TargetData { target: a }),
+                ClientMessage::WolfChoose(WolfChooseData::One(TargetData { target: a })),
                 night(NightAction::WolfChoose { target: id(a) }),
+            ),
+            (
+                ClientMessage::WolfChoose(WolfChooseData::Many(TargetsData {
+                    targets: vec![a, b],
+                })),
+                night(NightAction::WolfChoosePair {
+                    first: id(a),
+                    second: id(b),
+                }),
             ),
             (
                 ClientMessage::WitchAct(WitchData {
@@ -1100,6 +1134,7 @@ mod tests {
                 shuffle_names: Some(false),
                 fake_names: None,
                 spin: None,
+                lone_alpha: None,
             })
         );
         for data in [
@@ -1262,6 +1297,21 @@ mod tests {
             let request =
                 json!({"type": "piper_charm", "req_id": "r", "data": {"targets": targets}});
             let rejected = parse_value(request).expect_err("sai số người");
+            assert_eq!(rejected.req_id.as_deref(), Some("r"));
+        }
+    }
+
+    #[test]
+    fn wolf_choose_takes_one_target_or_exactly_two() {
+        let id = Uuid::now_v7();
+        for data in [
+            json!({"targets": []}),
+            json!({"targets": [id]}),
+            json!({"targets": [id, id, id]}),
+            json!({"target": id, "targets": [id, id]}),
+        ] {
+            let request = json!({"type": "wolf_choose", "req_id": "r", "data": data});
+            let rejected = parse_value(request).expect_err("sai dạng");
             assert_eq!(rejected.req_id.as_deref(), Some("r"));
         }
     }

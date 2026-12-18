@@ -18,7 +18,7 @@ Backend cho game **Ma Sói Bịp Bợm**, viết bằng Rust: Axum 0.8, SQLx 0.9
   - [Health check](docs/features/health-check.md): `/health/live`, `/health/ready`
   - [Lịch sử ván](docs/features/game-history.md): lưu ván đã kết thúc vào PostgreSQL
   - [Cheat code j97](docs/features/cheat-code.md): tên có `j97` được chọn vai và thấy vai mọi người, bật bằng `CHEAT_CODE_ENABLED`
-  - [Secret mode (túi mù)](docs/features/secret-mode.md): mỗi ván bốc ngẫu nhiên một mode bí mật, gồm tráo tên và đổi tên giả, vòng quay ([spin-mode.md](docs/features/spin-mode.md))
+  - [Secret mode (túi mù)](docs/features/secret-mode.md): mỗi ván bốc ngẫu nhiên một mode bí mật, gồm tráo tên, đổi tên giả, vòng quay ([spin-mode.md](docs/features/spin-mode.md)) và Sói Đầu Đàn đơn độc ([lone-alpha-mode.md](docs/features/lone-alpha-mode.md))
   - [Tráo tên](docs/features/shuffle-names.md): chủ phòng bật để mỗi người thấy người khác dưới tên, ảnh, ghế của người khác
 - [Hướng dẫn cho AI agent và quy ước dự án](AGENTS.md)
 

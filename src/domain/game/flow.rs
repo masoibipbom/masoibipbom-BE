@@ -718,6 +718,7 @@ mod tests {
                     hunter_target: None,
                     wolf_choices: BTreeMap::from([(ids[0], ids[4])]),
                     bitten: Some(ids[4]),
+                    second_bitten: None,
                     witch_saved: false,
                     witch_poison: None,
                     hexed: None,

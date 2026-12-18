@@ -78,6 +78,7 @@ struct SecretPoolView {
     shuffle_names: bool,
     fake_names: bool,
     spin: bool,
+    lone_alpha: bool,
 }
 
 impl From<SecretPool> for SecretPoolView {
@@ -86,6 +87,7 @@ impl From<SecretPool> for SecretPoolView {
             shuffle_names: pool.shuffle_names,
             fake_names: pool.fake_names,
             spin: pool.spin,
+            lone_alpha: pool.lone_alpha,
         }
     }
 }
@@ -97,6 +99,7 @@ pub(super) enum SecretModeView {
     ShuffleNames,
     FakeNames,
     Spin,
+    LoneAlpha,
 }
 
 impl From<SecretMode> for SecretModeView {
@@ -105,6 +108,7 @@ impl From<SecretMode> for SecretModeView {
             SecretMode::ShuffleNames => Self::ShuffleNames,
             SecretMode::FakeNames => Self::FakeNames,
             SecretMode::Spin => Self::Spin,
+            SecretMode::LoneAlpha => Self::LoneAlpha,
         }
     }
 }
@@ -260,7 +264,13 @@ struct PromptView {
     wolf_choices: Option<BTreeMap<Uuid, Uuid>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
+    wolf_second_choices: Option<BTreeMap<Uuid, Uuid>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     charm_count: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    bite_count: Option<usize>,
     spin_result: Option<Vec<Uuid>>,
 }
 
@@ -287,10 +297,12 @@ struct ModeratorView {
 struct ModeratorNightView {
     submitted: Vec<Uuid>,
     wolf_choices: BTreeMap<Uuid, Uuid>,
+    wolf_second_choices: BTreeMap<Uuid, Uuid>,
     cupid_pair: Option<[Uuid; 2]>,
     guard_target: Option<Uuid>,
     trap_target: Option<Uuid>,
     bitten: Option<Uuid>,
+    second_bitten: Option<Uuid>,
     witch_save: bool,
     witch_poison: Option<Uuid>,
     piper_targets: Vec<Uuid>,
@@ -689,7 +701,9 @@ fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
             submitted: ready.contains(&seat.id),
             bitten_id: None,
             wolf_choices: None,
+            wolf_second_choices: None,
             charm_count: None,
+            bite_count: None,
             spin_result: None,
         }),
         Phase::Night(_) => game.night_prompt(seat.id).map(|prompt| PromptView {
@@ -704,7 +718,17 @@ fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
                     .map(|(wolf, target)| (show(wolf), show(target)))
                     .collect()
             }),
+            wolf_second_choices: (prompt.action == PromptAction::WolfChoose
+                && prompt.bite_count.is_some())
+            .then(|| {
+                prompt
+                    .wolf_second_choices
+                    .into_iter()
+                    .map(|(wolf, target)| (show(wolf), show(target)))
+                    .collect()
+            }),
             charm_count: prompt.charm_count,
+            bite_count: prompt.bite_count,
             spin_result: prompt
                 .spin_result
                 .map(|targets| targets.into_iter().map(show).collect()),
@@ -716,7 +740,9 @@ fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
                 submitted: false,
                 bitten_id: None,
                 wolf_choices: None,
+                wolf_second_choices: None,
                 charm_count: None,
+                bite_count: None,
                 spin_result: None,
             })
         }
@@ -726,7 +752,9 @@ fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
             submitted: prompt.submitted,
             bitten_id: None,
             wolf_choices: None,
+            wolf_second_choices: None,
             charm_count: None,
+            bite_count: None,
             spin_result: None,
         }),
         Phase::Vote { votes } if seat.alive => Some(PromptView {
@@ -739,7 +767,9 @@ fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
             submitted: votes.contains_key(&seat.id),
             bitten_id: None,
             wolf_choices: None,
+            wolf_second_choices: None,
             charm_count: None,
+            bite_count: None,
             spin_result: None,
         }),
         _ => None,
@@ -821,10 +851,16 @@ fn moderator_view(session: &GameSession) -> ModeratorView {
                 .iter()
                 .map(|(wolf, target)| (wolf.as_uuid(), target.as_uuid()))
                 .collect(),
+            wolf_second_choices: night
+                .wolf_second_choices()
+                .iter()
+                .map(|(wolf, target)| (wolf.as_uuid(), target.as_uuid()))
+                .collect(),
             cupid_pair: night.cupid_pair().map(|pair| pair.map(PlayerId::as_uuid)),
             guard_target: night.guard_target().map(PlayerId::as_uuid),
             trap_target: night.trap_target().map(PlayerId::as_uuid),
             bitten: night.bitten().map(PlayerId::as_uuid),
+            second_bitten: night.second_bitten().map(PlayerId::as_uuid),
             witch_save: night.witch_save(),
             witch_poison: night.witch_poison().map(PlayerId::as_uuid),
             piper_targets: night
@@ -1423,11 +1459,17 @@ mod tests {
                 shuffle_names: only(SecretMode::ShuffleNames),
                 fake_names: only(SecretMode::FakeNames),
                 spin: only(SecretMode::Spin),
+                lone_alpha: only(SecretMode::LoneAlpha),
             }),
             ..SettingsPatch::default()
         };
         lobby.update_settings(host, secret).expect("hợp lệ");
-        let mut game = lobby.start_game(host, rng).expect("đủ người");
+        let mut game = if mode == SecretMode::LoneAlpha {
+            lobby.start_lone_alpha_game(host, rng)
+        } else {
+            lobby.start_game(host, rng)
+        }
+        .expect("đủ người");
         let seated: Vec<(PlayerId, &str)> = game
             .seats()
             .iter()
@@ -1633,6 +1675,94 @@ mod tests {
             };
             assert_eq!(state["moderator"]["secret_mode"], expected);
         }
+    }
+
+    #[test]
+    fn lone_alpha_sees_both_bites_and_the_moderator_panel_shows_them_apart() {
+        let (mut lobby, members, mut rng) = lobby_with_cheater();
+        let host = members[0].player_id;
+        let cheater = members[1].player_id;
+        let mut session = secret_session(&mut lobby, host, SecretMode::LoneAlpha, &mut rng);
+        while session.game().night().map(|night| night.step()) != Some(NightStep::Wolves) {
+            session.skip(&mut rng).expect("bỏ qua được");
+        }
+        let alpha = session
+            .game()
+            .seats()
+            .iter()
+            .find(|seat| seat.role == Role::AlphaWolf)
+            .map(|seat| seat.id)
+            .expect("có Sói Đầu Đàn");
+        let prey: Vec<PlayerId> = session
+            .game()
+            .seats()
+            .iter()
+            .filter(|seat| seat.id != alpha)
+            .map(|seat| seat.id)
+            .take(2)
+            .collect();
+        session
+            .game_mut()
+            .submit_night_action(
+                alpha,
+                NightAction::WolfChoosePair {
+                    first: prey[0],
+                    second: prey[1],
+                },
+            )
+            .expect("cắn 2 người hợp lệ");
+
+        let alpha_view = render_with(&lobby, Some(&session), alpha, true);
+        assert_eq!(alpha_view["prompt"]["bite_count"], 2);
+        assert_eq!(
+            alpha_view["prompt"]["wolf_choices"],
+            json!({ alpha.as_uuid().to_string(): prey[0].as_uuid() })
+        );
+        assert_eq!(
+            alpha_view["prompt"]["wolf_second_choices"],
+            json!({ alpha.as_uuid().to_string(): prey[1].as_uuid() })
+        );
+
+        let moderator = render_with(&lobby, Some(&session), cheater, true)["moderator"].clone();
+        assert_eq!(moderator["secret_mode"], "lone_alpha");
+        assert_eq!(
+            moderator["night"]["wolf_choices"],
+            json!({ alpha.as_uuid().to_string(): prey[0].as_uuid() })
+        );
+        assert_eq!(
+            moderator["night"]["wolf_second_choices"],
+            json!({ alpha.as_uuid().to_string(): prey[1].as_uuid() })
+        );
+        assert_eq!(moderator["night"]["second_bitten"], Value::Null);
+
+        for member in members.iter().filter(|member| member.player_id != alpha) {
+            let state = render_with(&lobby, Some(&session), member.player_id, true);
+            assert!(state["prompt"].get("wolf_second_choices").is_none());
+            assert!(state["prompt"].get("bite_count").is_none());
+        }
+    }
+
+    #[test]
+    fn normal_wolf_prompt_has_no_second_choices() {
+        let (mut lobby, members, mut rng) = lobby_of(5);
+        let host = members[0].player_id;
+        let game = lobby.start_game(host, &mut rng).expect("đủ người");
+        let mut session = GameSession::start(game, Duration::from_secs(1));
+        while session.game().night().map(|night| night.step()) != Some(NightStep::Wolves) {
+            session.skip(&mut rng).expect("bỏ qua được");
+        }
+        let wolf = session
+            .game()
+            .seats()
+            .iter()
+            .find(|seat| seat.role == Role::Werewolf)
+            .map(|seat| seat.id)
+            .expect("có Sói");
+        let state = render(&lobby, Some(&session), wolf);
+        assert_eq!(state["prompt"]["action"], "wolf_choose");
+        assert!(state["prompt"]["wolf_choices"].is_object());
+        assert!(state["prompt"].get("wolf_second_choices").is_none());
+        assert!(state["prompt"].get("bite_count").is_none());
     }
 
     fn lobby_with_cheater() -> (Lobby, Vec<Credentials>, StdRng) {

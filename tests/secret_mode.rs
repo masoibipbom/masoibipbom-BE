@@ -83,7 +83,7 @@ async fn shuffled_names_disguise_everyone_and_commands_still_hit_the_real_player
         &mut seats[0].socket,
         json!({"type": "update_settings", "data": {
             "secret_mode": true,
-            "secret_pool": {"fake_names": false, "spin": false},
+            "secret_pool": {"fake_names": false, "spin": false, "lone_alpha": false},
             "roles": {"seer": false, "guard": false}
         }}),
     )
@@ -97,7 +97,7 @@ async fn shuffled_names_disguise_everyone_and_commands_still_hit_the_real_player
         assert_eq!(state["room"]["settings"]["secret_mode"], true);
         assert_eq!(
             state["room"]["settings"]["secret_pool"],
-            json!({"shuffle_names": true, "fake_names": false, "spin": false})
+            json!({"shuffle_names": true, "fake_names": false, "spin": false, "lone_alpha": false})
         );
         assert_eq!(
             state["moderator"],
@@ -236,7 +236,7 @@ async fn fake_names_rename_everyone_the_same_way_until_the_game_ends() {
         &mut seats[0].socket,
         json!({"type": "update_settings", "data": {
             "secret_mode": true,
-            "secret_pool": {"shuffle_names": false, "spin": false}
+            "secret_pool": {"shuffle_names": false, "spin": false, "lone_alpha": false}
         }}),
     )
     .await;
@@ -323,7 +323,7 @@ async fn spin_mode_replaces_night_choices_with_one_binding_spin() {
         &mut seats[0].socket,
         json!({"type": "update_settings", "data": {
             "secret_mode": true,
-            "secret_pool": {"shuffle_names": false, "fake_names": false},
+            "secret_pool": {"shuffle_names": false, "fake_names": false, "lone_alpha": false},
             "roles": {"seer": false, "guard": false}
         }}),
     )
@@ -336,7 +336,7 @@ async fn spin_mode_replaces_night_choices_with_one_binding_spin() {
         let state = wait_state(&mut seat.socket, phase_is("role_reveal")).await;
         assert_eq!(
             state["room"]["settings"]["secret_pool"],
-            json!({"shuffle_names": false, "fake_names": false, "spin": true})
+            json!({"shuffle_names": false, "fake_names": false, "spin": true, "lone_alpha": false})
         );
         assert_eq!(
             state["moderator"],
@@ -402,4 +402,129 @@ async fn spin_mode_replaces_night_choices_with_one_binding_spin() {
     send(&mut seats[0].socket, json!({"type": "end_game"})).await;
     let (film, _) = film_and_game_over(&mut seats[0].socket).await;
     assert_eq!(film["secret_mode"], "spin");
+}
+
+#[tokio::test]
+async fn lone_alpha_replaces_the_deck_and_bites_two_players_a_night() {
+    let server = fast_server().await;
+    let mut seats = seated_room(&server).await;
+
+    send(
+        &mut seats[0].socket,
+        json!({"type": "update_settings", "data": {
+            "secret_mode": true,
+            "secret_pool": {"shuffle_names": false, "fake_names": false, "spin": false}
+        }}),
+    )
+    .await;
+    next_of(&mut seats[0].socket, "ack").await;
+    send(&mut seats[0].socket, json!({"type": "start_game"})).await;
+
+    let mut roles = Vec::new();
+    for seat in &mut seats {
+        let state = wait_state(&mut seat.socket, phase_is("role_reveal")).await;
+        assert_eq!(
+            state["room"]["settings"]["secret_pool"],
+            json!({"shuffle_names": false, "fake_names": false, "spin": false, "lone_alpha": true})
+        );
+        assert_eq!(state["room"]["settings"]["roles"]["seer"], true);
+        assert_eq!(
+            state["moderator"],
+            Value::Null,
+            "người chơi không biết mode"
+        );
+        roles.push(state["you"]["role"].as_str().expect("có vai").to_owned());
+    }
+    let mut deck = roles.clone();
+    deck.sort();
+    assert_eq!(
+        deck,
+        ["alpha_wolf", "priest", "villager", "villager", "villager"],
+        "bộ vai của chủ phòng bị thay"
+    );
+    let alpha = roles
+        .iter()
+        .position(|role| role == "alpha_wolf")
+        .expect("có Sói Đầu Đàn");
+
+    for seat in &mut seats {
+        send(&mut seat.socket, json!({"type": "ready"})).await;
+    }
+    for (index, seat) in seats.iter_mut().enumerate() {
+        let state = wait_state(&mut seat.socket, |state| {
+            state["phase"]["step"] == "wolves" && state["prompt"].is_object()
+        })
+        .await;
+        if index == alpha {
+            assert_eq!(state["prompt"]["action"], "wolf_choose");
+            assert_eq!(state["prompt"]["bite_count"], 2);
+        } else {
+            assert!(state["prompt"].get("bite_count").is_none());
+            assert!(state["prompt"].get("wolf_second_choices").is_none());
+            let target = state["prompt"]["targets"][0].clone();
+            send(
+                &mut seat.socket,
+                json!({"type": "decoy", "data": {"target": target}}),
+            )
+            .await;
+        }
+    }
+
+    let others: Vec<String> = seats
+        .iter()
+        .enumerate()
+        .filter(|&(index, _)| index != alpha)
+        .map(|(_, seat)| seat.id.clone())
+        .collect();
+    let (first, second) = (others[0].clone(), others[1].clone());
+    let alpha_id = seats[alpha].id.clone();
+    for data in [
+        json!({"target": first}),
+        json!({"targets": [first, first]}),
+        json!({"targets": [alpha_id, first]}),
+    ] {
+        let rejected = request(
+            &mut seats[alpha].socket,
+            json!({"type": "wolf_choose", "data": data}),
+        )
+        .await;
+        assert_eq!(rejected["data"]["code"], "invalid_target", "{rejected}");
+    }
+    let bite = request(
+        &mut seats[alpha].socket,
+        json!({"type": "wolf_choose", "data": {"targets": [first, second]}}),
+    )
+    .await;
+    assert_eq!(bite["type"], "ack", "{bite}");
+
+    let mut expected_dead = vec![first.clone(), second.clone()];
+    expected_dead.sort();
+    for seat in &mut seats {
+        let state = wait_state(&mut seat.socket, phase_is("dawn")).await;
+        let mut last_deaths: Vec<String> = state["phase"]["last_deaths"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        last_deaths.sort();
+        assert_eq!(last_deaths, expected_dead, "2 người chết cùng một đêm");
+        for dead in &expected_dead {
+            assert_eq!(entry(&state, dead)["alive"], false);
+        }
+    }
+
+    send(&mut seats[0].socket, json!({"type": "end_game"})).await;
+    let (film, _) = film_and_game_over(&mut seats[0].socket).await;
+    assert_eq!(film["secret_mode"], "lone_alpha");
+    let night = film["entries"]
+        .as_array()
+        .expect("mảng")
+        .iter()
+        .find(|entry| entry["kind"] == "night")
+        .expect("có đêm 1");
+    assert_eq!(night["bitten"], first.as_str());
+    assert_eq!(night["second_bitten"], second.as_str());
+    assert_eq!(night["deaths"].as_array().map(Vec::len), Some(2));
 }

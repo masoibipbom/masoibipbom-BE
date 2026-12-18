@@ -204,6 +204,18 @@ pub struct Game {
     pub(super) phase: Phase,
     pub(super) log: Vec<LogEntry>,
     pub(super) spin_mode: bool,
+    pub(super) bites_per_night: usize,
+}
+
+pub const LONE_ALPHA_BITES: usize = 2;
+
+pub fn lone_alpha_deck(players: usize) -> Vec<Role> {
+    let mut deck = vec![Role::AlphaWolf, Role::Priest];
+    deck.extend(std::iter::repeat_n(
+        Role::Villager,
+        players.saturating_sub(deck.len()),
+    ));
+    deck
 }
 
 impl Game {
@@ -217,7 +229,37 @@ impl Game {
         R: Rng + ?Sized,
     {
         let count = u8::try_from(players.len()).unwrap_or(u8::MAX);
-        let mut deck = settings.role_setup(count)?.deck();
+        let deck = settings.role_setup(count)?.deck();
+        Ok(Self::deal(players, picks, settings, deck, rng))
+    }
+
+    pub fn start_lone_alpha<R>(
+        players: &[PlayerId],
+        picks: &[RolePick],
+        settings: RoomSettings,
+        rng: &mut R,
+    ) -> Result<Self, GameError>
+    where
+        R: Rng + ?Sized,
+    {
+        let count = u8::try_from(players.len()).unwrap_or(u8::MAX);
+        settings.role_setup(count)?;
+        let deck = lone_alpha_deck(players.len());
+        let mut game = Self::deal(players, picks, settings, deck, rng);
+        game.bites_per_night = LONE_ALPHA_BITES;
+        Ok(game)
+    }
+
+    fn deal<R>(
+        players: &[PlayerId],
+        picks: &[RolePick],
+        settings: RoomSettings,
+        mut deck: Vec<Role>,
+        rng: &mut R,
+    ) -> Self
+    where
+        R: Rng + ?Sized,
+    {
         let mut granted: Vec<RolePick> = Vec::new();
         for pick in picks {
             let eligible = players.contains(&pick.player)
@@ -245,7 +287,11 @@ impl Game {
             .collect();
         let mut game = Self::with_seats(settings, seats);
         game.assign_headhunter_target(rng);
-        Ok(game)
+        game
+    }
+
+    pub fn bites_per_night(&self) -> usize {
+        self.bites_per_night
     }
 
     pub(super) fn assign_headhunter_target<R>(&mut self, rng: &mut R)
@@ -302,6 +348,7 @@ impl Game {
             powers_lost: false,
             log: Vec::new(),
             spin_mode: false,
+            bites_per_night: 1,
             phase: Phase::RoleReveal {
                 ready: BTreeSet::new(),
             },
@@ -544,6 +591,61 @@ mod tests {
         let mut roles: Vec<Role> = game.seats().iter().map(|seat| seat.role).collect();
         roles.sort();
         roles
+    }
+
+    #[test]
+    fn lone_alpha_deals_one_alpha_one_priest_and_villagers_for_every_room_size() {
+        for count in 5..=15 {
+            let players = ids(count);
+            let mut rng = StdRng::seed_from_u64(3);
+            let game = Game::start_lone_alpha(&players, &[], RoomSettings::default(), &mut rng)
+                .expect("hợp lệ");
+            let roles = dealt(&game);
+            let mut expected = vec![Role::AlphaWolf, Role::Priest];
+            expected.extend(std::iter::repeat_n(Role::Villager, count - 2));
+            expected.sort();
+            assert_eq!(roles, expected, "{count} người");
+            assert_eq!(game.bites_per_night(), 2);
+        }
+        let normal = Game::start(
+            &ids(5),
+            &[],
+            RoomSettings::default(),
+            &mut StdRng::seed_from_u64(3),
+        )
+        .expect("hợp lệ");
+        assert_eq!(normal.bites_per_night(), 1);
+    }
+
+    #[test]
+    fn lone_alpha_keeps_picks_only_for_roles_in_its_deck() {
+        let players = ids(7);
+        let picks = [
+            RolePick {
+                player: players[0],
+                role: Role::Seer,
+            },
+            RolePick {
+                player: players[1],
+                role: Role::Priest,
+            },
+        ];
+        for seed in 0..30 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let game = Game::start_lone_alpha(&players, &picks, RoomSettings::default(), &mut rng)
+                .expect("hợp lệ");
+            assert_eq!(game.role_of(players[1]), Some(Role::Priest));
+            assert_ne!(game.role_of(players[0]), Some(Role::Seer));
+        }
+    }
+
+    #[test]
+    fn lone_alpha_still_checks_the_host_role_setup() {
+        let mut rng = StdRng::seed_from_u64(1);
+        assert!(matches!(
+            Game::start_lone_alpha(&ids(4), &[], RoomSettings::default(), &mut rng),
+            Err(GameError::NotEnoughPlayers { .. })
+        ));
     }
 
     #[test]

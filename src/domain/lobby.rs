@@ -14,6 +14,8 @@ use super::{
     },
 };
 
+type DealFn<R> = fn(&[PlayerId], &[RolePick], RoomSettings, &mut R) -> Result<Game, GameError>;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Nickname(String);
 
@@ -287,6 +289,29 @@ impl Lobby {
     where
         R: Rng + ?Sized,
     {
+        self.begin_game(actor, Game::start, rng)
+    }
+
+    pub fn start_lone_alpha_game<R>(
+        &mut self,
+        actor: PlayerId,
+        rng: &mut R,
+    ) -> Result<Game, LobbyActionError>
+    where
+        R: Rng + ?Sized,
+    {
+        self.begin_game(actor, Game::start_lone_alpha, rng)
+    }
+
+    fn begin_game<R>(
+        &mut self,
+        actor: PlayerId,
+        deal: DealFn<R>,
+        rng: &mut R,
+    ) -> Result<Game, LobbyActionError>
+    where
+        R: Rng + ?Sized,
+    {
         self.require_host_in_lobby(actor)?;
         let players: Vec<PlayerId> = self
             .members
@@ -294,7 +319,7 @@ impl Lobby {
             .map(|member| member.id)
             .filter(|&id| !self.is_spectator(id))
             .collect();
-        let game = Game::start(&players, &self.role_picks, self.settings, rng)
+        let game = deal(&players, &self.role_picks, self.settings, rng)
             .map_err(LobbyActionError::Rules)?;
         self.status = RoomStatus::InGame;
         self.role_picks.clear();

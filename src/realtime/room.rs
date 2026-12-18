@@ -13,7 +13,7 @@ use crate::domain::{
         Credentials, LeaveOutcome, Lobby, LobbyActionError, LobbyError, Nickname, RoomInfo,
         RoomStatus,
     },
-    secret::SecretRun,
+    secret::{SecretMode, SecretRun},
 };
 
 use super::{
@@ -382,10 +382,19 @@ impl Room {
             }
             RoomAction::Leave => Ok(Effect::Left(self.lobby.leave(actor)?)),
             RoomAction::StartGame => {
-                let mut game = self.lobby.start_game(actor, &mut rng)?;
-                tracing::info!(room = %self.lobby.code(), "bắt đầu ván");
                 let settings = self.lobby.settings();
-                let secret = if settings.secret_mode() {
+                let drawn = if settings.secret_mode() {
+                    settings.secret_pool().draw(&mut rng)
+                } else {
+                    None
+                };
+                let mut game = if drawn == Some(SecretMode::LoneAlpha) {
+                    self.lobby.start_lone_alpha_game(actor, &mut rng)?
+                } else {
+                    self.lobby.start_game(actor, &mut rng)?
+                };
+                tracing::info!(room = %self.lobby.code(), "bắt đầu ván");
+                let secret = drawn.map(|mode| {
                     let seated: Vec<(PlayerId, &str)> = game
                         .seats()
                         .iter()
@@ -397,10 +406,8 @@ impl Room {
                                 .map(|member| (seat.id, member.nickname.as_str()))
                         })
                         .collect();
-                    SecretRun::draw(settings.secret_pool(), &seated, &mut rng)
-                } else {
-                    None
-                };
+                    SecretRun::for_mode(mode, &seated, &mut rng)
+                });
                 if matches!(secret, Some(SecretRun::Spin)) {
                     game.enable_spin_mode();
                 }
@@ -785,6 +792,8 @@ fn game_error_code(error: &GameError) -> ErrorCode {
         | GameError::CharmCount { .. }
         | GameError::AlreadyCharmed
         | GameError::DetectiveTargetsMustDiffer
-        | GameError::HexTargetIsWolf => ErrorCode::InvalidTarget,
+        | GameError::HexTargetIsWolf
+        | GameError::BiteCount { .. }
+        | GameError::BiteTargetsMustDiffer => ErrorCode::InvalidTarget,
     }
 }

@@ -62,4 +62,8 @@ pub enum GameError {
     DetectiveTargetsMustDiffer,
     #[error("không được yểm người trong bầy Sói")]
     HexTargetIsWolf,
+    #[error("đêm nay Sói phải cắn đúng {needed} người")]
+    BiteCount { needed: usize },
+    #[error("phải cắn 2 người khác nhau")]
+    BiteTargetsMustDiffer,
 }

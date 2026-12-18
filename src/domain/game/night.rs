@@ -1,6 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rand::{Rng, seq::IndexedRandom};
+use rand::{
+    Rng,
+    seq::{IndexedRandom, SliceRandom},
+};
 
 use super::{
     GameError,
@@ -100,6 +103,10 @@ pub enum NightAction {
     WolfChoose {
         target: PlayerId,
     },
+    WolfChoosePair {
+        first: PlayerId,
+        second: PlayerId,
+    },
     WitchAct {
         save: bool,
         poison: Option<PlayerId>,
@@ -139,6 +146,10 @@ impl NightAction {
             Self::WolfChoose { target } => Self::WolfChoose {
                 target: map(target),
             },
+            Self::WolfChoosePair { first, second } => Self::WolfChoosePair {
+                first: map(first),
+                second: map(second),
+            },
             Self::WitchAct { save, poison } => Self::WitchAct {
                 save,
                 poison: poison.map(&map),
@@ -166,7 +177,7 @@ impl NightAction {
             Self::GuardProtect { .. } => PromptAction::GuardProtect,
             Self::BeastHunterTrap { .. } => PromptAction::BeastHunterTrap,
             Self::HunterAim { .. } => PromptAction::HunterAim,
-            Self::WolfChoose { .. } => PromptAction::WolfChoose,
+            Self::WolfChoose { .. } | Self::WolfChoosePair { .. } => PromptAction::WolfChoose,
             Self::WitchAct { .. } => PromptAction::WitchAct,
             Self::SeerCheck { .. } => PromptAction::SeerCheck,
             Self::DetectiveCheck { .. } => PromptAction::DetectiveCheck,
@@ -183,7 +194,9 @@ pub struct NightPrompt {
     pub submitted: bool,
     pub bitten: Option<PlayerId>,
     pub wolf_choices: Vec<(PlayerId, PlayerId)>,
+    pub wolf_second_choices: Vec<(PlayerId, PlayerId)>,
     pub charm_count: Option<usize>,
+    pub bite_count: Option<usize>,
     pub spin_result: Option<Vec<PlayerId>>,
 }
 
@@ -206,10 +219,12 @@ pub struct Night {
     step: NightStep,
     submitted: BTreeSet<PlayerId>,
     wolf_choices: BTreeMap<PlayerId, PlayerId>,
+    wolf_second_choices: BTreeMap<PlayerId, PlayerId>,
     cupid_pair: Option<[PlayerId; 2]>,
     guard_target: Option<PlayerId>,
     trap_target: Option<PlayerId>,
     bitten: Option<PlayerId>,
+    second_bitten: Option<PlayerId>,
     witch_save: bool,
     witch_poison: Option<PlayerId>,
     seer_check: Option<SeerResult>,
@@ -240,6 +255,10 @@ impl Night {
         &self.wolf_choices
     }
 
+    pub fn wolf_second_choices(&self) -> &BTreeMap<PlayerId, PlayerId> {
+        &self.wolf_second_choices
+    }
+
     pub fn cupid_pair(&self) -> Option<[PlayerId; 2]> {
         self.cupid_pair
     }
@@ -254,6 +273,10 @@ impl Night {
 
     pub fn bitten(&self) -> Option<PlayerId> {
         self.bitten
+    }
+
+    pub fn second_bitten(&self) -> Option<PlayerId> {
+        self.second_bitten
     }
 
     pub fn witch_save(&self) -> bool {
@@ -303,10 +326,12 @@ impl Game {
             step,
             submitted: BTreeSet::new(),
             wolf_choices: BTreeMap::new(),
+            wolf_second_choices: BTreeMap::new(),
             cupid_pair: None,
             guard_target: None,
             trap_target: None,
             bitten: None,
+            second_bitten: None,
             witch_save: false,
             witch_poison: None,
             seer_check: None,
@@ -337,15 +362,19 @@ impl Game {
         } else {
             None
         };
-        let wolf_choices = if is_actor && step == NightStep::Wolves {
-            night
-                .wolf_choices
-                .iter()
-                .map(|(&wolf, &target)| (wolf, target))
-                .collect()
-        } else {
-            Vec::new()
+        let sees_wolf_choices = is_actor && step == NightStep::Wolves;
+        let listed = |choices: &BTreeMap<PlayerId, PlayerId>| -> Vec<(PlayerId, PlayerId)> {
+            if sees_wolf_choices {
+                choices
+                    .iter()
+                    .map(|(&wolf, &target)| (wolf, target))
+                    .collect()
+            } else {
+                Vec::new()
+            }
         };
+        let wolf_choices = listed(&night.wolf_choices);
+        let wolf_second_choices = listed(&night.wolf_second_choices);
 
         let action = if is_actor {
             step.action()
@@ -362,7 +391,10 @@ impl Game {
             submitted,
             bitten,
             wolf_choices,
+            wolf_second_choices,
             charm_count: (is_actor && step == NightStep::Piper).then(|| self.charm_count()),
+            bite_count: (is_actor && step == NightStep::Wolves && self.bites_per_night > 1)
+                .then_some(self.bites_per_night),
             spin_result: night.spins.get(&player).cloned(),
         })
     }
@@ -594,6 +626,27 @@ impl Game {
             }
             NightAction::WolfChoose { target } | NightAction::Decoy { target } => {
                 self.require_alive(target)?;
+                if action.kind() == PromptAction::WolfChoose && self.bites_per_night != 1 {
+                    return Err(GameError::BiteCount {
+                        needed: self.bites_per_night,
+                    });
+                }
+            }
+            NightAction::WolfChoosePair { first, second } => {
+                if self.bites_per_night != 2 {
+                    return Err(GameError::BiteCount {
+                        needed: self.bites_per_night,
+                    });
+                }
+                for target in [first, second] {
+                    self.require_alive(target)?;
+                    if target == player {
+                        return Err(GameError::TargetIsSelf);
+                    }
+                }
+                if first == second {
+                    return Err(GameError::BiteTargetsMustDiffer);
+                }
             }
         }
 
@@ -623,6 +676,10 @@ impl Game {
             NightAction::HunterAim { .. } => {}
             NightAction::WolfChoose { target } => {
                 night.wolf_choices.insert(player, target);
+            }
+            NightAction::WolfChoosePair { first, second } => {
+                night.wolf_choices.insert(player, first);
+                night.wolf_second_choices.insert(player, second);
             }
             NightAction::WitchAct { save, poison } => {
                 night.witch_save = save;
@@ -692,9 +749,14 @@ impl Game {
                 }
             }
             NightStep::Wolves => {
-                let bitten = self.most_voted_bite(rng);
+                let (bitten, second_bitten) = if self.bites_per_night > 1 {
+                    self.paired_bites(rng)
+                } else {
+                    (self.most_voted_bite(rng), None)
+                };
                 if let Some(night) = self.night_mut() {
                     night.bitten = bitten;
+                    night.second_bitten = second_bitten;
                 }
             }
             NightStep::Guard => {
@@ -797,26 +859,30 @@ impl Game {
             .hunter_target()
             .filter(|_| self.has_alive(Role::Hunter));
         let trap = self.trap_target();
-        let trapped_wolf = if trap.is_some() && night.bitten == trap {
-            self.random_alive_wolf(rng)
-        } else {
-            None
-        };
+        let trapped_wolf =
+            if trap.is_some() && (night.bitten == trap || night.second_bitten == trap) {
+                self.random_alive_wolf(rng)
+            } else {
+                None
+            };
         if let Some(wolf) = trapped_wolf {
             primary.push(Death {
                 player: wolf,
                 cause: DeathCause::Trapped,
             });
         }
-        if let Some(bitten) = night.bitten
-            && trap != Some(bitten)
-            && night.guard_target != Some(bitten)
-            && !night.witch_save
-        {
+        let bites = [
+            night.bitten.filter(|_| !night.witch_save),
+            night.second_bitten,
+        ];
+        for bitten in bites.into_iter().flatten() {
+            if trap == Some(bitten) || night.guard_target == Some(bitten) {
+                continue;
+            }
             let poisoned = night.witch_poison == Some(bitten);
-            if self.turns_when_bitten(bitten) && !poisoned {
+            if turned.is_none() && self.turns_when_bitten(bitten) && !poisoned {
                 turned = Some(bitten);
-            } else if self.survives_bite(bitten) {
+            } else if elder_survived.is_none() && self.survives_bite(bitten) {
                 elder_survived = (!poisoned).then_some(bitten);
             } else {
                 primary.push(Death {
@@ -876,6 +942,7 @@ impl Game {
             hunter_target,
             wolf_choices: night.wolf_choices,
             bitten: night.bitten,
+            second_bitten: night.second_bitten,
             witch_saved: night.witch_save,
             witch_poison: night.witch_poison,
             hexed: self.hexed.take(),
@@ -1033,6 +1100,42 @@ impl Game {
 
     fn witch_sees_bite(&self) -> bool {
         !self.witch.save_used || self.settings.witch_sees_bite_after_save()
+    }
+
+    fn paired_bites<R>(&self, rng: &mut R) -> (Option<PlayerId>, Option<PlayerId>)
+    where
+        R: Rng + ?Sized,
+    {
+        let Some(night) = self.night() else {
+            return (None, None);
+        };
+        let mut ranked: Vec<(PlayerId, u32)> = Vec::new();
+        for choices in [&night.wolf_choices, &night.wolf_second_choices] {
+            for seat in self
+                .seats
+                .iter()
+                .filter(|seat| seat.alive && seat.is_wolf())
+            {
+                let Some(&target) = choices.get(&seat.id) else {
+                    continue;
+                };
+                match ranked.iter_mut().find(|(chosen, _)| *chosen == target) {
+                    Some((_, count)) => *count += seat.bite_votes(),
+                    None => ranked.push((target, seat.bite_votes())),
+                }
+            }
+        }
+        ranked.sort_by_key(|&(_, count)| std::cmp::Reverse(count));
+        let mut bites: Vec<PlayerId> = ranked.into_iter().map(|(target, _)| target).collect();
+        bites.truncate(self.bites_per_night);
+        let mut prey: Vec<PlayerId> = self
+            .alive_ids()
+            .filter(|&id| !self.is_wolf(id) && !bites.contains(&id))
+            .collect();
+        prey.shuffle(rng);
+        let missing = self.bites_per_night.saturating_sub(bites.len());
+        bites.extend(prey.into_iter().take(missing));
+        (bites.first().copied(), bites.get(1).copied())
     }
 
     fn most_voted_bite<R>(&self, rng: &mut R) -> Option<PlayerId>
@@ -3565,6 +3668,136 @@ mod tests {
                 }
             ),
             Err(GameError::InvalidPhase)
+        );
+    }
+}
+
+#[cfg(test)]
+mod lone_alpha_tests {
+    use rand::{SeedableRng, rngs::StdRng};
+
+    use super::*;
+    use crate::domain::game::{settings::RoomSettings, state::LONE_ALPHA_BITES};
+
+    const LONE: [Role; 5] = [
+        Role::AlphaWolf,
+        Role::Priest,
+        Role::Villager,
+        Role::Villager,
+        Role::Villager,
+    ];
+    const ALPHA: usize = 0;
+    const PRIEST: usize = 1;
+
+    fn lone_alpha_night() -> (Game, Vec<PlayerId>) {
+        let (mut game, ids) = Game::for_test(&LONE, RoomSettings::default());
+        game.bites_per_night = LONE_ALPHA_BITES;
+        (game, ids)
+    }
+
+    fn dawn(game: &mut Game, rng: &mut StdRng) -> NightOutcome {
+        loop {
+            if let NightProgress::Dawn(outcome) = game.advance_night(rng).expect("đang là đêm")
+            {
+                return outcome;
+            }
+        }
+    }
+
+    fn pair(first: PlayerId, second: PlayerId) -> NightAction {
+        NightAction::WolfChoosePair { first, second }
+    }
+
+    #[test]
+    fn lone_alpha_must_bite_two_other_living_players() {
+        let (mut game, ids) = lone_alpha_night();
+        let bite_count = |game: &Game, player| {
+            game.night_prompt(player)
+                .and_then(|prompt| prompt.bite_count)
+        };
+        assert_eq!(bite_count(&game, ids[ALPHA]), Some(2));
+        assert_eq!(bite_count(&game, ids[PRIEST]), None);
+        assert_eq!(
+            game.submit_night_action(ids[ALPHA], NightAction::WolfChoose { target: ids[2] }),
+            Err(GameError::BiteCount { needed: 2 })
+        );
+        assert_eq!(
+            game.submit_night_action(ids[ALPHA], pair(ids[ALPHA], ids[2])),
+            Err(GameError::TargetIsSelf)
+        );
+        assert_eq!(
+            game.submit_night_action(ids[ALPHA], pair(ids[2], ids[2])),
+            Err(GameError::BiteTargetsMustDiffer)
+        );
+        game.submit_night_action(ids[ALPHA], pair(ids[3], ids[2]))
+            .expect("cắn 2 người hợp lệ");
+        assert!(
+            game.night_prompt(ids[ALPHA])
+                .is_some_and(|prompt| prompt.submitted),
+            "Sói đã chọn đủ"
+        );
+        let choices = game
+            .night_prompt(ids[ALPHA])
+            .map(|prompt| (prompt.wolf_choices, prompt.wolf_second_choices))
+            .unwrap_or_default();
+        assert_eq!(
+            choices,
+            (vec![(ids[ALPHA], ids[3])], vec![(ids[ALPHA], ids[2])])
+        );
+        let night = game.night().expect("đang là đêm");
+        assert_eq!(night.wolf_choices().get(&ids[ALPHA]), Some(&ids[3]));
+        assert_eq!(night.wolf_second_choices().get(&ids[ALPHA]), Some(&ids[2]));
+
+        let outcome = dawn(&mut game, &mut StdRng::seed_from_u64(1));
+        assert_eq!(
+            outcome.deaths,
+            [ids[2], ids[3]].map(|player| Death {
+                player,
+                cause: DeathCause::Bitten,
+            })
+        );
+        assert_eq!(game.last_deaths(), [ids[2], ids[3]]);
+        let logged = game.take_log().into_iter().find_map(|entry| match entry {
+            LogEntry::NightResolved {
+                bitten,
+                second_bitten,
+                ..
+            } => Some((bitten, second_bitten)),
+            _ => None,
+        });
+        assert_eq!(logged, Some((Some(ids[3]), Some(ids[2]))));
+    }
+
+    #[test]
+    fn lone_alpha_timeout_bites_two_random_non_wolves() {
+        for seed in 0..30 {
+            let (mut game, ids) = lone_alpha_night();
+            let outcome = dawn(&mut game, &mut StdRng::seed_from_u64(seed));
+            let dead: Vec<PlayerId> = outcome.deaths.iter().map(|death| death.player).collect();
+            assert_eq!(dead.len(), 2, "seed {seed}");
+            assert!(!dead.contains(&ids[ALPHA]));
+            assert_ne!(dead[0], dead[1]);
+        }
+    }
+
+    #[test]
+    fn normal_wolves_cannot_bite_two() {
+        let roles = [
+            Role::Werewolf,
+            Role::Seer,
+            Role::Villager,
+            Role::Villager,
+            Role::Villager,
+        ];
+        let (mut game, ids) = Game::for_test(&roles, RoomSettings::default());
+        assert_eq!(game.night_prompt(ids[0]).and_then(|p| p.bite_count), None);
+        while game.night().map(Night::step) != Some(NightStep::Wolves) {
+            game.advance_night(&mut StdRng::seed_from_u64(1))
+                .expect("đang là đêm");
+        }
+        assert_eq!(
+            game.submit_night_action(ids[0], pair(ids[1], ids[2])),
+            Err(GameError::BiteCount { needed: 1 })
         );
     }
 }

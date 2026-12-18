@@ -35,16 +35,23 @@ pub enum SecretMode {
     ShuffleNames,
     FakeNames,
     Spin,
+    LoneAlpha,
 }
 
 impl SecretMode {
-    pub const ALL: [Self; 3] = [Self::ShuffleNames, Self::FakeNames, Self::Spin];
+    pub const ALL: [Self; 4] = [
+        Self::ShuffleNames,
+        Self::FakeNames,
+        Self::Spin,
+        Self::LoneAlpha,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::ShuffleNames => "shuffle_names",
             Self::FakeNames => "fake_names",
             Self::Spin => "spin",
+            Self::LoneAlpha => "lone_alpha",
         }
     }
 }
@@ -54,6 +61,7 @@ pub struct SecretPool {
     pub shuffle_names: bool,
     pub fake_names: bool,
     pub spin: bool,
+    pub lone_alpha: bool,
 }
 
 impl Default for SecretPool {
@@ -68,6 +76,7 @@ impl SecretPool {
             shuffle_names: true,
             fake_names: true,
             spin: true,
+            lone_alpha: true,
         }
     }
 
@@ -76,6 +85,7 @@ impl SecretPool {
             SecretMode::ShuffleNames => self.shuffle_names,
             SecretMode::FakeNames => self.fake_names,
             SecretMode::Spin => self.spin,
+            SecretMode::LoneAlpha => self.lone_alpha,
         }
     }
 
@@ -103,6 +113,7 @@ pub struct SecretPoolPatch {
     pub shuffle_names: Option<bool>,
     pub fake_names: Option<bool>,
     pub spin: Option<bool>,
+    pub lone_alpha: Option<bool>,
 }
 
 impl SecretPoolPatch {
@@ -111,6 +122,7 @@ impl SecretPoolPatch {
             shuffle_names: self.shuffle_names.unwrap_or(base.shuffle_names),
             fake_names: self.fake_names.unwrap_or(base.fake_names),
             spin: self.spin.unwrap_or(base.spin),
+            lone_alpha: self.lone_alpha.unwrap_or(base.lone_alpha),
         }
     }
 }
@@ -149,6 +161,7 @@ pub enum SecretRun {
     ShuffleNames(Disguise),
     FakeNames(FakeNames),
     Spin,
+    LoneAlpha,
 }
 
 impl SecretRun {
@@ -156,15 +169,24 @@ impl SecretRun {
     where
         R: Rng + ?Sized,
     {
+        let mode = pool.draw(rng)?;
+        Some(Self::for_mode(mode, players, rng))
+    }
+
+    pub fn for_mode<R>(mode: SecretMode, players: &[(PlayerId, &str)], rng: &mut R) -> Self
+    where
+        R: Rng + ?Sized,
+    {
         let ids: Vec<PlayerId> = players.iter().map(|&(id, _)| id).collect();
-        Some(match pool.draw(rng)? {
+        match mode {
             SecretMode::ShuffleNames => Self::ShuffleNames(Disguise::generate(&ids, rng)),
             SecretMode::FakeNames => {
                 let names: Vec<&str> = players.iter().map(|&(_, name)| name).collect();
                 Self::FakeNames(FakeNames::generate(&ids, &names, rng))
             }
             SecretMode::Spin => Self::Spin,
-        })
+            SecretMode::LoneAlpha => Self::LoneAlpha,
+        }
     }
 
     pub fn mode(&self) -> SecretMode {
@@ -172,19 +194,20 @@ impl SecretRun {
             Self::ShuffleNames(_) => SecretMode::ShuffleNames,
             Self::FakeNames(_) => SecretMode::FakeNames,
             Self::Spin => SecretMode::Spin,
+            Self::LoneAlpha => SecretMode::LoneAlpha,
         }
     }
 
     pub fn disguise(&self) -> Option<&Disguise> {
         match self {
             Self::ShuffleNames(disguise) => Some(disguise),
-            Self::FakeNames(_) | Self::Spin => None,
+            Self::FakeNames(_) | Self::Spin | Self::LoneAlpha => None,
         }
     }
 
     pub fn fake_names(&self) -> Option<&FakeNames> {
         match self {
-            Self::ShuffleNames(_) | Self::Spin => None,
+            Self::ShuffleNames(_) | Self::Spin | Self::LoneAlpha => None,
             Self::FakeNames(names) => Some(names),
         }
     }
@@ -258,6 +281,7 @@ mod tests {
             shuffle_names: false,
             fake_names: true,
             spin: false,
+            lone_alpha: false,
         };
         let mut rng = StdRng::seed_from_u64(2);
         for _ in 0..20 {
@@ -269,12 +293,13 @@ mod tests {
             .collect();
         assert_eq!(
             drawn,
-            BTreeSet::from(["fake_names", "shuffle_names", "spin"])
+            BTreeSet::from(["fake_names", "lone_alpha", "shuffle_names", "spin"])
         );
         let empty = SecretPool {
             shuffle_names: false,
             fake_names: false,
             spin: false,
+            lone_alpha: false,
         };
         assert!(empty.is_empty());
         assert_eq!(empty.draw(&mut rng), None);
@@ -288,6 +313,7 @@ mod tests {
             shuffle_names: false,
             fake_names: true,
             spin: false,
+            lone_alpha: false,
         };
         let run = SecretRun::draw(fake_only, &players, &mut rng).expect("có mode");
         assert_eq!(run.mode(), SecretMode::FakeNames);
@@ -297,6 +323,7 @@ mod tests {
             shuffle_names: true,
             fake_names: false,
             spin: false,
+            lone_alpha: false,
         };
         let run = SecretRun::draw(shuffle_only, &players, &mut rng).expect("có mode");
         assert_eq!(run.mode(), SecretMode::ShuffleNames);
@@ -306,6 +333,7 @@ mod tests {
             shuffle_names: false,
             fake_names: false,
             spin: true,
+            lone_alpha: false,
         };
         let run = SecretRun::draw(spin_only, &players, &mut rng).expect("có mode");
         assert_eq!(run, SecretRun::Spin);
@@ -324,6 +352,7 @@ mod tests {
                 shuffle_names: true,
                 fake_names: false,
                 spin: true,
+                lone_alpha: true,
             }
         );
     }
