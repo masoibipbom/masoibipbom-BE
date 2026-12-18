@@ -174,6 +174,7 @@ fn settings_json(record: &GameRecord) -> Value {
         "reveal_role_on_death": settings.reveal_role_on_death(),
         "witch_sees_bite_after_save": settings.witch_sees_bite_after_save(),
         "announce_suspects": settings.announce_suspects(),
+        "shuffle_names": settings.shuffle_names(),
     })
 }
 
