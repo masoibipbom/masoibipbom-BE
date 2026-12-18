@@ -54,7 +54,7 @@ sequenceDiagram
 | `room_code` | Mã phòng 6 chữ số |
 | `started_at`, `ended_at` | Lúc `start_game` và lúc vào `game_over` (UTC) |
 | `moderator_mode` | `host_plays` \| `host_spectates` \| `auto` |
-| `settings` | JSONB cài đặt lúc chơi: các trường như `room.settings` của giao thức, `roles` là bộ vai và `wolves` là số Sói đã áp dụng cho số người chơi thật (`wolves`, `wolves_customized` có từ 2026-12-15, ván cũ không có; `shuffle_names` có từ 2026-12-18, xem [shuffle-names.md](shuffle-names.md)) |
+| `settings` | JSONB cài đặt lúc chơi: các trường như `room.settings` của giao thức, `roles` là bộ vai và `wolves` là số Sói đã áp dụng cho số người chơi thật (`wolves`, `wolves_customized` có từ 2026-12-15, ván cũ không có; `secret_mode`, `secret_pool` và `secret_mode_drawn` có từ 2026-12-18, xem [secret-mode.md](secret-mode.md#dữ-liệu); một số ván cùng ngày có trường `shuffle_names` cũ) |
 | `winner` | `village` \| `werewolves` \| `lovers` \| `fool` \| `piper` \| `headhunter` \| `NULL` (không ai thắng). Kẻ phản bội thắng cùng `werewolves`, không có giá trị riêng |
 | `ended_by` | `rules` (luật kết thúc ván) \| `moderator` (`end_game`). `moderator` thì `winner` luôn `NULL` |
 | `nights` | Số đêm đã bắt đầu |

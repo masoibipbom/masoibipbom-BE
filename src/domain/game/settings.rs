@@ -703,11 +703,18 @@ mod tests {
         assert!(RoomSettings::default().announce_suspects());
     }
 
-    fn secret(mode: Option<bool>, shuffle: Option<bool>, fake: Option<bool>) -> SettingsPatch {
-        let pool = (shuffle.is_some() || fake.is_some()).then_some(SecretPoolPatch {
-            shuffle_names: shuffle,
-            fake_names: fake,
-        });
+    fn secret(
+        mode: Option<bool>,
+        shuffle: Option<bool>,
+        fake: Option<bool>,
+        spin: Option<bool>,
+    ) -> SettingsPatch {
+        let pool =
+            (shuffle.is_some() || fake.is_some() || spin.is_some()).then_some(SecretPoolPatch {
+                shuffle_names: shuffle,
+                fake_names: fake,
+                spin,
+            });
         SettingsPatch {
             secret_mode: mode,
             secret_pool: pool,
@@ -719,11 +726,11 @@ mod tests {
     fn turning_off_the_last_secret_mode_turns_secret_mode_off() {
         let mut settings = RoomSettings::default();
         settings
-            .apply(secret(Some(true), None, Some(false)), 5)
+            .apply(secret(Some(true), None, Some(false), Some(false)), 5)
             .expect("hợp lệ");
         assert!(settings.secret_mode());
         settings
-            .apply(secret(None, Some(false), None), 5)
+            .apply(secret(None, Some(false), None, None), 5)
             .expect("hợp lệ");
         assert!(!settings.secret_mode());
         assert!(settings.secret_pool().is_empty());
@@ -733,17 +740,17 @@ mod tests {
     fn turning_secret_mode_on_with_an_empty_pool_refills_the_pool() {
         let mut settings = RoomSettings::default();
         settings
-            .apply(secret(None, Some(false), Some(false)), 5)
+            .apply(secret(None, Some(false), Some(false), Some(false)), 5)
             .expect("hợp lệ");
         settings
-            .apply(secret(Some(true), None, None), 5)
+            .apply(secret(Some(true), None, None, None), 5)
             .expect("hợp lệ");
         assert!(settings.secret_mode());
         assert_eq!(settings.secret_pool(), SecretPool::all());
 
         let mut settings = RoomSettings::default();
         settings
-            .apply(secret(Some(true), Some(false), Some(false)), 5)
+            .apply(secret(Some(true), Some(false), Some(false), Some(false)), 5)
             .expect("hợp lệ");
         assert!(
             !settings.secret_mode(),

@@ -69,7 +69,7 @@ CORS sẵn có đã cho phép `PUT`, `DELETE` và header `Authorization`, nên k
 
 ## Trong `state`
 
-`players[].face`: `number | null`. Là số phiên bản ảnh của người đó, `null` khi chưa có ảnh. Khi bật [tráo tên](shuffle-names.md), trong ván đây là ảnh của người **được hiện ra**, và `player_id` trong API tải ảnh là id đã tráo. Xem [realtime-protocol.md](realtime-protocol.md#cấu-trúc-statedata).
+`players[].face`: `number | null`. Là số phiên bản ảnh của người đó, `null` khi chưa có ảnh. Khi túi mù bốc ra [tráo tên](shuffle-names.md), trong ván đây là ảnh của người **được hiện ra**, và `player_id` trong API tải ảnh là id đã tráo. Xem [realtime-protocol.md](realtime-protocol.md#cấu-trúc-statedata). Mode [đổi tên giả](secret-mode.md#mode-đổi-tên-giả) không đổi ảnh.
 
 ## Dữ liệu
 

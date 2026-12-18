@@ -733,6 +733,7 @@ mod tests {
         let pool = SecretPool {
             shuffle_names: false,
             fake_names: true,
+            spin: false,
         };
         let run = SecretRun::draw(pool, &named, &mut StdRng::seed_from_u64(1));
         let mut session = session.with_secret(run);

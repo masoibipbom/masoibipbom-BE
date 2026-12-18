@@ -382,7 +382,7 @@ impl Room {
             }
             RoomAction::Leave => Ok(Effect::Left(self.lobby.leave(actor)?)),
             RoomAction::StartGame => {
-                let game = self.lobby.start_game(actor, &mut rng)?;
+                let mut game = self.lobby.start_game(actor, &mut rng)?;
                 tracing::info!(room = %self.lobby.code(), "bắt đầu ván");
                 let settings = self.lobby.settings();
                 let secret = if settings.secret_mode() {
@@ -401,6 +401,9 @@ impl Room {
                 } else {
                     None
                 };
+                if matches!(secret, Some(SecretRun::Spin)) {
+                    game.enable_spin_mode();
+                }
                 self.game = Some(GameSession::start(game, self.game_second).with_secret(secret));
                 self.film = None;
                 Ok(Effect::Game(Vec::new()))
@@ -421,6 +424,11 @@ impl Room {
                 session
                     .game_mut()
                     .submit_night_action(actor, night_action)?;
+                Ok(Effect::Game(session.after_command(&mut rng)))
+            }
+            RoomAction::Spin => {
+                let session = self.running_session()?;
+                session.game_mut().spin_night_action(actor, &mut rng)?;
                 Ok(Effect::Game(session.after_command(&mut rng)))
             }
             RoomAction::Vote(target) => {

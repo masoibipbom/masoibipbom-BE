@@ -179,6 +179,7 @@ fn settings_json(record: &GameRecord) -> Value {
         "secret_pool": {
             "shuffle_names": settings.secret_pool().shuffle_names,
             "fake_names": settings.secret_pool().fake_names,
+            "spin": settings.secret_pool().spin,
         },
         "secret_mode_drawn": record.secret_mode.map(SecretMode::as_str),
     })

@@ -1,6 +1,6 @@
 # Kế hoạch: chế độ tráo tên
 
-> **Trạng thái (2026-12-18): BE đã code xong, chưa commit; FE chưa làm.** Anh trai chốt luật và duyệt cả 10 đề xuất ngày 2026-12-18. Hành vi đang áp dụng nằm ở [shuffle-names.md](../features/shuffle-names.md); file này chỉ giữ lại quyết định gốc.
+> **Trạng thái (2026-12-18): BE đã code xong, chưa commit; FE chưa làm.** Anh trai chốt luật và duyệt cả 10 đề xuất ngày 2026-12-18. Hành vi đang áp dụng nằm ở [shuffle-names.md](../features/shuffle-names.md); file này chỉ giữ lại quyết định gốc. Chiều cùng ngày, cài đặt `shuffle_names` đứng riêng bị bỏ: tráo tên thành một mode của túi mù ([secret-mode.md](secret-mode.md)).
 
 Mô tả gốc anh trai đưa: chủ phòng có mode tự tráo tên. Ví dụ A đặt tên A, B đặt tên B, C đặt tên C; lúc vào game A vẫn thấy A tên A, nhưng B lại thấy A tên C.
 

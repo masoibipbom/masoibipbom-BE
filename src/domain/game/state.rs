@@ -203,6 +203,7 @@ pub struct Game {
     pub(super) powers_lost: bool,
     pub(super) phase: Phase,
     pub(super) log: Vec<LogEntry>,
+    pub(super) spin_mode: bool,
 }
 
 impl Game {
@@ -269,6 +270,14 @@ impl Game {
         }
     }
 
+    pub fn enable_spin_mode(&mut self) {
+        self.spin_mode = true;
+    }
+
+    pub fn spin_mode(&self) -> bool {
+        self.spin_mode
+    }
+
     pub(super) fn with_seats(settings: RoomSettings, seats: Vec<Seat>) -> Self {
         Self {
             settings,
@@ -292,6 +301,7 @@ impl Game {
             elder_bitten: false,
             powers_lost: false,
             log: Vec::new(),
+            spin_mode: false,
             phase: Phase::RoleReveal {
                 ready: BTreeSet::new(),
             },

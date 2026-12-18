@@ -77,6 +77,7 @@ struct SettingsView {
 struct SecretPoolView {
     shuffle_names: bool,
     fake_names: bool,
+    spin: bool,
 }
 
 impl From<SecretPool> for SecretPoolView {
@@ -84,6 +85,7 @@ impl From<SecretPool> for SecretPoolView {
         Self {
             shuffle_names: pool.shuffle_names,
             fake_names: pool.fake_names,
+            spin: pool.spin,
         }
     }
 }
@@ -94,6 +96,7 @@ impl From<SecretPool> for SecretPoolView {
 pub(super) enum SecretModeView {
     ShuffleNames,
     FakeNames,
+    Spin,
 }
 
 impl From<SecretMode> for SecretModeView {
@@ -101,6 +104,7 @@ impl From<SecretMode> for SecretModeView {
         match mode {
             SecretMode::ShuffleNames => Self::ShuffleNames,
             SecretMode::FakeNames => Self::FakeNames,
+            SecretMode::Spin => Self::Spin,
         }
     }
 }
@@ -257,6 +261,7 @@ struct PromptView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     charm_count: Option<usize>,
+    spin_result: Option<Vec<Uuid>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -685,6 +690,7 @@ fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
             bitten_id: None,
             wolf_choices: None,
             charm_count: None,
+            spin_result: None,
         }),
         Phase::Night(_) => game.night_prompt(seat.id).map(|prompt| PromptView {
             action: prompt.action.into(),
@@ -699,6 +705,9 @@ fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
                     .collect()
             }),
             charm_count: prompt.charm_count,
+            spin_result: prompt
+                .spin_result
+                .map(|targets| targets.into_iter().map(show).collect()),
         }),
         Phase::Discussion if seat.role == Role::Priest => {
             game.splash_targets(seat.id).map(|targets| PromptView {
@@ -708,6 +717,7 @@ fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
                 bitten_id: None,
                 wolf_choices: None,
                 charm_count: None,
+                spin_result: None,
             })
         }
         Phase::Discussion => game.hex_prompt(seat.id).map(|prompt| PromptView {
@@ -717,6 +727,7 @@ fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
             bitten_id: None,
             wolf_choices: None,
             charm_count: None,
+            spin_result: None,
         }),
         Phase::Vote { votes } if seat.alive => Some(PromptView {
             action: PromptActionView::Vote,
@@ -729,6 +740,7 @@ fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
             bitten_id: None,
             wolf_choices: None,
             charm_count: None,
+            spin_result: None,
         }),
         _ => None,
     }
@@ -1410,11 +1422,12 @@ mod tests {
             secret_pool: Some(SecretPoolPatch {
                 shuffle_names: only(SecretMode::ShuffleNames),
                 fake_names: only(SecretMode::FakeNames),
+                spin: only(SecretMode::Spin),
             }),
             ..SettingsPatch::default()
         };
         lobby.update_settings(host, secret).expect("hợp lệ");
-        let game = lobby.start_game(host, rng).expect("đủ người");
+        let mut game = lobby.start_game(host, rng).expect("đủ người");
         let seated: Vec<(PlayerId, &str)> = game
             .seats()
             .iter()
@@ -1429,6 +1442,9 @@ mod tests {
             .collect();
         let run = SecretRun::draw(lobby.settings().secret_pool(), &seated, rng);
         assert_eq!(run.as_ref().map(SecretRun::mode), Some(mode));
+        if run == Some(SecretRun::Spin) {
+            game.enable_spin_mode();
+        }
         GameSession::start(game, Duration::from_secs(1)).with_secret(run)
     }
 
@@ -1574,6 +1590,48 @@ mod tests {
                 &names_by_id(&over)[&member.player_id.as_uuid().to_string()];
             assert_eq!(*nickname, json!(format!("P{index}")));
             assert_eq!(*real_nickname, Value::Null);
+        }
+    }
+
+    #[test]
+    fn spin_result_reaches_only_the_spinner_and_the_mode_only_the_cheater() {
+        let (mut lobby, members, mut rng) = lobby_with_cheater();
+        let host = members[0].player_id;
+        let cheater = members[1].player_id;
+        let mut session = secret_session(&mut lobby, host, SecretMode::Spin, &mut rng);
+        while session.game().night().map(|night| night.step()) != Some(NightStep::Wolves) {
+            session.skip(&mut rng).expect("bỏ qua được");
+        }
+        let wolf = session
+            .game()
+            .seats()
+            .iter()
+            .find(|seat| seat.role == Role::Werewolf)
+            .map(|seat| seat.id)
+            .expect("có Sói");
+        let picked = session
+            .game_mut()
+            .spin_night_action(wolf, &mut rng)
+            .expect("Sói quay được");
+
+        let wolf_view = render_with(&lobby, Some(&session), wolf, true);
+        assert_eq!(
+            wolf_view["prompt"]["spin_result"],
+            json!(picked.iter().map(|id| id.as_uuid()).collect::<Vec<_>>())
+        );
+        assert_eq!(
+            wolf_view["prompt"]["targets"].as_array().map(Vec::len),
+            Some(5)
+        );
+        for member in members.iter().filter(|member| member.player_id != wolf) {
+            let state = render_with(&lobby, Some(&session), member.player_id, true);
+            assert_eq!(state["prompt"]["spin_result"], Value::Null);
+            let expected = if member.player_id == cheater {
+                json!("spin")
+            } else {
+                Value::Null
+            };
+            assert_eq!(state["moderator"]["secret_mode"], expected);
         }
     }
 
@@ -1809,7 +1867,7 @@ mod tests {
                     .collect();
                 assert_eq!(
                     prompt,
-                    &json!({"action": "shaman_hex", "targets": targets, "submitted": false})
+                    &json!({"action": "shaman_hex", "targets": targets, "submitted": false, "spin_result": null})
                 );
             } else {
                 assert_eq!(prompt, &Value::Null, "không lộ ai là Sói Pháp Sư");
@@ -1893,7 +1951,7 @@ mod tests {
                     .collect();
                 assert_eq!(
                     state["prompt"],
-                    json!({"action": "priest_splash", "targets": targets, "submitted": false})
+                    json!({"action": "priest_splash", "targets": targets, "submitted": false, "spin_result": null})
                 );
             } else {
                 assert_eq!(state["prompt"], Value::Null, "không lộ ai là Mục Sư");

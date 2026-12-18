@@ -1,6 +1,6 @@
 # Kế hoạch: Secret mode (túi mù) và mode đổi tên giả
 
-> **Trạng thái (2026-12-18): mới là kế hoạch, chưa code.** Anh trai chốt luật và duyệt cả 9 đề xuất ngày 2026-12-18. **Chưa code được** khi anh trai chưa duyệt danh sách tên giả (mục *Còn thiếu*).
+> **Trạng thái (2026-12-18): BE đã code xong, chưa commit; FE chưa làm.** Anh trai chốt luật, duyệt cả 9 đề xuất, danh sách 20 tên giả và quy tắc tránh tên thật ngày 2026-12-18. Hành vi đang áp dụng nằm ở [secret-mode.md](../features/secret-mode.md); file này chỉ giữ lại quyết định gốc.
 
 Mô tả gốc anh trai đưa:
 
@@ -30,9 +30,9 @@ Anh trai chốt ngày 2026-12-18.
 12. Quản trò đứng ngoài và người cheat `j97` **thấy cả tên giả lẫn tên thật**.
 13. Giữ **cả ván**; hết ván (`game_over`) thì lộ tên thật, phim cuối ván dùng tên thật.
 
-## Còn thiếu (chặn việc code)
+## Danh sách tên giả (đã duyệt)
 
-- **Danh sách tên giả đầy đủ.** Cần ít nhất 15 tên vì phòng tối đa 15 người (`MAX_PLAYERS`). Anh trai đưa 5 tên đầu, và bảo Claude Opus 5.5 đề xuất phần còn lại (2026-12-18). Danh sách dưới đây **chờ anh trai duyệt**:
+- **Danh sách tên giả đầy đủ.** Cần ít nhất 15 tên vì phòng tối đa 15 người (`MAX_PLAYERS`). Anh trai đưa 5 tên đầu, và bảo Claude Opus 5.5 đề xuất phần còn lại (2026-12-18). Anh trai duyệt danh sách dưới đây ngày 2026-12-18:
 
   | # | Tên | Nguồn |
   | --- | --- | --- |
@@ -59,7 +59,7 @@ Anh trai chốt ngày 2026-12-18.
 
   20 tên, nên phòng 15 người vẫn có tên khác nhau giữa các ván. Tên dài nhất là "người yêu cũ" và "nhỏ kia kìa", mỗi tên 11 ký tự; FE cần chừa chỗ hiển thị.
 
-- **Đề xuất nhỏ chờ duyệt cùng danh sách:** khi bốc tên giả, bỏ qua tên trùng (không phân biệt hoa thường) với tên thật của người trong phòng. Ví dụ phòng có người đặt tên thật là "Bố" thì không ai bị gán tên giả "bố", để không lẫn giữa tên thật và tên giả. Danh sách 20 tên trừ tối đa 15 tên trùng vẫn còn đủ cho trường hợp thường gặp; nếu không đủ thì dùng lại tên trùng.
+- **Đề xuất nhỏ đã duyệt cùng danh sách:** khi bốc tên giả, bỏ qua tên trùng (không phân biệt hoa thường) với tên thật của người trong phòng. Ví dụ phòng có người đặt tên thật là "Bố" thì không ai bị gán tên giả "bố", để không lẫn giữa tên thật và tên giả. Danh sách 20 tên trừ tối đa 15 tên trùng vẫn còn đủ cho trường hợp thường gặp; nếu không đủ thì dùng lại tên trùng.
 
 ## Đề xuất đã được duyệt
 

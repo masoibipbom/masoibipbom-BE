@@ -95,6 +95,10 @@ Server gửi xuống:
 
 **Thay đổi phá vỡ tương thích ngày 2026-12-16:** bỏ lệnh `hunter_shoot`, pha `hunter_shot` và `moderator.hunter`; Thợ săn chọn trước bằng `hunter_aim`. `PROTOCOL_VERSION` vẫn là 1 (Claude chọn), nên BE và FE phải lên cùng lúc.
 
+**Thay đổi phá vỡ tương thích ngày 2026-12-18:** bỏ cài đặt `shuffle_names` (có từ sáng cùng ngày), thay bằng `secret_mode` + `secret_pool` ([secret-mode.md](secret-mode.md)). FE chưa dùng cài đặt cũ. `PROTOCOL_VERSION` vẫn là 1.
+
+Thêm ngày 2026-12-18 (không phá vỡ tương thích): lệnh `spin`, `prompt.spin_result`, `secret_pool.spin`, giá trị `"spin"` của `moderator.secret_mode` và `film.secret_mode`.
+
 Kiểu TypeScript của mọi message hai chiều (`ServerMessage`, `ClientMessage`, `StateView`…) và DTO HTTP được sinh từ mã Rust vào thư mục `bindings/` bằng `ts-rs`; FE dùng các file này thay vì tự viết. Cách sinh và giới hạn: mục *Kiểu TypeScript cho FE* trong [shared-functions.md](../shared-functions.md).
 
 ## Mô hình đồng bộ: gửi lại toàn bộ trạng thái
@@ -123,6 +127,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
   "players": [
     {
       "id": "…", "nickname": "An", "seat": 0,
+      "real_nickname": null,          // tên thật khi túi mù ra đổi tên giả; chỉ quản trò đứng ngoài và người cheat nhận
       "connected": true, "alive": true,
       "is_host": true, "is_spectator": false,
       "role": null,                   // chỉ có giá trị khi người xem được phép biết
@@ -172,7 +177,8 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
   "prompt": {                         // việc người này cần làm lúc này, null nếu không có
     "action": "seer_check",
     "targets": ["…", "…"],
-    "submitted": false
+    "submitted": false,
+    "spin_result": null               // chỉ mode vòng quay: kết quả quay của mình ở bước này
   },
   "moderator": null                   // chỉ quản trò đứng ngoài (và người cheat j97), xem mục M3.1
 }
@@ -180,7 +186,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 
 **Quy tắc ẩn thông tin:**
 
-- **Tráo tên:** khi bật `shuffle_names`, mọi id người chơi trong `state` (trừ `you.player_id` và `moderator`) là id **đã tráo** theo người xem, và id trong lệnh gửi lên cũng phải là id đã tráo đó. Lấy id từ chính `state` thì luôn đúng. Chi tiết: [shuffle-names.md](shuffle-names.md).
+- **Tráo tên:** khi túi mù bốc ra mode `shuffle_names`, mọi id người chơi trong `state` (trừ `you.player_id` và `moderator`) là id **đã tráo** theo người xem, và id trong lệnh gửi lên cũng phải là id đã tráo đó. Lấy id từ chính `state` thì luôn đúng. Chi tiết: [shuffle-names.md](shuffle-names.md).
 - `players[].role` chỉ có giá trị khi thuộc một trong các trường hợp sau:
   - Đó là chính mình.
   - Người đó đã chết và phòng bật `reveal_role_on_death`.
@@ -193,6 +199,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 - **Không lộ thông tin qua thời gian:** một vai có trong ván thì bước đêm của vai đó **luôn chạy**, kể cả khi người giữ vai đã chết. Bước đêm chỉ kết thúc sớm khi **mọi người còn sống** đã gửi xong. Bước của vai bị tắt trong cài đặt thì bỏ qua hẳn, vì cài đặt là công khai.
   - Ở bước `wolves`, Sói được coi là đã gửi xong khi **tất cả Sói còn sống** chọn trùng một người. Nếu một Sói đổi lựa chọn làm mất sự thống nhất thì cả nhóm Sói trở lại trạng thái chưa gửi xong. Đây là điều kiện kết thúc bước; `prompt.submitted` của từng Sói là `true` ngay khi Sói đó đã chọn. Hết giờ mà còn lệch thì mục tiêu được [đếm theo phiếu](../game-rules.md#bầy-sói-bỏ-phiếu).
 - `players[].seat` là số thứ tự theo lúc vào phòng, bắt đầu từ 0. Ở lobby, khi có người rời hoặc bị kick, số của những người vào sau được dồn lên để dãy số luôn liền mạch. Trong ván không ai rời phòng nên `seat` không đổi. Người nuôi gấu xét hai người chơi liền trước và liền sau theo thứ tự này, vòng tròn; quản trò đứng ngoài không phải người chơi nên bị bỏ qua khi xét ghế sát bên (anh trai chốt ngày 2026-12-15).
+- `players[].real_nickname` chỉ khác `null` khi túi mù bốc ra [đổi tên giả](secret-mode.md#mode-đổi-tên-giả), ván chưa `game_over`, và người xem là quản trò đứng ngoài hoặc người cheat `j97`. Khi đó `nickname` là tên giả và `real_nickname` là tên thật.
 
 ## Lệnh client gửi lên
 
@@ -231,6 +238,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | `detective_check` | `{targets: [id, id]}` | Bước `detective`. Gửi một lần. Hai người khác nhau, còn sống, không phải chính mình; sai thì trả `invalid_target`. Mảng không đúng 2 người trả `bad_message`. Kết quả xuất hiện ngay trong `you.knowledge.detective_results`. Hết giờ chưa gửi thì máy chọn ngẫu nhiên 2 người thay, kết quả cũng nằm ở đó khi bước kết thúc |
 | `piper_charm` | `{targets: [id, …]}` | Bước `piper`. Gửi một lần. Phải đủ `prompt.charm_count` người khác nhau, chưa bị mê hoặc, không phải chính mình; sai thì trả `invalid_target`. Mảng rỗng hoặc quá 2 người trả `bad_message`. Hết giờ chưa gửi thì máy chọn ngẫu nhiên thay |
 | `decoy` | `{target}` | Mọi bước đêm, với người nhận prompt giả. Gửi một lần |
+| `spin` | không có hoặc `{}` | Chỉ khi túi mù ra [vòng quay](spin-mode.md), ở mọi bước đêm, thay cho mọi lệnh chọn người ở trên (kể cả `decoy` và bình độc của `witch_act`; lệnh chọn tay khi đó trả `invalid_phase`). Quay một lần, lần hai trả `already_submitted`. Kết quả ở `prompt.spin_result`. Ván không ở mode này thì trả `invalid_phase` |
 | `shaman_hex` | `{target}` | Pha `discussion`, chỉ Sói Pháp Sư còn sống; người khác nhận `not_your_turn`. Mỗi ngày một lần, gửi lại trả `already_submitted`. Mục tiêu là Sói (kể cả chính mình) hoặc đã chết thì trả `invalid_target`. Hết pha mà chưa gửi thì bỏ qua |
 | `priest_splash` | `{target}` | Pha `discussion`, chỉ Mục Sư còn sống và còn năng lực; người khác nhận `not_your_turn`. Một lần cả ván, gửi lại trả `already_submitted`. Mục tiêu là chính mình hoặc đã chết thì trả `invalid_target`. Luật: [Nước thánh của Mục Sư](../game-rules.md#nước-thánh-của-mục-sư) |
 | `vote` | `{target: id \| null}` | Pha `vote`. `null` là bỏ phiếu trắng. Không được vote chính mình. Được đổi phiếu tới khi hết giờ |
@@ -264,7 +272,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | `welcome` | `{protocol_version, player_id}` | Sau khi `auth` thành công. Ngay sau đó là một `state` |
 | `state` | xem trên | Mỗi khi có thay đổi |
 | `cutscene` | `{id}` | Client phát video tương ứng. Không gửi lại khi vào lại phòng |
-| `chat` | `{player_id, phrase}` | Có người gửi chat mẫu. Không gửi lại khi vào lại phòng. Khi bật `shuffle_names`, trong ván `player_id` được dịch theo người nhận |
+| `chat` | `{player_id, phrase}` | Có người gửi chat mẫu. Không gửi lại khi vào lại phòng. Khi túi mù bốc ra mode `shuffle_names`, trong ván `player_id` được dịch theo người nhận |
 | `film` | `{players, entries}` | Diễn biến thật của ván, chỉ gửi khi đã hết ván. Gửi lại khi vào lại phòng ở `game_over`: [truth-film.md](truth-film.md) |
 | `ack` | `{req_id}` | Lệnh hợp lệ đã được nhận |
 | `error` | `{req_id?, code, message}` | Lệnh bị từ chối, kết nối vẫn giữ |
@@ -290,7 +298,8 @@ Server chờ hết thời lượng cutscene rồi mới chuyển pha tiếp. Đ�
 | `reveal_role_on_death` | bool | false | — |
 | `witch_sees_bite_after_save` | bool | true | `false` thì Phù thủy đã dùng bình cứu sẽ không còn thấy `bitten_id` ở các đêm sau |
 | `announce_suspects` | bool | true | `false` thì không công bố ai bị nghi nhất đêm qua |
-| `shuffle_names` | bool | false | `true` thì trong ván mỗi người chơi thấy người khác dưới id, tên, ảnh, ghế của người khác, và mọi id trong state, chat, lệnh được dịch theo người xem. Xem [shuffle-names.md](shuffle-names.md) |
+| `secret_mode` | bool | false | Túi mù: mỗi ván bốc đều một mode bí mật trong `secret_pool`. Tắt hết mode trong pool thì server tự đặt `false`; bật khi pool trống thì server bật lại cả pool. Xem [secret-mode.md](secret-mode.md) |
+| `secret_pool` | `{shuffle_names, fake_names, spin}` kiểu bool | bật hết | Mode nào có trong túi mù: [tráo tên](shuffle-names.md), [đổi tên giả](secret-mode.md#mode-đổi-tên-giả), [vòng quay](spin-mode.md). Khi gửi lên được bỏ bớt trường; trường lạ bị `bad_message` |
 
 `settings.roles` trong `state` là bộ vai đặc biệt đang áp dụng cho số người chơi hiện tại (dưới 5 người thì theo bộ của 5 người). Server gửi kèm `room.role_setup` chỉ đọc (anh trai chốt ngày 2026-12-14) để FE không phải tự chép bảng số Sói:
 
@@ -465,7 +474,7 @@ Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh 
   - `cupid_pair`: chỉ Cupid, từ khi bước Cupid kết thúc (kể cả khi máy ghép ngẫu nhiên) tới hết ván; người khác nhận `null` (anh trai yêu cầu ngày 2026-12-15 để FE tô hồng tên cặp đôi). Hai người yêu vẫn chỉ thấy nhau qua `lover_id`.
 - `prompt` theo pha:
   - `role_reveal`: mọi người chơi nhận `{"action":"ready","targets":[],"submitted":…}` (Claude chọn đưa `ready` vào `prompt`).
-  - `night`: theo [Thao tác giả](#cấu-trúc-statedata). `bitten_id` chỉ xuất hiện ở `witch_act` (có thể `null`), `wolf_choices` chỉ xuất hiện ở `wolf_choose`, `charm_count` (số người phải chọn, 2 hoặc 1) chỉ xuất hiện ở `piper_charm`; ở prompt khác các trường này bị bỏ hẳn khỏi JSON. Người chết không có prompt.
+  - `night`: theo [Thao tác giả](#cấu-trúc-statedata). `bitten_id` chỉ xuất hiện ở `witch_act` (có thể `null`), `wolf_choices` chỉ xuất hiện ở `wolf_choose`, `charm_count` (số người phải chọn, 2 hoặc 1) chỉ xuất hiện ở `piper_charm`; ở prompt khác các trường này bị bỏ hẳn khỏi JSON. `spin_result` luôn có mặt trong mọi prompt: là mảng id khi đã quay ở bước hiện tại trong mode [vòng quay](spin-mode.md), còn lại `null`. Ở mode vòng quay, `targets` là các ô trên vòng quay chứ không phải mọi người còn sống. Người chết không có prompt.
   - `vote`: người còn sống nhận `{"action":"vote","targets":[…],"submitted":…}`. `targets` là người còn sống **trừ chính mình**, vì luật cấm tự vote (Claude chọn).
   - `discussion`, Mục Sư: còn sống, còn năng lực và chưa dùng thì nhận `{"action":"priest_splash","targets":[…],"submitted":false}`; dùng rồi thì `null`. `targets` là mọi người còn sống trừ mình. FE cũng **không** được hiện nhãn "cần thao tác".
   - `discussion`, vai khác: chỉ Sói Pháp Sư còn sống nhận `{"action":"shaman_hex","targets":[…],"submitted":…}`, `targets` chỉ gồm người yểm được. Người khác nhận `null`. Vì ban ngày chỉ Sói Pháp Sư và Mục Sư có prompt, FE **không** được hiện nhãn "cần thao tác" cho prompt này, để người ngồi cạnh không đoán ra vai.
@@ -474,6 +483,7 @@ Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh 
 
 ```jsonc
 "moderator": {
+  "secret_mode": null,                // mode túi mù đã bốc: "shuffle_names" | "fake_names" | null
   "lovers": ["…", "…"],              // null nếu chưa ghép
   "witch": { "save_used": false, "poison_used": false },
   "guard_last_target": null,

@@ -200,6 +200,7 @@ async fn save_game_writes_summary_players_and_events_once() {
     assert_eq!(settings["secret_mode"], false);
     assert_eq!(settings["secret_pool"]["shuffle_names"], true);
     assert_eq!(settings["secret_pool"]["fake_names"], true);
+    assert_eq!(settings["secret_pool"]["spin"], true);
     assert_eq!(settings["secret_mode_drawn"], "fake_names");
 }
 

@@ -25,6 +25,7 @@ Message `film` được gửi:
   "type": "film",
   "data": {
     "players": [{ "id": "…", "nickname": "Bình", "seat": 1, "role": "werewolf" }],
+    "secret_mode": null,
     "entries": [
       { "kind": "headhunter_target", "target": "…" },
       { "kind": "chat", "player": "…", "phrase": "trust_me", "at_night": true },
@@ -47,7 +48,8 @@ Message `film` được gửi:
 }
 ```
 
-- `players` chỉ gồm người chơi, không có quản trò đứng ngoài. `seat` giống `state.players[].seat`.
+- `players` chỉ gồm người chơi, không có quản trò đứng ngoài. `seat` giống `state.players[].seat`. `nickname` luôn là tên thật, kể cả khi túi mù ra [đổi tên giả](secret-mode.md#mode-đổi-tên-giả).
+- `secret_mode` là mode [túi mù](secret-mode.md) đã bốc cho ván: `"shuffle_names"`, `"fake_names"`, `"spin"`, hoặc `null` khi không bật túi mù. Đây là lúc cả phòng biết mode.
 - `role` là vai lúc chia. Bán sói hóa Sói từ mục `night` có `turned` là người đó. Già làng sống sót qua lần cắn đầu từ mục `night` có `elder_survived` là người đó; gấu gầm sáng nào thì mục `night` đó có `bear_growl: true`; `charmed` của mục `night` là những người Kẻ thổi sáo mê hoặc đêm đó; `detective_check` là hai người Thám tử điều tra đêm đó và kết quả, `null` nếu không có; `hexed` là người bị Sói Pháp Sư yểm ban ngày trước đó, nên `seer_check` trúng người này là `evil` dù không phải Sói; `trapped_wolf` là Sói chết vì bẫy và `trap_saved` là người được bẫy cứu khỏi đòn không phải của Sói; làng treo Già làng thì mục `vote` có `powers_lost: true`.
 - `wolf_choices` là lựa chọn cuối của từng Sói và có thể khác nhau; `bitten` là người thật sự bị cắn sau khi [đếm phiếu](../game-rules.md#bầy-sói-bỏ-phiếu). Không có cờ báo mục tiêu do máy chọn khi hòa.
 - `headhunter_target` là mục tiêu của Thợ săn người, chỉ có khi ván có vai này và luôn là mục **đầu tiên**. Thợ săn người về phe Dân từ mục `night` hoặc `vote` có mục tiêu trong `deaths` với `cause` khác `lynched`.

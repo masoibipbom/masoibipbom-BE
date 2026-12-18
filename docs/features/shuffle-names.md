@@ -1,16 +1,14 @@
 # Tráo tên
 
-> **Trạng thái (2026-12-18):** backend đã triển khai, FE chưa làm. Kế hoạch và các quyết định gốc: [plans/shuffle-names.md](../plans/shuffle-names.md).
+> **Trạng thái (2026-12-18):** backend đã triển khai, FE chưa làm. Kế hoạch và các quyết định gốc: [plans/shuffle-names.md](../plans/shuffle-names.md). Từ chiều 2026-12-18, tráo tên là một mode của [Secret mode (túi mù)](secret-mode.md), không còn bật riêng được.
 
 ## Mục đích
 
-Chủ phòng bật `shuffle_names` thì trong ván, mỗi người chơi thấy những người khác dưới **danh tính của người khác**: id, tên, ảnh mặt và ghế. Ví dụ A, B, C đặt tên A, B, C. Vào ván thì A vẫn thấy mình tên A, nhưng B lại thấy A với tên C. Anh trai chốt luật ngày 2026-12-18.
+Khi túi mù ([secret-mode.md](secret-mode.md)) bốc ra mode `shuffle_names`, trong ván mỗi người chơi thấy những người khác dưới **danh tính của người khác**: id, tên, ảnh mặt và ghế. Ví dụ A, B, C đặt tên A, B, C. Vào ván thì A vẫn thấy mình tên A, nhưng B lại thấy A với tên C. Anh trai chốt luật ngày 2026-12-18.
 
 ## Quy tắc
 
-- **Cài đặt:**
-  - `shuffle_names` (bool, mặc định `false`), công khai như mọi cài đặt khác.
-  - Chủ phòng đổi ở lobby bằng `update_settings`.
+- **Cách bật:** chủ phòng bật `secret_mode` và để `secret_pool.shuffle_names` bật. Muốn ván chắc chắn ra tráo tên thì tắt mọi mode khác trong pool.
 - **Bản tráo:**
   - Sinh một lần lúc `start_game` và giữ nguyên tới hết ván.
   - Mỗi người chơi có một bản tráo riêng, nên hai người có thể thấy cùng một người dưới hai tên khác nhau.
@@ -55,16 +53,16 @@ Mỗi lần dựng `state` cho người xem V, server thay mọi id người ch�
 
 ## Dữ liệu
 
-- `games.settings` (JSONB) có thêm trường `shuffle_names`. Ván cũ không có trường này. Không cần migration.
+- `games.settings` (JSONB) ghi `secret_mode_drawn: "shuffle_names"` khi túi mù bốc ra mode này, xem [secret-mode.md](secret-mode.md#dữ-liệu). Ván lưu trong ngày 2026-12-18 trước khi có túi mù có thể còn trường `shuffle_names`.
 - Bản tráo không được lưu.
 
 ## Mã nguồn
 
-- Cài đặt: `RoomSettings::shuffle_names`, `SettingsPatch::shuffle_names` trong [domain/game/settings.rs](../../src/domain/game/settings.rs).
+- Bật và bốc mode: xem [secret-mode.md](secret-mode.md#mã-nguồn). Bản tráo nằm trong `SecretRun::ShuffleNames`.
 - Bản tráo:
   - `Disguise::generate`, `Disguise::lens`, `Lens::{show, real, identity}` trong [domain/disguise.rs](../../src/domain/disguise.rs).
   - Cách sinh: với mỗi người xem, xáo danh sách những người khác tới khi không ai trùng chỗ cũ. Sau 64 lần không được thì xoay vòng một bước, cách này luôn hợp lệ.
-- Gắn vào ván: `GameSession::with_disguise`, `GameSession::disguise` trong [realtime/game.rs](../../src/realtime/game.rs). Task phòng sinh bản tráo trong `RoomAction::StartGame` ([realtime/room.rs](../../src/realtime/room.rs)).
+- Gắn vào ván: `GameSession::with_secret` trong [realtime/game.rs](../../src/realtime/game.rs). Task phòng bốc mode và sinh bản tráo trong `RoomAction::StartGame` ([realtime/room.rs](../../src/realtime/room.rs)).
 - Chọn lens theo người xem: `view::viewer_lens` trong [realtime/view.rs](../../src/realtime/view.rs). Task phòng dùng cùng hàm này cho state, chat và để dịch lệnh, nên cả ba luôn khớp nhau.
 - Dịch ngược lệnh: `RoomAction::map_players` ([realtime/protocol.rs](../../src/realtime/protocol.rs)) và `NightAction::map_players` ([domain/game/night.rs](../../src/domain/game/night.rs)).
 
@@ -74,10 +72,9 @@ Mỗi lần dựng `state` cho người xem V, server thay mọi id người ch�
   - `disguise.rs`: mỗi người thấy mình đúng, người khác đều bị đổi, không trùng; `real` là phép ngược của `show`; các người xem có bản tráo khác nhau.
   - `view.rs`: người chơi thấy id đã tráo, người cheat và quản trò đứng ngoài thấy id thật.
   - `protocol.rs`: `map_players` dịch đủ mọi id trong lệnh.
-  - `settings.rs`: mặc định tắt, patch bật được.
-- Test WebSocket [tests/shuffle_names.rs](../../tests/shuffle_names.rs), chơi một ván 5 người trên server thật:
+- Test WebSocket [tests/secret_mode.rs](../../tests/secret_mode.rs), chơi một ván 5 người trên server thật với pool chỉ có mode tráo tên:
   - Tên và ghế đi theo id, `players[]` sắp theo ghế.
   - Chủ phòng và người gửi chat bị tráo id.
   - Sói cắn bằng id đã tráo vẫn giết đúng người thật.
-  - Hết ván thì lộ tên thật.
-- Test DB [tests/history_db.rs](../../tests/history_db.rs) kiểm tra `settings.shuffle_names`; cần `TEST_DATABASE_URL`.
+  - Người chơi không nhận `moderator`, nên không biết mode.
+  - Hết ván thì lộ tên thật, và `film.secret_mode` là `shuffle_names`.

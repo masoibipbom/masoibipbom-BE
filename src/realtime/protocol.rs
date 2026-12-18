@@ -57,6 +57,7 @@ pub enum RoomAction {
     VoteResume,
     Chat(ChatPhrase),
     PickRole(Option<Role>),
+    Spin,
 }
 
 impl RoomAction {
@@ -80,7 +81,8 @@ impl RoomAction {
             | Self::EndGame
             | Self::VoteResume
             | Self::Chat(_)
-            | Self::PickRole(_) => self,
+            | Self::PickRole(_)
+            | Self::Spin => self,
         }
     }
 }
@@ -318,6 +320,7 @@ struct SettingsData {
 struct SecretPoolData {
     shuffle_names: Option<bool>,
     fake_names: Option<bool>,
+    spin: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -529,6 +532,7 @@ pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
         "mod_resume" => no_data_action(data, RoomAction::ModResume).map_err(&reject)?,
         "end_game" => no_data_action(data, RoomAction::EndGame).map_err(&reject)?,
         "vote_resume" => no_data_action(data, RoomAction::VoteResume).map_err(&reject)?,
+        "spin" => no_data_action(data, RoomAction::Spin).map_err(&reject)?,
         "chat" => {
             let chat: ChatData = required(data).map_err(&reject)?;
             ClientCommand::Room(RoomAction::Chat(chat.phrase))
@@ -612,6 +616,7 @@ impl From<SettingsData> for SettingsPatch {
             secret_pool: data.secret_pool.map(|pool| SecretPoolPatch {
                 shuffle_names: pool.shuffle_names,
                 fake_names: pool.fake_names,
+                spin: pool.spin,
             }),
         }
     }
@@ -665,6 +670,7 @@ mod tests {
         VoteResume,
         Chat(ChatData),
         PickRole(PickRoleData),
+        Spin,
     }
 
     fn parse_value(value: Value) -> Result<ClientRequest, Rejected> {
@@ -725,6 +731,7 @@ mod tests {
                     secret_pool: Some(SecretPoolData {
                         shuffle_names: None,
                         fake_names: Some(false),
+                        spin: Some(true),
                     }),
                 }),
                 room(RoomAction::UpdateSettings(SettingsPatch {
@@ -760,6 +767,7 @@ mod tests {
                     secret_pool: Some(SecretPoolPatch {
                         shuffle_names: None,
                         fake_names: Some(false),
+                        spin: Some(true),
                     }),
                 })),
             ),
@@ -885,6 +893,7 @@ mod tests {
             (ClientMessage::ModResume, room(RoomAction::ModResume)),
             (ClientMessage::EndGame, room(RoomAction::EndGame)),
             (ClientMessage::VoteResume, room(RoomAction::VoteResume)),
+            (ClientMessage::Spin, room(RoomAction::Spin)),
             (
                 ClientMessage::Chat(ChatData {
                     phrase: ChatPhrase::TrustMe,
@@ -1063,6 +1072,7 @@ mod tests {
             (json!({"type": "mod_resume"}), RoomAction::ModResume),
             (json!({"type": "end_game"}), RoomAction::EndGame),
             (json!({"type": "vote_resume"}), RoomAction::VoteResume),
+            (json!({"type": "spin"}), RoomAction::Spin),
         ];
         for (message, expected) in cases {
             assert_eq!(
@@ -1089,6 +1099,7 @@ mod tests {
             Some(SecretPoolPatch {
                 shuffle_names: Some(false),
                 fake_names: None,
+                spin: None,
             })
         );
         for data in [

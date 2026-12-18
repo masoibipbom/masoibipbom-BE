@@ -23,6 +23,7 @@
 │   ├── domain/                # quy tắc nghiệp vụ thuần, không biết HTTP/SQL
 │   │   ├── mod.rs             #   ValidationError
 │   │   ├── disguise.rs        #   Disguise, Lens: bản tráo danh tính cho chế độ tráo tên
+│   │   ├── secret.rs          #   túi mù: SecretMode, SecretPool, SecretRun, FakeNames, FAKE_NAMES
 │   │   ├── game/              #   bộ máy luật chơi, xem docs/game-rules.md
 │   │   │   ├── mod.rs         #     GameError
 │   │   │   ├── flow.rs        #     chuyển pha, bỏ phiếu, chết dây chuyền (người yêu, Thợ săn), điều kiện thắng
@@ -58,7 +59,7 @@
 │   ├── http.rs                # test HTTP không cần DB
 │   ├── faces.rs               # test HTTP ảnh mặt người chơi, không cần DB
 │   ├── cheat_code.rs          # test WebSocket cheat code j97, không cần DB
-│   ├── shuffle_names.rs       # chơi một ván có bật tráo tên, không cần DB
+│   ├── secret_mode.rs         # chơi mỗi mode túi mù một ván, không cần DB
 │   ├── ws.rs                  # test WebSocket lobby trên server thật, không cần DB
 │   ├── game.rs                # nhiều client giả chơi trọn ván với đồng hồ chạy nhanh, không cần DB
 │   ├── health_db.rs           # test với PostgreSQL thật (#[ignore] mặc định)
