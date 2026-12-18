@@ -1,7 +1,9 @@
+pub mod disguise;
 pub mod face;
 pub mod game;
 pub mod history;
 pub mod lobby;
+pub mod secret;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ValidationError {

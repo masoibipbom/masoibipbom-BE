@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::domain::{
+    disguise::Lens,
     game::{
         night::{NightStep, PromptAction},
         player::PlayerId,
@@ -16,6 +17,7 @@ use crate::domain::{
         },
     },
     lobby::{Lobby, RoomStatus},
+    secret::{FakeNames, SecretMode, SecretPool, SecretRun},
 };
 
 use super::game::GameSession;
@@ -66,6 +68,49 @@ struct SettingsView {
     reveal_role_on_death: bool,
     witch_sees_bite_after_save: bool,
     announce_suspects: bool,
+    secret_mode: bool,
+    secret_pool: SecretPoolView,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+struct SecretPoolView {
+    shuffle_names: bool,
+    fake_names: bool,
+    spin: bool,
+    lone_alpha: bool,
+}
+
+impl From<SecretPool> for SecretPoolView {
+    fn from(pool: SecretPool) -> Self {
+        Self {
+            shuffle_names: pool.shuffle_names,
+            fake_names: pool.fake_names,
+            spin: pool.spin,
+            lone_alpha: pool.lone_alpha,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub(super) enum SecretModeView {
+    ShuffleNames,
+    FakeNames,
+    Spin,
+    LoneAlpha,
+}
+
+impl From<SecretMode> for SecretModeView {
+    fn from(mode: SecretMode) -> Self {
+        match mode {
+            SecretMode::ShuffleNames => Self::ShuffleNames,
+            SecretMode::FakeNames => Self::FakeNames,
+            SecretMode::Spin => Self::Spin,
+            SecretMode::LoneAlpha => Self::LoneAlpha,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -104,6 +149,7 @@ struct RoleSetupView {
 struct PlayerView {
     id: Uuid,
     nickname: String,
+    real_nickname: Option<String>,
     seat: usize,
     connected: bool,
     alive: bool,
@@ -123,6 +169,13 @@ struct YouView {
     alive: bool,
     lover_id: Option<Uuid>,
     knowledge: Option<KnowledgeView>,
+    cheat: Option<CheatView>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+struct CheatView {
+    picked_role: Option<RoleView>,
 }
 
 #[derive(Debug, Serialize)]
@@ -211,12 +264,21 @@ struct PromptView {
     wolf_choices: Option<BTreeMap<Uuid, Uuid>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
+    wolf_second_choices: Option<BTreeMap<Uuid, Uuid>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     charm_count: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    bite_count: Option<usize>,
+    spin_result: Option<Vec<Uuid>>,
+    spin_mode: bool,
 }
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 struct ModeratorView {
+    secret_mode: Option<SecretModeView>,
     lovers: Option<[Uuid; 2]>,
     witch: WitchView,
     guard_last_target: Option<Uuid>,
@@ -236,10 +298,12 @@ struct ModeratorView {
 struct ModeratorNightView {
     submitted: Vec<Uuid>,
     wolf_choices: BTreeMap<Uuid, Uuid>,
+    wolf_second_choices: BTreeMap<Uuid, Uuid>,
     cupid_pair: Option<[Uuid; 2]>,
     guard_target: Option<Uuid>,
     trap_target: Option<Uuid>,
     bitten: Option<Uuid>,
+    second_bitten: Option<Uuid>,
     witch_save: bool,
     witch_poison: Option<Uuid>,
     piper_targets: Vec<Uuid>,
@@ -263,7 +327,7 @@ enum ModeratorModeView {
     Auto,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub(super) enum RoleView {
@@ -370,6 +434,7 @@ pub struct ViewContext<'a> {
     pub game: Option<&'a GameSession>,
     pub version: u64,
     pub server_time: DateTime<Utc>,
+    pub cheat_code: bool,
 }
 
 pub fn room_state(
@@ -384,6 +449,17 @@ pub fn room_state(
     let preview = settings.preview(lobby.player_count());
     let viewer_seat = game.and_then(|game| game.seat(viewer));
     let spectating = game.is_some() && lobby.is_spectator(viewer);
+    let cheating = is_cheating(context, viewer);
+    let sees_all = spectating || cheating;
+    let lens = viewer_lens(context, viewer);
+    let fake_names = session
+        .filter(|session| session.game().phase().kind() != PhaseKind::GameOver)
+        .and_then(GameSession::secret)
+        .and_then(SecretRun::fake_names);
+    let names = NameSource {
+        fake_names,
+        reveal_real: sees_all,
+    };
 
     StateView {
         version: context.version,
@@ -391,7 +467,7 @@ pub fn room_state(
         room: RoomView {
             code: lobby.code().to_string(),
             status: lobby.status().into(),
-            host_id: lobby.host().as_uuid(),
+            host_id: shown(lens, lobby.host()),
             settings: settings_view(settings, preview.specials),
             role_setup: RoleSetupView {
                 wolves: preview.wolves,
@@ -407,43 +483,17 @@ pub fn room_state(
                         .iter()
                         .map(|member| member.id)
                         .filter(|&id| !is_connected(id))
-                        .map(PlayerId::as_uuid)
+                        .map(|id| shown(lens, id))
                         .collect(),
                     resume_votes: pause
                         .resume_votes()
                         .iter()
-                        .copied()
-                        .map(PlayerId::as_uuid)
+                        .map(|&id| shown(lens, id))
                         .collect(),
                     by_moderator: pause.by_moderator(),
                 }),
         },
-        players: lobby
-            .members()
-            .iter()
-            .enumerate()
-            .map(|(seat_number, member)| {
-                let seat = game.and_then(|game| game.seat(member.id));
-                let visible_seat = match (game, seat) {
-                    (Some(game), Some(seat)) if role_visible(game, viewer, spectating, seat) => {
-                        Some(seat)
-                    }
-                    _ => None,
-                };
-                PlayerView {
-                    id: member.id.as_uuid(),
-                    nickname: member.nickname.as_str().to_owned(),
-                    seat: seat_number,
-                    connected: is_connected(member.id),
-                    alive: seat.is_none_or(|seat| seat.alive),
-                    is_host: member.id == lobby.host(),
-                    is_spectator: lobby.is_spectator(member.id),
-                    role: visible_seat.map(|seat| seat.role.into()),
-                    turned: visible_seat.is_some_and(|seat| seat.turned),
-                    face: member.face.as_ref().map(|face| face.revision),
-                }
-            })
-            .collect(),
+        players: players_view(lobby, game, viewer, sees_all, lens, names, &is_connected),
         you: YouView {
             player_id: viewer.as_uuid(),
             role: viewer_seat.map(|seat| seat.role.into()),
@@ -451,38 +501,133 @@ pub fn room_state(
             alive: viewer_seat.is_none_or(|seat| seat.alive),
             lover_id: game
                 .and_then(|game| game.lover_of(viewer))
-                .map(PlayerId::as_uuid),
+                .map(|id| shown(lens, id)),
             knowledge: game
                 .zip(viewer_seat)
-                .map(|(game, seat)| knowledge(game, seat)),
+                .map(|(game, seat)| knowledge(game, seat, lens)),
+            cheat: cheating.then(|| CheatView {
+                picked_role: lobby.picked_role(viewer).map(Into::into),
+            }),
         },
         phase: match session {
-            Some(session) => phase_view(session, context.server_time),
+            Some(session) => phase_view(session, context.server_time, lens),
             None => lobby_phase(),
         },
         prompt: game
             .zip(viewer_seat)
-            .and_then(|(game, seat)| prompt(game, seat)),
-        moderator: game.filter(|_| spectating).map(moderator_view),
+            .and_then(|(game, seat)| prompt(game, seat, lens)),
+        moderator: session.filter(|_| sees_all).map(moderator_view),
     }
 }
 
-fn role_visible(game: &Game, viewer: PlayerId, spectating: bool, seat: &Seat) -> bool {
+pub fn viewer_lens<'a>(context: &ViewContext<'a>, viewer: PlayerId) -> Lens<'a> {
+    let Some(session) = context.game else {
+        return Lens::identity();
+    };
+    let sees_truth = context.lobby.is_spectator(viewer)
+        || is_cheating(context, viewer)
+        || session.game().phase().kind() == PhaseKind::GameOver;
+    match session.secret().and_then(SecretRun::disguise) {
+        Some(disguise) if !sees_truth => disguise.lens(viewer),
+        _ => Lens::identity(),
+    }
+}
+
+fn is_cheating(context: &ViewContext<'_>, viewer: PlayerId) -> bool {
+    context.cheat_code
+        && context.lobby.has_cheat_code(viewer)
+        && !context.lobby.is_spectator(viewer)
+}
+
+fn shown(lens: Lens<'_>, id: PlayerId) -> Uuid {
+    lens.show(id).as_uuid()
+}
+
+#[derive(Clone, Copy)]
+struct NameSource<'a> {
+    fake_names: Option<&'a FakeNames>,
+    reveal_real: bool,
+}
+
+fn players_view(
+    lobby: &Lobby,
+    game: Option<&Game>,
+    viewer: PlayerId,
+    sees_all: bool,
+    lens: Lens<'_>,
+    names: NameSource<'_>,
+    is_connected: &impl Fn(PlayerId) -> bool,
+) -> Vec<PlayerView> {
+    let members = lobby.members();
+    let mut players: Vec<PlayerView> = members
+        .iter()
+        .enumerate()
+        .map(|(own_seat, member)| {
+            let alias_id = lens.show(member.id);
+            let (seat_number, alias) = members
+                .iter()
+                .enumerate()
+                .find(|(_, other)| other.id == alias_id)
+                .unwrap_or((own_seat, member));
+            let seat = game.and_then(|game| game.seat(member.id));
+            let visible_seat = match (game, seat) {
+                (Some(game), Some(seat)) if role_visible(game, viewer, sees_all, seat) => {
+                    Some(seat)
+                }
+                _ => None,
+            };
+            let real_nickname = alias.nickname.as_str().to_owned();
+            let fake_name = names.fake_names.and_then(|fakes| fakes.name_of(alias.id));
+            PlayerView {
+                id: alias.id.as_uuid(),
+                nickname: fake_name.map_or_else(|| real_nickname.clone(), str::to_owned),
+                real_nickname: fake_name
+                    .filter(|_| names.reveal_real)
+                    .map(|_| real_nickname),
+                seat: seat_number,
+                connected: is_connected(member.id),
+                alive: seat.is_none_or(|seat| seat.alive),
+                is_host: member.id == lobby.host(),
+                is_spectator: lobby.is_spectator(member.id),
+                role: visible_seat.map(|seat| seat.role.into()),
+                turned: visible_seat.is_some_and(|seat| seat.turned),
+                face: alias.face.as_ref().map(|face| face.revision),
+            }
+        })
+        .collect();
+    players.sort_by_key(|player| player.seat);
+    players
+}
+
+fn role_visible(game: &Game, viewer: PlayerId, sees_all: bool, seat: &Seat) -> bool {
     game.phase().kind() == PhaseKind::GameOver
-        || spectating
+        || sees_all
         || seat.id == viewer
         || (!seat.alive && game.settings().reveal_role_on_death())
 }
 
-fn knowledge(game: &Game, seat: &Seat) -> KnowledgeView {
+fn knowledge(game: &Game, seat: &Seat, lens: Lens<'_>) -> KnowledgeView {
+    let show = |id: PlayerId| shown(lens, id);
     KnowledgeView {
         seer_results: if seat.role == Role::Seer {
-            seer_results(game)
+            game.seer_results()
+                .iter()
+                .map(|&result| SeerResultView {
+                    target: show(result.target),
+                    ..result.into()
+                })
+                .collect()
         } else {
             Vec::new()
         },
         detective_results: if seat.role == Role::Detective {
-            detective_results(game)
+            game.detective_results()
+                .iter()
+                .map(|&result| DetectiveResultView {
+                    targets: result.targets.map(show),
+                    ..result.into()
+                })
+                .collect()
         } else {
             Vec::new()
         },
@@ -490,7 +635,7 @@ fn knowledge(game: &Game, seat: &Seat) -> KnowledgeView {
             game.seats()
                 .iter()
                 .filter(|other| other.is_wolf() && other.id != seat.id)
-                .map(|other| other.id.as_uuid())
+                .map(|other| show(other.id))
                 .collect()
         } else {
             Vec::new()
@@ -499,40 +644,37 @@ fn knowledge(game: &Game, seat: &Seat) -> KnowledgeView {
             game.seats()
                 .iter()
                 .filter(|other| matches!(other.role, Role::WolfShaman | Role::AlphaWolf))
-                .map(|other| (other.id.as_uuid(), other.role.into()))
+                .map(|other| (show(other.id), other.role.into()))
                 .collect()
         } else {
             BTreeMap::new()
         },
-        hexed: game
-            .hexed()
-            .filter(|_| seat.is_wolf())
-            .map(PlayerId::as_uuid),
+        hexed: game.hexed().filter(|_| seat.is_wolf()).map(show),
         witch: (seat.role == Role::Witch).then(|| witch_view(game.witch_potions())),
         guard_last_target: if seat.role == Role::Guard {
-            game.guard_last_target().map(PlayerId::as_uuid)
+            game.guard_last_target().map(show)
         } else {
             None
         },
         cupid_pair: if seat.role == Role::Cupid {
-            game.lovers().map(|pair| pair.map(PlayerId::as_uuid))
+            game.lovers().map(|pair| pair.map(show))
         } else {
             None
         },
         elder_bitten: (seat.role == Role::Elder).then(|| game.elder_bitten()),
         charmed: if seat.charmed || seat.role == Role::Piper {
-            charmed(game)
+            game.charmed().map(show).collect()
         } else {
             Vec::new()
         },
         hunter_target: game
             .hunter_target()
             .filter(|_| seat.role == Role::Hunter)
-            .map(PlayerId::as_uuid),
+            .map(show),
         trap_target: game
             .trap_target()
             .filter(|_| seat.role == Role::BeastHunter)
-            .map(PlayerId::as_uuid),
+            .map(show),
         trap_outcome: game
             .trap_outcome()
             .filter(|_| seat.role == Role::BeastHunter)
@@ -540,16 +682,19 @@ fn knowledge(game: &Game, seat: &Seat) -> KnowledgeView {
         headhunter: game
             .headhunter()
             .filter(|_| seat.role == Role::Headhunter)
-            .map(Into::into),
+            .map(|contract| HeadhunterView {
+                target: show(contract.target),
+                ..contract.into()
+            }),
         holy_water_target: game
             .holy_water_target()
             .filter(|_| seat.role == Role::Priest)
-            .map(PlayerId::as_uuid),
+            .map(show),
     }
 }
 
-fn prompt(game: &Game, seat: &Seat) -> Option<PromptView> {
-    let alive = || game.alive_ids().map(PlayerId::as_uuid);
+fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
+    let show = |id: PlayerId| shown(lens, id);
     match game.phase() {
         Phase::RoleReveal { ready } => Some(PromptView {
             action: PromptActionView::Ready,
@@ -557,56 +702,88 @@ fn prompt(game: &Game, seat: &Seat) -> Option<PromptView> {
             submitted: ready.contains(&seat.id),
             bitten_id: None,
             wolf_choices: None,
+            wolf_second_choices: None,
             charm_count: None,
+            bite_count: None,
+            spin_result: None,
+            spin_mode: false,
         }),
         Phase::Night(_) => game.night_prompt(seat.id).map(|prompt| PromptView {
             action: prompt.action.into(),
-            targets: prompt.targets.into_iter().map(PlayerId::as_uuid).collect(),
+            targets: prompt.targets.into_iter().map(show).collect(),
             submitted: prompt.submitted,
-            bitten_id: (prompt.action == PromptAction::WitchAct)
-                .then(|| prompt.bitten.map(PlayerId::as_uuid)),
+            bitten_id: (prompt.action == PromptAction::WitchAct).then(|| prompt.bitten.map(show)),
             wolf_choices: (prompt.action == PromptAction::WolfChoose).then(|| {
                 prompt
                     .wolf_choices
                     .into_iter()
-                    .map(|(wolf, target)| (wolf.as_uuid(), target.as_uuid()))
+                    .map(|(wolf, target)| (show(wolf), show(target)))
+                    .collect()
+            }),
+            wolf_second_choices: (prompt.action == PromptAction::WolfChoose
+                && prompt.bite_count.is_some())
+            .then(|| {
+                prompt
+                    .wolf_second_choices
+                    .into_iter()
+                    .map(|(wolf, target)| (show(wolf), show(target)))
                     .collect()
             }),
             charm_count: prompt.charm_count,
+            bite_count: prompt.bite_count,
+            spin_result: prompt
+                .spin_result
+                .map(|targets| targets.into_iter().map(show).collect()),
+            spin_mode: game.spin_mode(),
         }),
         Phase::Discussion if seat.role == Role::Priest => {
             game.splash_targets(seat.id).map(|targets| PromptView {
                 action: PromptActionView::PriestSplash,
-                targets: targets.into_iter().map(PlayerId::as_uuid).collect(),
+                targets: targets.into_iter().map(show).collect(),
                 submitted: false,
                 bitten_id: None,
                 wolf_choices: None,
+                wolf_second_choices: None,
                 charm_count: None,
+                bite_count: None,
+                spin_result: None,
+                spin_mode: false,
             })
         }
         Phase::Discussion => game.hex_prompt(seat.id).map(|prompt| PromptView {
             action: PromptActionView::ShamanHex,
-            targets: prompt.targets.into_iter().map(PlayerId::as_uuid).collect(),
+            targets: prompt.targets.into_iter().map(show).collect(),
             submitted: prompt.submitted,
             bitten_id: None,
             wolf_choices: None,
+            wolf_second_choices: None,
             charm_count: None,
+            bite_count: None,
+            spin_result: None,
+            spin_mode: false,
         }),
         Phase::Vote { votes } if seat.alive => Some(PromptView {
             action: PromptActionView::Vote,
-            targets: alive()
-                .filter(|&target| target != seat.id.as_uuid())
+            targets: game
+                .alive_ids()
+                .filter(|&target| target != seat.id)
+                .map(show)
                 .collect(),
             submitted: votes.contains_key(&seat.id),
             bitten_id: None,
             wolf_choices: None,
+            wolf_second_choices: None,
             charm_count: None,
+            bite_count: None,
+            spin_result: None,
+            spin_mode: false,
         }),
         _ => None,
     }
 }
 
-fn phase_view(session: &GameSession, now: DateTime<Utc>) -> PhaseView {
+fn phase_view(session: &GameSession, now: DateTime<Utc>, lens: Lens<'_>) -> PhaseView {
+    let show = |id: PlayerId| shown(lens, id);
     let game = session.game();
     let phase = game.phase();
     PhaseView {
@@ -615,41 +792,21 @@ fn phase_view(session: &GameSession, now: DateTime<Utc>) -> PhaseView {
         step: game.night().map(|night| night.step().into()),
         deadline_at: session.deadline(now).map(timestamp),
         cutscene_until: session.cutscene_until(now).map(timestamp),
-        last_deaths: game
-            .last_deaths()
-            .iter()
-            .copied()
-            .map(PlayerId::as_uuid)
-            .collect(),
-        holy_water_deaths: game
-            .holy_water_deaths()
-            .iter()
-            .copied()
-            .map(PlayerId::as_uuid)
-            .collect(),
-        suspects: game
-            .suspects()
-            .iter()
-            .copied()
-            .map(PlayerId::as_uuid)
-            .collect(),
+        last_deaths: game.last_deaths().iter().copied().map(show).collect(),
+        holy_water_deaths: game.holy_water_deaths().iter().copied().map(show).collect(),
+        suspects: game.suspects().iter().copied().map(show).collect(),
         bear_growl: game.bear_growl(),
         powers_lost: game.powers_lost(),
         votes: game.votes().map(|votes| {
             votes
                 .iter()
-                .map(|(voter, target)| (voter.as_uuid(), target.map(PlayerId::as_uuid)))
+                .map(|(voter, target)| (show(*voter), target.map(show)))
                 .collect()
         }),
         result: match phase {
             Phase::GameOver(result) => Some(ResultView {
                 winner: result.winner.map(Into::into),
-                winners: result
-                    .winners
-                    .iter()
-                    .copied()
-                    .map(PlayerId::as_uuid)
-                    .collect(),
+                winners: result.winners.iter().copied().map(show).collect(),
             }),
             _ => None,
         },
@@ -673,8 +830,10 @@ fn lobby_phase() -> PhaseView {
     }
 }
 
-fn moderator_view(game: &Game) -> ModeratorView {
+fn moderator_view(session: &GameSession) -> ModeratorView {
+    let game = session.game();
     ModeratorView {
+        secret_mode: session.secret().map(|secret| secret.mode().into()),
         lovers: game.lovers().map(|pair| pair.map(PlayerId::as_uuid)),
         witch: witch_view(game.witch_potions()),
         guard_last_target: game.guard_last_target().map(PlayerId::as_uuid),
@@ -698,10 +857,16 @@ fn moderator_view(game: &Game) -> ModeratorView {
                 .iter()
                 .map(|(wolf, target)| (wolf.as_uuid(), target.as_uuid()))
                 .collect(),
+            wolf_second_choices: night
+                .wolf_second_choices()
+                .iter()
+                .map(|(wolf, target)| (wolf.as_uuid(), target.as_uuid()))
+                .collect(),
             cupid_pair: night.cupid_pair().map(|pair| pair.map(PlayerId::as_uuid)),
             guard_target: night.guard_target().map(PlayerId::as_uuid),
             trap_target: night.trap_target().map(PlayerId::as_uuid),
             bitten: night.bitten().map(PlayerId::as_uuid),
+            second_bitten: night.second_bitten().map(PlayerId::as_uuid),
             witch_save: night.witch_save(),
             witch_poison: night.witch_poison().map(PlayerId::as_uuid),
             piper_targets: night
@@ -776,6 +941,8 @@ fn settings_view(settings: &RoomSettings, roles: RoleToggles) -> SettingsView {
         reveal_role_on_death: settings.reveal_role_on_death(),
         witch_sees_bite_after_save: settings.witch_sees_bite_after_save(),
         announce_suspects: settings.announce_suspects(),
+        secret_mode: settings.secret_mode(),
+        secret_pool: settings.secret_pool().into(),
     }
 }
 
@@ -815,6 +982,32 @@ impl From<Role> for RoleView {
             Role::WolfShaman => Self::WolfShaman,
             Role::AlphaWolf => Self::AlphaWolf,
             Role::Priest => Self::Priest,
+        }
+    }
+}
+
+impl From<RoleView> for Role {
+    fn from(role: RoleView) -> Self {
+        match role {
+            RoleView::Werewolf => Self::Werewolf,
+            RoleView::Villager => Self::Villager,
+            RoleView::Seer => Self::Seer,
+            RoleView::Guard => Self::Guard,
+            RoleView::Witch => Self::Witch,
+            RoleView::Hunter => Self::Hunter,
+            RoleView::Cupid => Self::Cupid,
+            RoleView::HalfWolf => Self::HalfWolf,
+            RoleView::Fool => Self::Fool,
+            RoleView::Traitor => Self::Traitor,
+            RoleView::BearTamer => Self::BearTamer,
+            RoleView::Elder => Self::Elder,
+            RoleView::Piper => Self::Piper,
+            RoleView::BeastHunter => Self::BeastHunter,
+            RoleView::Headhunter => Self::Headhunter,
+            RoleView::Detective => Self::Detective,
+            RoleView::WolfShaman => Self::WolfShaman,
+            RoleView::AlphaWolf => Self::AlphaWolf,
+            RoleView::Priest => Self::Priest,
         }
     }
 }
@@ -933,6 +1126,7 @@ mod tests {
             settings::{RolesPatch, SettingsPatch},
         },
         lobby::{Credentials, Nickname, RoomCode},
+        secret::{FAKE_NAMES, SecretPoolPatch},
     };
 
     #[test]
@@ -1018,11 +1212,21 @@ mod tests {
     }
 
     fn render(lobby: &Lobby, game: Option<&GameSession>, viewer: PlayerId) -> Value {
+        render_with(lobby, game, viewer, false)
+    }
+
+    fn render_with(
+        lobby: &Lobby,
+        game: Option<&GameSession>,
+        viewer: PlayerId,
+        cheat_code: bool,
+    ) -> Value {
         let context = ViewContext {
             lobby,
             game,
             version: 7,
             server_time: DateTime::UNIX_EPOCH,
+            cheat_code,
         };
         let view = room_state(&context, viewer, |_| true);
         serde_json::to_value(view).expect("serialize được")
@@ -1073,7 +1277,7 @@ mod tests {
         assert_eq!(state["players"][1]["role"], Value::Null);
         assert_eq!(
             state["you"],
-            json!({"player_id": guest_id, "role": null, "turned": false, "alive": true, "lover_id": null, "knowledge": null})
+            json!({"player_id": guest_id, "role": null, "turned": false, "alive": true, "lover_id": null, "knowledge": null, "cheat": null})
         );
         assert_eq!(
             state["phase"],
@@ -1248,6 +1452,406 @@ mod tests {
         }
     }
 
+    fn secret_session(
+        lobby: &mut Lobby,
+        host: PlayerId,
+        mode: SecretMode,
+        rng: &mut StdRng,
+    ) -> GameSession {
+        let only = |wanted| Some(mode == wanted);
+        let secret = SettingsPatch {
+            secret_mode: Some(true),
+            secret_pool: Some(SecretPoolPatch {
+                shuffle_names: only(SecretMode::ShuffleNames),
+                fake_names: only(SecretMode::FakeNames),
+                spin: only(SecretMode::Spin),
+                lone_alpha: only(SecretMode::LoneAlpha),
+            }),
+            ..SettingsPatch::default()
+        };
+        lobby.update_settings(host, secret).expect("hợp lệ");
+        let mut game = if mode == SecretMode::LoneAlpha {
+            lobby.start_lone_alpha_game(host, rng)
+        } else {
+            lobby.start_game(host, rng)
+        }
+        .expect("đủ người");
+        let seated: Vec<(PlayerId, &str)> = game
+            .seats()
+            .iter()
+            .map(|seat| {
+                let member = lobby
+                    .members()
+                    .iter()
+                    .find(|member| member.id == seat.id)
+                    .expect("có trong phòng");
+                (seat.id, member.nickname.as_str())
+            })
+            .collect();
+        let run = SecretRun::draw(lobby.settings().secret_pool(), &seated, rng);
+        assert_eq!(run.as_ref().map(SecretRun::mode), Some(mode));
+        if run == Some(SecretRun::Spin) {
+            game.enable_spin_mode();
+        }
+        GameSession::start(game, Duration::from_secs(1)).with_secret(run)
+    }
+
+    fn disguised_session(lobby: &mut Lobby, host: PlayerId, rng: &mut StdRng) -> GameSession {
+        secret_session(lobby, host, SecretMode::ShuffleNames, rng)
+    }
+
+    fn host_entry_id(state: &Value) -> Value {
+        state["players"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .find(|player| player["is_host"] == true)
+            .map(|player| player["id"].clone())
+            .expect("có chủ phòng")
+    }
+
+    #[test]
+    fn players_see_disguised_ids_but_cheater_sees_real_ones() {
+        let (mut lobby, members, mut rng) = lobby_with_cheater();
+        let host = members[0].player_id;
+        let session = disguised_session(&mut lobby, host, &mut rng);
+        let host_uuid = json!(host.as_uuid());
+
+        let cheater = render_with(&lobby, Some(&session), members[1].player_id, true);
+        assert_eq!(host_entry_id(&cheater), host_uuid);
+        assert_eq!(cheater["room"]["host_id"], host_uuid);
+
+        for member in &members[2..] {
+            let state = render_with(&lobby, Some(&session), member.player_id, true);
+            assert_ne!(host_entry_id(&state), host_uuid);
+            assert_eq!(state["room"]["host_id"], host_entry_id(&state));
+            assert_eq!(state["you"]["player_id"], json!(member.player_id.as_uuid()));
+        }
+
+        let off = render_with(&lobby, Some(&session), members[1].player_id, false);
+        assert_ne!(
+            host_entry_id(&off),
+            host_uuid,
+            "tắt cheat thì bị tráo như thường"
+        );
+    }
+
+    #[test]
+    fn spectating_host_sees_real_ids_and_is_never_disguised() {
+        let (mut lobby, members, mut rng) = lobby_of(6);
+        let host = members[0].player_id;
+        let spectate = SettingsPatch {
+            moderator_mode: Some(ModeratorMode::HostSpectates),
+            ..SettingsPatch::default()
+        };
+        lobby.update_settings(host, spectate).expect("hợp lệ");
+        let session = disguised_session(&mut lobby, host, &mut rng);
+
+        let moderator = render(&lobby, Some(&session), host);
+        for (index, player) in moderator["players"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .enumerate()
+        {
+            assert_eq!(player["id"], json!(members[index].player_id.as_uuid()));
+        }
+        let player = render(&lobby, Some(&session), members[1].player_id);
+        assert_eq!(host_entry_id(&player), json!(host.as_uuid()));
+    }
+
+    fn names_by_id(state: &Value) -> BTreeMap<String, (Value, Value)> {
+        state["players"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .map(|player| {
+                (
+                    player["id"].as_str().expect("id").to_owned(),
+                    (player["nickname"].clone(), player["real_nickname"].clone()),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn fake_names_are_shared_by_everyone_and_only_cheater_sees_real_names() {
+        let (mut lobby, members, mut rng) = lobby_with_cheater();
+        let host = members[0].player_id;
+        let cheater = members[1].player_id;
+        let session = secret_session(&mut lobby, host, SecretMode::FakeNames, &mut rng);
+        let real_names = ["P0", "Phatj97", "P2", "P3", "P4"];
+
+        let players = render_with(&lobby, Some(&session), members[2].player_id, true);
+        let shared = names_by_id(&players);
+        for (nickname, real_nickname) in shared.values() {
+            let nickname = nickname.as_str().expect("tên");
+            assert!(FAKE_NAMES.contains(&nickname), "{nickname}");
+            assert!(!real_names.contains(&nickname));
+            assert_eq!(*real_nickname, Value::Null);
+        }
+        assert_eq!(players["moderator"], Value::Null);
+        for member in &members[3..] {
+            let state = render_with(&lobby, Some(&session), member.player_id, true);
+            assert_eq!(
+                names_by_id(&state),
+                shared,
+                "cả phòng thấy chung một tên giả"
+            );
+        }
+
+        let cheating = render_with(&lobby, Some(&session), cheater, true);
+        assert_eq!(cheating["moderator"]["secret_mode"], "fake_names");
+        for (index, member) in members.iter().enumerate() {
+            let (nickname, real_nickname) =
+                &names_by_id(&cheating)[&member.player_id.as_uuid().to_string()];
+            assert_eq!(*nickname, shared[&member.player_id.as_uuid().to_string()].0);
+            assert_eq!(*real_nickname, json!(real_names[index]));
+        }
+    }
+
+    #[test]
+    fn fake_names_skip_the_spectating_host_and_vanish_at_game_over() {
+        let (mut lobby, members, mut rng) = lobby_of(6);
+        let host = members[0].player_id;
+        let spectate = SettingsPatch {
+            moderator_mode: Some(ModeratorMode::HostSpectates),
+            ..SettingsPatch::default()
+        };
+        lobby.update_settings(host, spectate).expect("hợp lệ");
+        let mut session = secret_session(&mut lobby, host, SecretMode::FakeNames, &mut rng);
+        let host_key = host.as_uuid().to_string();
+
+        let moderator = render(&lobby, Some(&session), host);
+        assert_eq!(moderator["moderator"]["secret_mode"], "fake_names");
+        let player = render(&lobby, Some(&session), members[1].player_id);
+        assert_eq!(names_by_id(&player)[&host_key].0, "P0");
+        assert_ne!(
+            names_by_id(&player)[&members[1].player_id.as_uuid().to_string()].0,
+            "P1"
+        );
+
+        session.end().expect("kết thúc được");
+        let over = render(&lobby, Some(&session), members[1].player_id);
+        for (index, member) in members.iter().enumerate() {
+            let (nickname, real_nickname) =
+                &names_by_id(&over)[&member.player_id.as_uuid().to_string()];
+            assert_eq!(*nickname, json!(format!("P{index}")));
+            assert_eq!(*real_nickname, Value::Null);
+        }
+    }
+
+    #[test]
+    fn spin_result_reaches_only_the_spinner_and_the_mode_only_the_cheater() {
+        let (mut lobby, members, mut rng) = lobby_with_cheater();
+        let host = members[0].player_id;
+        let cheater = members[1].player_id;
+        let mut session = secret_session(&mut lobby, host, SecretMode::Spin, &mut rng);
+        while session.game().night().map(|night| night.step()) != Some(NightStep::Wolves) {
+            session.skip(&mut rng).expect("bỏ qua được");
+        }
+        let wolf = session
+            .game()
+            .seats()
+            .iter()
+            .find(|seat| seat.role == Role::Werewolf)
+            .map(|seat| seat.id)
+            .expect("có Sói");
+        let picked = session
+            .game_mut()
+            .spin_night_action(wolf, &mut rng)
+            .expect("Sói quay được");
+
+        let wolf_view = render_with(&lobby, Some(&session), wolf, true);
+        assert_eq!(
+            wolf_view["prompt"]["spin_result"],
+            json!(picked.iter().map(|id| id.as_uuid()).collect::<Vec<_>>())
+        );
+        assert_eq!(
+            wolf_view["prompt"]["targets"].as_array().map(Vec::len),
+            Some(5)
+        );
+        for member in members.iter().filter(|member| member.player_id != wolf) {
+            let state = render_with(&lobby, Some(&session), member.player_id, true);
+            assert_eq!(state["prompt"]["spin_result"], Value::Null);
+            assert_eq!(state["prompt"]["spin_mode"], true, "ai cũng biết phải quay");
+            let expected = if member.player_id == cheater {
+                json!("spin")
+            } else {
+                Value::Null
+            };
+            assert_eq!(state["moderator"]["secret_mode"], expected);
+        }
+    }
+
+    #[test]
+    fn lone_alpha_sees_both_bites_and_the_moderator_panel_shows_them_apart() {
+        let (mut lobby, members, mut rng) = lobby_with_cheater();
+        let host = members[0].player_id;
+        let cheater = members[1].player_id;
+        let mut session = secret_session(&mut lobby, host, SecretMode::LoneAlpha, &mut rng);
+        while session.game().night().map(|night| night.step()) != Some(NightStep::Wolves) {
+            session.skip(&mut rng).expect("bỏ qua được");
+        }
+        let alpha = session
+            .game()
+            .seats()
+            .iter()
+            .find(|seat| seat.role == Role::AlphaWolf)
+            .map(|seat| seat.id)
+            .expect("có Sói Đầu Đàn");
+        let prey: Vec<PlayerId> = session
+            .game()
+            .seats()
+            .iter()
+            .filter(|seat| seat.id != alpha)
+            .map(|seat| seat.id)
+            .take(2)
+            .collect();
+        session
+            .game_mut()
+            .submit_night_action(
+                alpha,
+                NightAction::WolfChoosePair {
+                    first: prey[0],
+                    second: prey[1],
+                },
+            )
+            .expect("cắn 2 người hợp lệ");
+
+        let alpha_view = render_with(&lobby, Some(&session), alpha, true);
+        assert_eq!(alpha_view["prompt"]["bite_count"], 2);
+        assert_eq!(
+            alpha_view["prompt"]["wolf_choices"],
+            json!({ alpha.as_uuid().to_string(): prey[0].as_uuid() })
+        );
+        assert_eq!(
+            alpha_view["prompt"]["wolf_second_choices"],
+            json!({ alpha.as_uuid().to_string(): prey[1].as_uuid() })
+        );
+
+        let moderator = render_with(&lobby, Some(&session), cheater, true)["moderator"].clone();
+        assert_eq!(moderator["secret_mode"], "lone_alpha");
+        assert_eq!(
+            moderator["night"]["wolf_choices"],
+            json!({ alpha.as_uuid().to_string(): prey[0].as_uuid() })
+        );
+        assert_eq!(
+            moderator["night"]["wolf_second_choices"],
+            json!({ alpha.as_uuid().to_string(): prey[1].as_uuid() })
+        );
+        assert_eq!(moderator["night"]["second_bitten"], Value::Null);
+
+        for member in members.iter().filter(|member| member.player_id != alpha) {
+            let state = render_with(&lobby, Some(&session), member.player_id, true);
+            assert!(state["prompt"].get("wolf_second_choices").is_none());
+            assert!(state["prompt"].get("bite_count").is_none());
+        }
+    }
+
+    #[test]
+    fn normal_wolf_prompt_has_no_second_choices() {
+        let (mut lobby, members, mut rng) = lobby_of(5);
+        let host = members[0].player_id;
+        let game = lobby.start_game(host, &mut rng).expect("đủ người");
+        let mut session = GameSession::start(game, Duration::from_secs(1));
+        while session.game().night().map(|night| night.step()) != Some(NightStep::Wolves) {
+            session.skip(&mut rng).expect("bỏ qua được");
+        }
+        let wolf = session
+            .game()
+            .seats()
+            .iter()
+            .find(|seat| seat.role == Role::Werewolf)
+            .map(|seat| seat.id)
+            .expect("có Sói");
+        let state = render(&lobby, Some(&session), wolf);
+        assert_eq!(state["prompt"]["action"], "wolf_choose");
+        assert!(state["prompt"]["wolf_choices"].is_object());
+        assert!(state["prompt"].get("wolf_second_choices").is_none());
+        assert!(state["prompt"].get("bite_count").is_none());
+        assert_eq!(state["prompt"]["spin_mode"], false);
+    }
+
+    fn lobby_with_cheater() -> (Lobby, Vec<Credentials>, StdRng) {
+        let mut rng = StdRng::seed_from_u64(9);
+        let code = RoomCode::parse("012345").expect("mã hợp lệ");
+        let (mut lobby, host) = Lobby::create(code, nick("P0"), &mut rng);
+        let mut members = vec![host];
+        for name in ["Phatj97", "P2", "P3", "P4"] {
+            members.push(lobby.join(nick(name), &mut rng).expect("còn chỗ"));
+        }
+        (lobby, members, rng)
+    }
+
+    #[test]
+    fn cheater_sees_every_role_and_moderator_panel_while_others_see_no_trace() {
+        let (mut lobby, members, mut rng) = lobby_with_cheater();
+        let cheater = members[1].player_id;
+        lobby.pick_role(cheater, Some(Role::Seer)).expect("hợp lệ");
+
+        let lobby_view = render_with(&lobby, None, cheater, true);
+        assert_eq!(lobby_view["you"]["cheat"], json!({"picked_role": "seer"}));
+        for member in members.iter().filter(|member| member.player_id != cheater) {
+            let state = render_with(&lobby, None, member.player_id, true);
+            assert_eq!(state["you"]["cheat"], Value::Null);
+        }
+
+        let game = lobby
+            .start_game(members[0].player_id, &mut rng)
+            .expect("đủ người");
+        let session = GameSession::start(game, Duration::from_secs(1));
+
+        let state = render_with(&lobby, Some(&session), cheater, true);
+        assert_eq!(state["you"]["role"], "seer");
+        assert_eq!(state["you"]["cheat"], json!({"picked_role": null}));
+        assert!(state["moderator"].is_object());
+        for player in state["players"].as_array().expect("mảng") {
+            assert!(player["role"].is_string(), "người cheat phải thấy vai");
+        }
+
+        for (index, member) in members.iter().enumerate() {
+            if member.player_id == cheater {
+                continue;
+            }
+            let state = render_with(&lobby, Some(&session), member.player_id, true);
+            assert_eq!(state["you"]["cheat"], Value::Null);
+            assert_eq!(state["moderator"], Value::Null);
+            for (other, player) in state["players"]
+                .as_array()
+                .expect("mảng")
+                .iter()
+                .enumerate()
+            {
+                if other != index {
+                    assert_eq!(player["role"], Value::Null, "lộ vai người khác");
+                }
+                assert!(player.get("cheat").is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn cheat_code_switch_off_gives_no_extra_view() {
+        let (mut lobby, members, mut rng) = lobby_with_cheater();
+        let cheater = members[1].player_id;
+        let game = lobby
+            .start_game(members[0].player_id, &mut rng)
+            .expect("đủ người");
+        let session = GameSession::start(game, Duration::from_secs(1));
+
+        let state = render_with(&lobby, Some(&session), cheater, false);
+        assert_eq!(state["you"]["cheat"], Value::Null);
+        assert_eq!(state["moderator"], Value::Null);
+        let visible = state["players"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .filter(|player| player["role"].is_string())
+            .count();
+        assert_eq!(visible, 1, "chỉ thấy vai của mình");
+    }
+
     #[test]
     fn spectating_host_sees_every_role_and_moderator_panel() {
         let (mut lobby, members, mut rng) = lobby_of(6);
@@ -1401,7 +2005,7 @@ mod tests {
                     .collect();
                 assert_eq!(
                     prompt,
-                    &json!({"action": "shaman_hex", "targets": targets, "submitted": false})
+                    &json!({"action": "shaman_hex", "targets": targets, "submitted": false, "spin_result": null, "spin_mode": false})
                 );
             } else {
                 assert_eq!(prompt, &Value::Null, "không lộ ai là Sói Pháp Sư");
@@ -1485,7 +2089,7 @@ mod tests {
                     .collect();
                 assert_eq!(
                     state["prompt"],
-                    json!({"action": "priest_splash", "targets": targets, "submitted": false})
+                    json!({"action": "priest_splash", "targets": targets, "submitted": false, "spin_result": null, "spin_mode": false})
                 );
             } else {
                 assert_eq!(state["prompt"], Value::Null, "không lộ ai là Mục Sư");

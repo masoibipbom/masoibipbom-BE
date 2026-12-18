@@ -523,7 +523,8 @@ mod tests {
     fn role_reveal_waits_for_everyone_then_night_falls() {
         let players: Vec<PlayerId> = (0..5).map(|_| PlayerId::generate()).collect();
         let mut rng = rng();
-        let mut game = Game::start(&players, RoomSettings::default(), &mut rng).expect("hợp lệ");
+        let mut game =
+            Game::start(&players, &[], RoomSettings::default(), &mut rng).expect("hợp lệ");
         assert_eq!(
             game.cast_vote(players[0], None),
             Err(GameError::InvalidPhase)
@@ -717,6 +718,7 @@ mod tests {
                     hunter_target: None,
                     wolf_choices: BTreeMap::from([(ids[0], ids[4])]),
                     bitten: Some(ids[4]),
+                    second_bitten: None,
                     witch_saved: false,
                     witch_poison: None,
                     hexed: None,

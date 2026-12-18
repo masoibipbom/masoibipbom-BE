@@ -2,14 +2,23 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::domain::game::{
-    night::{CHARMS_PER_NIGHT, DETECTIVE_TARGETS, NightAction},
-    player::PlayerId,
-    role::RoleTogglesPatch,
-    settings::{ModeratorMode, RolesPatch, SettingsPatch},
+use crate::domain::{
+    game::{
+        night::{CHARMS_PER_NIGHT, DETECTIVE_TARGETS, NightAction},
+        player::PlayerId,
+        role::{Role, RoleTogglesPatch},
+        settings::{ModeratorMode, RolesPatch, SettingsPatch},
+        state::LONE_ALPHA_BITES,
+    },
+    secret::SecretPoolPatch,
 };
 
-use super::{chat::ChatPhrase, film::FilmView, game::Cutscene, view::StateView};
+use super::{
+    chat::ChatPhrase,
+    film::FilmView,
+    game::Cutscene,
+    view::{RoleView, StateView},
+};
 
 pub const PROTOCOL_VERSION: u64 = 1;
 pub const MAX_TEXT_BYTES: usize = 4 * 1024;
@@ -48,6 +57,35 @@ pub enum RoomAction {
     EndGame,
     VoteResume,
     Chat(ChatPhrase),
+    PickRole(Option<Role>),
+    Spin,
+}
+
+impl RoomAction {
+    pub fn map_players(self, map: impl Fn(PlayerId) -> PlayerId) -> Self {
+        match self {
+            Self::Kick(target) => Self::Kick(map(target)),
+            Self::TransferHost(target) => Self::TransferHost(map(target)),
+            Self::Night(action) => Self::Night(action.map_players(map)),
+            Self::Vote(target) => Self::Vote(target.map(map)),
+            Self::Hex(target) => Self::Hex(map(target)),
+            Self::Splash(target) => Self::Splash(map(target)),
+            Self::Leave
+            | Self::UpdateSettings(_)
+            | Self::StartGame
+            | Self::ReturnToLobby
+            | Self::Ready
+            | Self::ModSkip
+            | Self::ModExtend(_)
+            | Self::ModPause
+            | Self::ModResume
+            | Self::EndGame
+            | Self::VoteResume
+            | Self::Chat(_)
+            | Self::PickRole(_)
+            | Self::Spin => self,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,9 +271,24 @@ struct TargetsData {
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(Serialize, ts_rs::TS))]
+#[serde(untagged)]
+enum WolfChooseData {
+    One(TargetData),
+    Many(TargetsData),
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 struct ChatData {
     phrase: ChatPhrase,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+struct PickRoleData {
+    role: Option<RoleView>,
 }
 
 #[derive(Deserialize)]
@@ -265,6 +318,19 @@ struct SettingsData {
     reveal_role_on_death: Option<bool>,
     witch_sees_bite_after_save: Option<bool>,
     announce_suspects: Option<bool>,
+    secret_mode: Option<bool>,
+    secret_pool: Option<SecretPoolData>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields = nullable))]
+#[serde(deny_unknown_fields)]
+struct SecretPoolData {
+    shuffle_names: Option<bool>,
+    fake_names: Option<bool>,
+    spin: Option<bool>,
+    lone_alpha: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -398,10 +464,22 @@ pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
             let target = target(data).map_err(&reject)?;
             night(NightAction::HunterAim { target })
         }
-        "wolf_choose" => {
-            let target = target(data).map_err(&reject)?;
-            night(NightAction::WolfChoose { target })
-        }
+        "wolf_choose" => match required(data).map_err(&reject)? {
+            WolfChooseData::One(choice) => night(NightAction::WolfChoose {
+                target: PlayerId::from_uuid(choice.target),
+            }),
+            WolfChooseData::Many(choice) => {
+                let [first, second] = choice.targets[..] else {
+                    return Err(reject(format!(
+                        "`targets` phải có đúng {LONE_ALPHA_BITES} người"
+                    )));
+                };
+                night(NightAction::WolfChoosePair {
+                    first: PlayerId::from_uuid(first),
+                    second: PlayerId::from_uuid(second),
+                })
+            }
+        },
         "witch_act" => {
             let witch: WitchData = required(data).map_err(&reject)?;
             night(NightAction::WitchAct {
@@ -476,9 +554,14 @@ pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
         "mod_resume" => no_data_action(data, RoomAction::ModResume).map_err(&reject)?,
         "end_game" => no_data_action(data, RoomAction::EndGame).map_err(&reject)?,
         "vote_resume" => no_data_action(data, RoomAction::VoteResume).map_err(&reject)?,
+        "spin" => no_data_action(data, RoomAction::Spin).map_err(&reject)?,
         "chat" => {
             let chat: ChatData = required(data).map_err(&reject)?;
             ClientCommand::Room(RoomAction::Chat(chat.phrase))
+        }
+        "pick_role" => {
+            let pick: PickRoleData = required(data).map_err(&reject)?;
+            ClientCommand::Room(RoomAction::PickRole(pick.role.map(Role::from)))
         }
         other => return Err(reject(format!("không hỗ trợ lệnh `{other}`"))),
     };
@@ -551,6 +634,13 @@ impl From<SettingsData> for SettingsPatch {
             reveal_role_on_death: data.reveal_role_on_death,
             witch_sees_bite_after_save: data.witch_sees_bite_after_save,
             announce_suspects: data.announce_suspects,
+            secret_mode: data.secret_mode,
+            secret_pool: data.secret_pool.map(|pool| SecretPoolPatch {
+                shuffle_names: pool.shuffle_names,
+                fake_names: pool.fake_names,
+                spin: pool.spin,
+                lone_alpha: pool.lone_alpha,
+            }),
         }
     }
 }
@@ -586,7 +676,7 @@ mod tests {
         GuardProtect(TargetData),
         BeastHunterTrap(TargetData),
         HunterAim(TargetData),
-        WolfChoose(TargetData),
+        WolfChoose(WolfChooseData),
         WitchAct(WitchData),
         SeerCheck(TargetData),
         DetectiveCheck(TargetsData),
@@ -602,6 +692,8 @@ mod tests {
         EndGame,
         VoteResume,
         Chat(ChatData),
+        PickRole(PickRoleData),
+        Spin,
     }
 
     fn parse_value(value: Value) -> Result<ClientRequest, Rejected> {
@@ -658,6 +750,13 @@ mod tests {
                     reveal_role_on_death: Some(true),
                     witch_sees_bite_after_save: None,
                     announce_suspects: Some(false),
+                    secret_mode: Some(true),
+                    secret_pool: Some(SecretPoolData {
+                        shuffle_names: None,
+                        fake_names: Some(false),
+                        spin: Some(true),
+                        lone_alpha: Some(false),
+                    }),
                 }),
                 room(RoomAction::UpdateSettings(SettingsPatch {
                     max_players: Some(9),
@@ -688,6 +787,13 @@ mod tests {
                     reveal_role_on_death: Some(true),
                     witch_sees_bite_after_save: None,
                     announce_suspects: Some(false),
+                    secret_mode: Some(true),
+                    secret_pool: Some(SecretPoolPatch {
+                        shuffle_names: None,
+                        fake_names: Some(false),
+                        spin: Some(true),
+                        lone_alpha: Some(false),
+                    }),
                 })),
             ),
             (
@@ -702,6 +808,8 @@ mod tests {
                     reveal_role_on_death: None,
                     witch_sees_bite_after_save: None,
                     announce_suspects: None,
+                    secret_mode: None,
+                    secret_pool: None,
                 }),
                 room(RoomAction::UpdateSettings(SettingsPatch {
                     roles: Some(RolesPatch::Suggested),
@@ -739,8 +847,17 @@ mod tests {
                 night(NightAction::HunterAim { target: id(a) }),
             ),
             (
-                ClientMessage::WolfChoose(TargetData { target: a }),
+                ClientMessage::WolfChoose(WolfChooseData::One(TargetData { target: a })),
                 night(NightAction::WolfChoose { target: id(a) }),
+            ),
+            (
+                ClientMessage::WolfChoose(WolfChooseData::Many(TargetsData {
+                    targets: vec![a, b],
+                })),
+                night(NightAction::WolfChoosePair {
+                    first: id(a),
+                    second: id(b),
+                }),
             ),
             (
                 ClientMessage::WitchAct(WitchData {
@@ -810,11 +927,22 @@ mod tests {
             (ClientMessage::ModResume, room(RoomAction::ModResume)),
             (ClientMessage::EndGame, room(RoomAction::EndGame)),
             (ClientMessage::VoteResume, room(RoomAction::VoteResume)),
+            (ClientMessage::Spin, room(RoomAction::Spin)),
             (
                 ClientMessage::Chat(ChatData {
                     phrase: ChatPhrase::TrustMe,
                 }),
                 room(RoomAction::Chat(ChatPhrase::TrustMe)),
+            ),
+            (
+                ClientMessage::PickRole(PickRoleData {
+                    role: Some(RoleView::AlphaWolf),
+                }),
+                room(RoomAction::PickRole(Some(Role::AlphaWolf))),
+            ),
+            (
+                ClientMessage::PickRole(PickRoleData { role: None }),
+                room(RoomAction::PickRole(None)),
             ),
         ];
         for (message, expected) in cases {
@@ -898,6 +1026,8 @@ mod tests {
             json!({"type": "chat"}).to_string(),
             json!({"type": "chat", "data": {"phrase": "tự gõ"}}).to_string(),
             json!({"type": "chat", "data": {"phrase": "agree", "text": "tự gõ"}}).to_string(),
+            json!({"type": "pick_role"}).to_string(),
+            json!({"type": "pick_role", "data": {"role": "god"}}).to_string(),
             json!({"type": "ping", "req_id": "x".repeat(MAX_REQ_ID_CHARS + 1)}).to_string(),
         ];
         for text in cases {
@@ -976,6 +1106,7 @@ mod tests {
             (json!({"type": "mod_resume"}), RoomAction::ModResume),
             (json!({"type": "end_game"}), RoomAction::EndGame),
             (json!({"type": "vote_resume"}), RoomAction::VoteResume),
+            (json!({"type": "spin"}), RoomAction::Spin),
         ];
         for (message, expected) in cases {
             assert_eq!(
@@ -991,6 +1122,31 @@ mod tests {
         let rejected = parse_value(json!({"type": "kick", "req_id": "k-1", "data": {}}))
             .expect_err("thiếu player_id");
         assert_eq!(rejected.req_id.as_deref(), Some("k-1"));
+    }
+
+    #[test]
+    fn parses_secret_settings_and_rejects_unknown_modes() {
+        let patch = settings_patch(json!({"secret_pool": {"shuffle_names": false}}));
+        assert_eq!(patch.secret_mode, None);
+        assert_eq!(
+            patch.secret_pool,
+            Some(SecretPoolPatch {
+                shuffle_names: Some(false),
+                fake_names: None,
+                spin: None,
+                lone_alpha: None,
+            })
+        );
+        for data in [
+            json!({"secret_pool": {"fake_names": true, "x": true}}),
+            json!({"shuffle_names": true}),
+            json!({"secret_mode": "on"}),
+        ] {
+            assert!(
+                parse_value(json!({"type": "update_settings", "data": data})).is_err(),
+                "{data}"
+            );
+        }
     }
 
     #[test]
@@ -1019,6 +1175,62 @@ mod tests {
     fn parses_suggested_roles_keyword() {
         let patch = settings_patch(json!({"roles": "suggested"}));
         assert_eq!(patch.roles, Some(RolesPatch::Suggested));
+    }
+
+    #[test]
+    fn map_players_rewrites_every_target_and_nothing_else() {
+        let [a, b, c] = [
+            PlayerId::generate(),
+            PlayerId::generate(),
+            PlayerId::generate(),
+        ];
+        let swap = |id| if id == a { c } else { id };
+        let cases = [
+            (RoomAction::Vote(Some(a)), RoomAction::Vote(Some(c))),
+            (RoomAction::Vote(None), RoomAction::Vote(None)),
+            (RoomAction::Hex(a), RoomAction::Hex(c)),
+            (RoomAction::Splash(a), RoomAction::Splash(c)),
+            (RoomAction::Kick(a), RoomAction::Kick(c)),
+            (RoomAction::TransferHost(a), RoomAction::TransferHost(c)),
+            (
+                RoomAction::Night(NightAction::CupidPair { a, b }),
+                RoomAction::Night(NightAction::CupidPair { a: c, b }),
+            ),
+            (
+                RoomAction::Night(NightAction::WitchAct {
+                    save: true,
+                    poison: Some(a),
+                }),
+                RoomAction::Night(NightAction::WitchAct {
+                    save: true,
+                    poison: Some(c),
+                }),
+            ),
+            (
+                RoomAction::Night(NightAction::PiperCharm {
+                    first: b,
+                    second: Some(a),
+                }),
+                RoomAction::Night(NightAction::PiperCharm {
+                    first: b,
+                    second: Some(c),
+                }),
+            ),
+            (
+                RoomAction::Night(NightAction::DetectiveCheck {
+                    first: a,
+                    second: b,
+                }),
+                RoomAction::Night(NightAction::DetectiveCheck {
+                    first: c,
+                    second: b,
+                }),
+            ),
+            (RoomAction::StartGame, RoomAction::StartGame),
+        ];
+        for (action, expected) in cases {
+            assert_eq!(action.map_players(swap), expected);
+        }
     }
 
     #[test]
@@ -1085,6 +1297,21 @@ mod tests {
             let request =
                 json!({"type": "piper_charm", "req_id": "r", "data": {"targets": targets}});
             let rejected = parse_value(request).expect_err("sai số người");
+            assert_eq!(rejected.req_id.as_deref(), Some("r"));
+        }
+    }
+
+    #[test]
+    fn wolf_choose_takes_one_target_or_exactly_two() {
+        let id = Uuid::now_v7();
+        for data in [
+            json!({"targets": []}),
+            json!({"targets": [id]}),
+            json!({"targets": [id, id, id]}),
+            json!({"target": id, "targets": [id, id]}),
+        ] {
+            let request = json!({"type": "wolf_choose", "req_id": "r", "data": data});
+            let rejected = parse_value(request).expect_err("sai dạng");
             assert_eq!(rejected.req_id.as_deref(), Some("r"));
         }
     }

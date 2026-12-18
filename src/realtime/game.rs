@@ -21,6 +21,7 @@ use crate::domain::{
     },
     history::{EndReason, GameId, GameRecord, GameTimeline, LoggedEntry},
     lobby::{Nickname, RoomCode},
+    secret::SecretRun,
 };
 
 pub const DAWN_HOLD_SECS: u32 = 5;
@@ -178,6 +179,7 @@ pub struct GameSession {
     ended_by: EndReason,
     journal: Vec<LoggedEntry>,
     chats: VecDeque<FilmChat>,
+    secret: Option<SecretRun>,
 }
 
 impl GameSession {
@@ -194,9 +196,19 @@ impl GameSession {
             ended_by: EndReason::Rules,
             journal: Vec::new(),
             chats: VecDeque::new(),
+            secret: None,
         };
         session.apply_events(&[]);
         session
+    }
+
+    pub fn with_secret(mut self, secret: Option<SecretRun>) -> Self {
+        self.secret = secret;
+        self
+    }
+
+    pub fn secret(&self) -> Option<&SecretRun> {
+        self.secret.as_ref()
     }
 
     pub fn game(&self) -> &Game {
@@ -369,7 +381,12 @@ impl GameSession {
             ended_by: self.ended_by,
             events: self.journal.clone(),
         };
-        GameRecord::from_finished(&self.game, room_code, timeline, nickname_of)
+        GameRecord::from_finished(&self.game, room_code, timeline, nickname_of).map(|record| {
+            GameRecord {
+                secret_mode: self.secret.as_ref().map(SecretRun::mode),
+                ..record
+            }
+        })
     }
 
     pub fn remember_chat(&mut self, player: PlayerId, phrase: ChatPhrase) {
@@ -388,8 +405,10 @@ impl GameSession {
     }
 
     pub fn film(&self, players: Vec<FilmPlayer>) -> Option<FilmView> {
-        self.is_over()
-            .then(|| FilmView::new(players, &self.journal, &self.chats))
+        self.is_over().then(|| {
+            FilmView::new(players, &self.journal, &self.chats)
+                .with_secret_mode(self.secret.as_ref().map(|secret| secret.mode().into()))
+        })
     }
 
     fn excuse_disconnected(&mut self, is_connected: impl Fn(PlayerId) -> bool) {
@@ -507,12 +526,16 @@ mod tests {
     use rand::{SeedableRng, rngs::StdRng};
 
     use super::*;
-    use crate::domain::game::{night::NightStep, settings::RoomSettings, state::GameResult};
+    use crate::domain::{
+        game::{night::NightStep, settings::RoomSettings, state::GameResult},
+        secret::{SecretMode, SecretPool},
+    };
 
     fn session_of_five() -> (GameSession, Vec<PlayerId>) {
         let players: Vec<PlayerId> = (0..5).map(|_| PlayerId::generate()).collect();
         let game = Game::start(
             &players,
+            &[],
             RoomSettings::default(),
             &mut StdRng::seed_from_u64(3),
         )
@@ -700,6 +723,30 @@ mod tests {
         assert_eq!(record.players.len(), 5);
         assert!(record.started_at <= record.ended_at);
         assert!(record.events.is_empty());
+        assert_eq!(record.secret_mode, None);
+    }
+
+    #[test]
+    fn film_and_record_carry_the_drawn_secret_mode() {
+        let (session, players) = session_of_five();
+        let named: Vec<(PlayerId, &str)> = players.iter().map(|&id| (id, "Ai")).collect();
+        let pool = SecretPool {
+            shuffle_names: false,
+            fake_names: true,
+            spin: false,
+            lone_alpha: false,
+        };
+        let run = SecretRun::draw(pool, &named, &mut StdRng::seed_from_u64(1));
+        let mut session = session.with_secret(run);
+        session.end().expect("chưa kết thúc");
+        let film = session.film(Vec::new()).expect("ván đã xong");
+        let film = serde_json::to_value(film).expect("serialize được");
+        assert_eq!(film["secret_mode"], "fake_names");
+        let code = RoomCode::parse("654321").expect("mã hợp lệ");
+        let record = session
+            .record(code, |_| Nickname::parse("Ai").ok())
+            .expect("đã kết thúc");
+        assert_eq!(record.secret_mode, Some(SecretMode::FakeNames));
     }
 
     #[test]

@@ -10,6 +10,7 @@ use super::{
         state::{Game, Phase, Winner},
     },
     lobby::{Nickname, RoomCode},
+    secret::SecretMode,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -65,6 +66,7 @@ pub struct GameRecord {
     pub started_at: DateTime<Utc>,
     pub ended_at: DateTime<Utc>,
     pub settings: RoomSettings,
+    pub secret_mode: Option<SecretMode>,
     pub winner: Option<Winner>,
     pub ended_by: EndReason,
     pub nights: u16,
@@ -107,6 +109,7 @@ impl GameRecord {
             started_at: timeline.started_at,
             ended_at: timeline.ended_at,
             settings: *game.settings(),
+            secret_mode: None,
             winner: result.winner,
             ended_by: timeline.ended_by,
             nights: game.nights_started(),
@@ -136,6 +139,7 @@ mod tests {
         let players: Vec<PlayerId> = (0..5).map(|_| PlayerId::generate()).collect();
         let game = Game::start(
             &players,
+            &[],
             RoomSettings::default(),
             &mut StdRng::seed_from_u64(5),
         )

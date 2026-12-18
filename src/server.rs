@@ -45,7 +45,11 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
 
     let (archive, records) = GameArchive::channel(ARCHIVE_QUEUE);
     let history_writer = service::history::spawn_writer(pool.clone(), records);
-    let rooms = RoomRegistry::with_archive(RealtimeTimeouts::default(), archive);
+    let rooms = RoomRegistry::with_archive(RealtimeTimeouts::default(), archive)
+        .with_cheat_code(config.cheat_code_enabled);
+    if config.cheat_code_enabled {
+        tracing::warn!("cheat code j97 đang bật");
+    }
     let app = build_router(AppState::new(pool.clone(), rooms), &config.http)?;
 
     let addr = config.socket_addr();

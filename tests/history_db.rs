@@ -15,6 +15,7 @@ use masoibipbom::{
         },
         history::{EndReason, GameId, GameRecord, LoggedEntry, PlayerRecord},
         lobby::{Nickname, RoomCode},
+        secret::SecretMode,
     },
     realtime::{GameArchive, RealtimeTimeouts, RoomRegistry},
     service::history::{save_game, spawn_writer},
@@ -42,6 +43,7 @@ fn sample_record() -> GameRecord {
         started_at,
         ended_at: started_at + Duration::from_secs(300),
         settings: RoomSettings::default(),
+        secret_mode: Some(SecretMode::FakeNames),
         winner: Some(Winner::Village),
         ended_by: EndReason::Rules,
         nights: 1,
@@ -70,6 +72,7 @@ fn sample_record() -> GameRecord {
                     hunter_target: None,
                     wolf_choices: BTreeMap::from([(wolf, villager)]),
                     bitten: Some(villager),
+                    second_bitten: None,
                     witch_saved: false,
                     witch_poison: None,
                     hexed: None,
@@ -190,11 +193,18 @@ async fn save_game_writes_summary_players_and_events_once() {
     assert_eq!(kinds, ["night_resolved", "vote_resolved"]);
     let night: Value = serde_json::from_str(&events[0].2).expect("JSON");
     assert_eq!(night["deaths"][0]["cause"], "bitten");
+    assert_eq!(night["second_bitten"], Value::Null);
     let vote: Value = serde_json::from_str(&events[1].2).expect("JSON");
     assert_eq!(vote["deaths"][0]["cause"], "lynched");
     let settings: Value = serde_json::from_str(&settings.0).expect("JSON");
     assert_eq!(settings["moderator_mode"], "auto");
     assert_eq!(settings["discussion_secs"], 180);
+    assert_eq!(settings["secret_mode"], false);
+    assert_eq!(settings["secret_pool"]["shuffle_names"], true);
+    assert_eq!(settings["secret_pool"]["fake_names"], true);
+    assert_eq!(settings["secret_pool"]["spin"], true);
+    assert_eq!(settings["secret_pool"]["lone_alpha"], true);
+    assert_eq!(settings["secret_mode_drawn"], "fake_names");
 }
 
 #[tokio::test]

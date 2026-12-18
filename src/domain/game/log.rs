@@ -25,6 +25,7 @@ pub enum LogEntry {
         hunter_target: Option<PlayerId>,
         wolf_choices: BTreeMap<PlayerId, PlayerId>,
         bitten: Option<PlayerId>,
+        second_bitten: Option<PlayerId>,
         witch_saved: bool,
         witch_poison: Option<PlayerId>,
         hexed: Option<PlayerId>,

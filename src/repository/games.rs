@@ -14,6 +14,7 @@ use crate::domain::{
         state::{Death, DeathCause, DetectiveResult, SeerResult, Winner},
     },
     history::{EndReason, GameRecord},
+    secret::SecretMode,
 };
 
 const INSERT_GAME: &str = concat!(
@@ -174,6 +175,14 @@ fn settings_json(record: &GameRecord) -> Value {
         "reveal_role_on_death": settings.reveal_role_on_death(),
         "witch_sees_bite_after_save": settings.witch_sees_bite_after_save(),
         "announce_suspects": settings.announce_suspects(),
+        "secret_mode": settings.secret_mode(),
+        "secret_pool": {
+            "shuffle_names": settings.secret_pool().shuffle_names,
+            "fake_names": settings.secret_pool().fake_names,
+            "spin": settings.secret_pool().spin,
+            "lone_alpha": settings.secret_pool().lone_alpha,
+        },
+        "secret_mode_drawn": record.secret_mode.map(SecretMode::as_str),
     })
 }
 
@@ -193,6 +202,7 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
             hunter_target,
             wolf_choices,
             bitten,
+            second_bitten,
             witch_saved,
             witch_poison,
             hexed,
@@ -215,6 +225,7 @@ fn event_json(entry: &LogEntry) -> (&'static str, Value) {
                 "hunter_target": uuid(*hunter_target),
                 "wolf_choices": id_map(wolf_choices.iter().map(|(wolf, target)| (*wolf, Some(*target)))),
                 "bitten": uuid(*bitten),
+                "second_bitten": uuid(*second_bitten),
                 "witch_saved": witch_saved,
                 "witch_poison": uuid(*witch_poison),
                 "hexed": uuid(*hexed),
@@ -386,6 +397,7 @@ mod tests {
             hunter_target: None,
             wolf_choices: BTreeMap::from([(wolf, victim)]),
             bitten: Some(victim),
+            second_bitten: None,
             witch_saved: false,
             witch_poison: None,
             hexed: Some(victim),
@@ -419,6 +431,7 @@ mod tests {
                 "hunter_target": null,
                 "wolf_choices": { wolf.as_uuid().to_string(): victim.as_uuid() },
                 "bitten": victim.as_uuid(),
+                "second_bitten": null,
                 "witch_saved": false,
                 "witch_poison": null,
                 "hexed": victim.as_uuid(),
@@ -445,6 +458,7 @@ mod tests {
             hunter_target: None,
             wolf_choices: BTreeMap::from([(wolf, elder)]),
             bitten: Some(elder),
+            second_bitten: None,
             witch_saved: false,
             witch_poison: None,
             hexed: None,

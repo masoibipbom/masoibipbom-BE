@@ -52,6 +52,7 @@ pub struct Config {
     pub log_format: LogFormat,
     pub database: DatabaseConfig,
     pub http: HttpConfig,
+    pub cheat_code_enabled: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -115,6 +116,7 @@ impl Config {
                     .parse_or("HTTP_BODY_LIMIT_BYTES", http_defaults.body_limit_bytes)?,
                 cors_allowed_origins: env.origins("CORS_ALLOWED_ORIGINS")?,
             },
+            cheat_code_enabled: env.parse_or("CHEAT_CODE_ENABLED", false)?,
         })
     }
 
@@ -213,6 +215,7 @@ mod tests {
         assert!(!config.database.run_migrations);
         assert_eq!(config.http.request_timeout, Duration::from_secs(15));
         assert!(config.http.cors_allowed_origins.is_empty());
+        assert!(!config.cheat_code_enabled);
     }
 
     #[test]
@@ -239,12 +242,14 @@ mod tests {
                 "CORS_ALLOWED_ORIGINS",
                 "http://localhost:5173, https://masoi.example",
             ),
+            ("CHEAT_CODE_ENABLED", "true"),
         ])
         .expect("config hợp lệ");
 
         assert_eq!(config.socket_addr().to_string(), "0.0.0.0:3000");
         assert_eq!(config.log_format, LogFormat::Json);
         assert!(config.database.run_migrations);
+        assert!(config.cheat_code_enabled);
         assert_eq!(
             config.http.cors_allowed_origins,
             ["http://localhost:5173", "https://masoi.example"]
@@ -261,6 +266,7 @@ mod tests {
             ("HTTP_REQUEST_TIMEOUT_SECS", "0"),
             ("CORS_ALLOWED_ORIGINS", "*"),
             ("CORS_ALLOWED_ORIGINS", "http://localhost:5173/"),
+            ("CHEAT_CODE_ENABLED", "yes"),
         ] {
             let err = config_from(&[DB, (key, value)]).unwrap_err();
             assert!(

@@ -13,6 +13,7 @@ use crate::domain::{
         Credentials, LeaveOutcome, Lobby, LobbyActionError, LobbyError, Nickname, RoomInfo,
         RoomStatus,
     },
+    secret::{SecretMode, SecretRun},
 };
 
 use super::{
@@ -86,6 +87,7 @@ pub(super) fn spawn(
     registry: RoomRegistry,
     timeouts: RealtimeTimeouts,
     archive: Option<GameArchive>,
+    cheat_code: bool,
 ) -> RoomHandle {
     let (sender, receiver) = mpsc::channel(COMMAND_BUFFER);
     let room = Room {
@@ -100,6 +102,7 @@ pub(super) fn spawn(
         chat_cooldown: timeouts.chat_cooldown,
         last_chats: HashMap::new(),
         archive,
+        cheat_code,
         idle_deadline: Some(Instant::now() + timeouts.room_idle),
     };
     tokio::spawn(room.run(receiver, registry));
@@ -123,6 +126,7 @@ struct Room {
     chat_cooldown: Duration,
     last_chats: HashMap<PlayerId, Instant>,
     archive: Option<GameArchive>,
+    cheat_code: bool,
     idle_deadline: Option<Instant>,
 }
 
@@ -137,6 +141,7 @@ enum Effect {
     Left(LeaveOutcome),
     Game(Vec<Cutscene>),
     Chat(ChatPhrase),
+    PrivateState,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -319,6 +324,8 @@ impl Room {
     }
 
     fn act(&mut self, actor: PlayerId, req_id: Option<String>, action: RoomAction) -> Flow {
+        let lens = view::viewer_lens(&self.view_context(), actor);
+        let action = action.map_players(|id| lens.real(id));
         let effect = match self.apply(actor, action) {
             Ok(effect) => effect,
             Err(error) => {
@@ -343,10 +350,11 @@ impl Room {
             }
             Effect::Game(cutscenes) => self.after_game_change(&cutscenes),
             Effect::Chat(phrase) => {
-                self.broadcast(&ServerMessage::Chat {
-                    player_id: actor.as_uuid(),
-                    phrase,
-                });
+                self.send_chat(actor, phrase);
+                return Flow::Continue;
+            }
+            Effect::PrivateState => {
+                self.send_state_to(actor);
                 return Flow::Continue;
             }
         }
@@ -374,9 +382,36 @@ impl Room {
             }
             RoomAction::Leave => Ok(Effect::Left(self.lobby.leave(actor)?)),
             RoomAction::StartGame => {
-                let game = self.lobby.start_game(actor, &mut rng)?;
+                let settings = self.lobby.settings();
+                let drawn = if settings.secret_mode() {
+                    settings.secret_pool().draw(&mut rng)
+                } else {
+                    None
+                };
+                let mut game = if drawn == Some(SecretMode::LoneAlpha) {
+                    self.lobby.start_lone_alpha_game(actor, &mut rng)?
+                } else {
+                    self.lobby.start_game(actor, &mut rng)?
+                };
                 tracing::info!(room = %self.lobby.code(), "bắt đầu ván");
-                self.game = Some(GameSession::start(game, self.game_second));
+                let secret = drawn.map(|mode| {
+                    let seated: Vec<(PlayerId, &str)> = game
+                        .seats()
+                        .iter()
+                        .filter_map(|seat| {
+                            self.lobby
+                                .members()
+                                .iter()
+                                .find(|member| member.id == seat.id)
+                                .map(|member| (seat.id, member.nickname.as_str()))
+                        })
+                        .collect();
+                    SecretRun::for_mode(mode, &seated, &mut rng)
+                });
+                if matches!(secret, Some(SecretRun::Spin)) {
+                    game.enable_spin_mode();
+                }
+                self.game = Some(GameSession::start(game, self.game_second).with_secret(secret));
                 self.film = None;
                 Ok(Effect::Game(Vec::new()))
             }
@@ -396,6 +431,11 @@ impl Room {
                 session
                     .game_mut()
                     .submit_night_action(actor, night_action)?;
+                Ok(Effect::Game(session.after_command(&mut rng)))
+            }
+            RoomAction::Spin => {
+                let session = self.running_session()?;
+                session.game_mut().spin_night_action(actor, &mut rng)?;
                 Ok(Effect::Game(session.after_command(&mut rng)))
             }
             RoomAction::Vote(target) => {
@@ -460,6 +500,13 @@ impl Room {
                     session.remember_chat(actor, phrase);
                 }
                 Ok(Effect::Chat(phrase))
+            }
+            RoomAction::PickRole(role) => {
+                if !self.cheat_code {
+                    return Err(LobbyActionError::InvalidTarget.into());
+                }
+                self.lobby.pick_role(actor, role)?;
+                Ok(Effect::PrivateState)
             }
         }
     }
@@ -638,16 +685,43 @@ impl Room {
         }
     }
 
+    fn view_context(&self) -> ViewContext<'_> {
+        ViewContext {
+            lobby: &self.lobby,
+            game: self.game.as_ref(),
+            version: self.version,
+            server_time: Utc::now(),
+            cheat_code: self.cheat_code,
+        }
+    }
+
+    fn send_chat(&self, sender: PlayerId, phrase: ChatPhrase) {
+        let context = self.view_context();
+        for (&player, connection) in &self.connections {
+            let lens = view::viewer_lens(&context, player);
+            let message = ServerMessage::Chat {
+                player_id: lens.show(sender).as_uuid(),
+                phrase,
+            };
+            let _ = connection
+                .outbound
+                .try_send(Outbound::Text(message.to_text()));
+        }
+    }
+
+    fn send_state_to(&mut self, player: PlayerId) {
+        self.version += 1;
+        let state = view::room_state(&self.view_context(), player, |id| {
+            self.connections.contains_key(&id)
+        });
+        self.send_to(player, &ServerMessage::State(Box::new(state)));
+    }
+
     fn broadcast_state(&mut self) {
         loop {
             self.sync_pause();
             self.version += 1;
-            let context = ViewContext {
-                lobby: &self.lobby,
-                game: self.game.as_ref(),
-                version: self.version,
-                server_time: Utc::now(),
-            };
+            let context = self.view_context();
             let stalled: Vec<PlayerId> = self
                 .connections
                 .iter()
@@ -718,6 +792,8 @@ fn game_error_code(error: &GameError) -> ErrorCode {
         | GameError::CharmCount { .. }
         | GameError::AlreadyCharmed
         | GameError::DetectiveTargetsMustDiffer
-        | GameError::HexTargetIsWolf => ErrorCode::InvalidTarget,
+        | GameError::HexTargetIsWolf
+        | GameError::BiteCount { .. }
+        | GameError::BiteTargetsMustDiffer => ErrorCode::InvalidTarget,
     }
 }
