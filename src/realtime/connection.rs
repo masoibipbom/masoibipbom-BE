@@ -205,6 +205,9 @@ impl Connection {
     }
 
     async fn close(&mut self, reason: CloseReason) {
+        if !self.send(&ServerMessage::closing(reason)).await {
+            return;
+        }
         let frame = CloseFrame {
             code: reason.code(),
             reason: Utf8Bytes::from_static(reason.reason()),

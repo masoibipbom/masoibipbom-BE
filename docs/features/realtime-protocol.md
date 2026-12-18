@@ -287,6 +287,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | `ack` | `{req_id}` | Lệnh hợp lệ đã được nhận |
 | `error` | `{req_id?, code, message}` | Lệnh bị từ chối, kết nối vẫn giữ |
 | `pong` | — | Trả lời `ping` |
+| `closing` | `{code, reason}` | Server sắp đóng kết nối này. Luôn là message cuối, gửi ngay trước close frame, cùng mã và lý do (bảng *Mã đóng kết nối* bên dưới). Thêm ngày 2026-12-18, xem ghi chú dưới bảng |
 
 **Danh sách `cutscene.id`:** `night_falls`, `dawn_no_death`, `dawn_deaths`, `lynch`, `no_lynch`, `hunter_shot`, `cupid_pair`, `lover_died`, `holy_water`, `win_werewolves`, `win_village`, `win_lovers`, `win_fool`, `win_piper`, `win_headhunter`, `no_winner`. `holy_water` phát khi Mục Sư vẩy nước thánh, trúng hay trượt đều như nhau. `win_piper` phát khi Kẻ thổi sáo thắng. `win_headhunter` phát khi làng treo cổ đúng mục tiêu của Thợ săn người còn sống, sau `lynch` và các cutscene chết theo. `win_fool` phát khi Gã hề bị treo cổ, sau `lynch` (và `lover_died` nếu có người chết theo). `no_winner` phát khi ván kết thúc không ai thắng, kể cả do `end_game` (anh trai chốt ngày 2026-12-14). Mô tả từng video và prompt để tạo bằng AI: [cutscene-prompt.md](../cutscene-prompt.md).
 
@@ -351,6 +352,8 @@ Các số trong `update_settings` vượt quá kiểu dữ liệu (ví dụ `max
 | 4004 | `room_closed` | Về màn hình chính |
 | 4005 | `unsupported_protocol_version` | Yêu cầu tải lại trang |
 | 4006 | `left`: chính người này vừa gửi `leave` (anh trai chốt ngày 2026-12-14) | Xóa token, về màn hình chính, **không** tự kết nối lại |
+
+**Message `closing` trước khi đóng** (anh trai chốt ngày 2026-12-18): trên server production (Render), close frame do server gửi không tới được client, trong khi text frame vẫn tới. Đã đo ngày 2026-12-18 bằng cả client Node lẫn .NET: sau `leave` và sau `auth` sai đều không nhận được mã đóng; chạy server ở máy thì nhận đúng. Chưa rõ nguyên nhân phía Render. Vì vậy mọi lần server chủ động đóng (`Connection::close` trong [connection.rs](../../src/realtime/connection.rs)) đều gửi trước `{"type":"closing","data":{"code":4006,"reason":"left"}}` với mã và lý do giống close frame. Client nên xử lý `closing` như khi nhận close frame cùng mã, rồi tự đóng socket, không chờ close frame. Gửi `closing` thất bại thì server bỏ qua close frame vì kết nối đã hỏng.
 
 Các trường hợp đóng khác (mất mạng, server khởi động lại, mã 1000 `heartbeat_timeout`, mã 1013 `try_again_later`): client tự kết nối lại theo backoff (1s, 2s, 4s… tối đa 15s) rồi gửi lại `auth` bằng token cũ. Nếu upgrade trả 404 thì phòng không còn (ví dụ server đã khởi động lại, phòng trong RAM bị mất): client về màn hình chính.
 

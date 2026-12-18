@@ -138,15 +138,32 @@ pub async fn wait_state(socket: &mut Socket, accept: impl Fn(&Value) -> bool) ->
 }
 
 pub async fn expect_close(socket: &mut Socket) -> (u16, String) {
+    let mut announced = None;
     loop {
         let message = timeout(WAIT, socket.next())
             .await
             .expect("không chờ quá lâu")
             .expect("server gửi close frame trước khi ngắt")
             .expect("đọc được frame");
-        if let Message::Close(frame) = message {
-            let frame = frame.expect("có mã đóng");
-            return (u16::from(frame.code), frame.reason.as_str().to_owned());
+        match message {
+            Message::Text(text) => {
+                let value: Value = serde_json::from_str(text.as_str()).expect("JSON");
+                if value["type"] == "closing" {
+                    announced = Some(value["data"].clone());
+                }
+            }
+            Message::Close(frame) => {
+                let frame = frame.expect("có mã đóng");
+                let code = u16::from(frame.code);
+                let reason = frame.reason.as_str().to_owned();
+                assert_eq!(
+                    announced,
+                    Some(json!({"code": code, "reason": reason})),
+                    "server phải gửi `closing` cùng mã trước close frame"
+                );
+                return (code, reason);
+            }
+            _ => {}
         }
     }
 }
