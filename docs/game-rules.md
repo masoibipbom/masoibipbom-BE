@@ -277,7 +277,7 @@ Lộ trình anh trai chốt ngày 2026-12-14:
 
 - `PlayerId` bọc UUID: [player.rs](../src/domain/game/player.rs).
 - Trạng thái ván `Game` trong [state.rs](../src/domain/game/state.rs):
-  - `Game::start(players, settings, rng)` kiểm tra bộ vai bằng `role_setup`, xáo vai bằng `rand`, rồi vào pha xem vai. `players` chỉ gồm người chơi (không có quản trò đứng ngoài), theo thứ tự ghế, không trùng nhau; bên gọi phải bảo đảm điều này.
+  - `Game::start(players, picks, settings, rng)` kiểm tra bộ vai bằng `role_setup`, rút trước lá cho các lựa chọn hợp lệ trong `picks` (cheat code `j97`, xem [cheat-code.md](features/cheat-code.md); không có lựa chọn thì truyền `&[]`), xáo phần còn lại bằng `rand`, rồi vào pha xem vai. `players` chỉ gồm người chơi (không có quản trò đứng ngoài), theo thứ tự ghế, không trùng nhau; bên gọi phải bảo đảm điều này.
   - `phase()` trả pha hiện tại; `Phase::kind()` khớp `phase.kind` của giao thức (trừ `lobby`, thuộc phòng chứ không thuộc ván).
   - Đọc trạng thái: vai, còn sống, người yêu, bình thuốc Phù thủy, người Bảo vệ đêm trước, kết quả soi, `last_deaths` (người chết ở lần công bố gần nhất).
 - Bộ máy pha trong [flow.rs](../src/domain/game/flow.rs). Bộ máy luật **không có đồng hồ**: lớp realtime (M3) giữ đồng hồ và gọi các hàm sau.

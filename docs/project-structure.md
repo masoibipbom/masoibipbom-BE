@@ -33,7 +33,7 @@
 │   │   │   └── night.rs       #     các bước đêm, prompt, thao tác giả, tổng kết đêm
 │   │   ├── face.rs            #   FacePhoto, Face: ảnh mặt JPEG của người chơi
 │   │   ├── history.rs         #   GameRecord: bản ghi ván đã kết thúc để lưu DB
-│   │   └── lobby.rs           #   Nickname, RoomCode, PlayerToken, Lobby (thành viên, ảnh mặt, kick, rời, nhượng host, bắt đầu/kết thúc ván)
+│   │   └── lobby.rs           #   Nickname, RoomCode, PlayerToken, Lobby (thành viên, ảnh mặt, kick, rời, nhượng host, chọn vai cheat j97, bắt đầu/kết thúc ván)
 │   ├── repository/            # SQL, nhận impl PgExecutor
 │   │   └── games.rs           #   ghi games, game_players, game_events
 │   ├── service/               # logic nhiều bước quanh DB
@@ -56,6 +56,7 @@
 │   ├── common/ws_client.rs    # client WebSocket cho test: TestServer, send, next_of, wait_state
 │   ├── http.rs                # test HTTP không cần DB
 │   ├── faces.rs               # test HTTP ảnh mặt người chơi, không cần DB
+│   ├── cheat_code.rs          # test WebSocket cheat code j97, không cần DB
 │   ├── ws.rs                  # test WebSocket lobby trên server thật, không cần DB
 │   ├── game.rs                # nhiều client giả chơi trọn ván với đồng hồ chạy nhanh, không cần DB
 │   ├── health_db.rs           # test với PostgreSQL thật (#[ignore] mặc định)
@@ -92,7 +93,7 @@ flowchart LR
 
 1. `main` nạp `.env` (nếu có), gọi `Config::from_env()`. Thiếu hoặc sai biến thì dừng với thông báo, không in giá trị.
 2. `telemetry::init` đăng ký subscriber theo `LOG_FORMAT` và `RUST_LOG`.
-3. `server::run` kết nối DB (fail fast), chạy migration nếu `DATABASE_RUN_MIGRATIONS=true`, mở task ghi lịch sử ván (`service::history::spawn_writer`) và tạo `RoomRegistry::with_archive` nối vào task đó, dựng router, bind `APP_HOST:APP_PORT`.
+3. `server::run` kết nối DB (fail fast), chạy migration nếu `DATABASE_RUN_MIGRATIONS=true`, mở task ghi lịch sử ván (`service::history::spawn_writer`) và tạo `RoomRegistry::with_archive` nối vào task đó (kèm `with_cheat_code` theo `CHEAT_CODE_ENABLED`), dựng router, bind `APP_HOST:APP_PORT`.
 4. Khi nhận Ctrl+C hoặc SIGTERM: ngừng nhận kết nối mới, chờ request đang chạy, dừng task ghi lịch sử, đóng pool. Các phòng trong RAM và bản ghi lịch sử chưa ghi xong mất theo tiến trình.
 
 ## Luồng một request

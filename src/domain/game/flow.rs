@@ -523,7 +523,8 @@ mod tests {
     fn role_reveal_waits_for_everyone_then_night_falls() {
         let players: Vec<PlayerId> = (0..5).map(|_| PlayerId::generate()).collect();
         let mut rng = rng();
-        let mut game = Game::start(&players, RoomSettings::default(), &mut rng).expect("hợp lệ");
+        let mut game =
+            Game::start(&players, &[], RoomSettings::default(), &mut rng).expect("hợp lệ");
         assert_eq!(
             game.cast_vote(players[0], None),
             Err(GameError::InvalidPhase)

@@ -5,11 +5,16 @@ use uuid::Uuid;
 use crate::domain::game::{
     night::{CHARMS_PER_NIGHT, DETECTIVE_TARGETS, NightAction},
     player::PlayerId,
-    role::RoleTogglesPatch,
+    role::{Role, RoleTogglesPatch},
     settings::{ModeratorMode, RolesPatch, SettingsPatch},
 };
 
-use super::{chat::ChatPhrase, film::FilmView, game::Cutscene, view::StateView};
+use super::{
+    chat::ChatPhrase,
+    film::FilmView,
+    game::Cutscene,
+    view::{RoleView, StateView},
+};
 
 pub const PROTOCOL_VERSION: u64 = 1;
 pub const MAX_TEXT_BYTES: usize = 4 * 1024;
@@ -48,6 +53,7 @@ pub enum RoomAction {
     EndGame,
     VoteResume,
     Chat(ChatPhrase),
+    PickRole(Option<Role>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -236,6 +242,13 @@ struct TargetsData {
 #[serde(deny_unknown_fields)]
 struct ChatData {
     phrase: ChatPhrase,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+struct PickRoleData {
+    role: Option<RoleView>,
 }
 
 #[derive(Deserialize)]
@@ -480,6 +493,10 @@ pub fn parse(text: &str) -> Result<ClientRequest, Rejected> {
             let chat: ChatData = required(data).map_err(&reject)?;
             ClientCommand::Room(RoomAction::Chat(chat.phrase))
         }
+        "pick_role" => {
+            let pick: PickRoleData = required(data).map_err(&reject)?;
+            ClientCommand::Room(RoomAction::PickRole(pick.role.map(Role::from)))
+        }
         other => return Err(reject(format!("không hỗ trợ lệnh `{other}`"))),
     };
 
@@ -602,6 +619,7 @@ mod tests {
         EndGame,
         VoteResume,
         Chat(ChatData),
+        PickRole(PickRoleData),
     }
 
     fn parse_value(value: Value) -> Result<ClientRequest, Rejected> {
@@ -816,6 +834,16 @@ mod tests {
                 }),
                 room(RoomAction::Chat(ChatPhrase::TrustMe)),
             ),
+            (
+                ClientMessage::PickRole(PickRoleData {
+                    role: Some(RoleView::AlphaWolf),
+                }),
+                room(RoomAction::PickRole(Some(Role::AlphaWolf))),
+            ),
+            (
+                ClientMessage::PickRole(PickRoleData { role: None }),
+                room(RoomAction::PickRole(None)),
+            ),
         ];
         for (message, expected) in cases {
             let text = serde_json::to_string(&message).expect("serialize được");
@@ -898,6 +926,8 @@ mod tests {
             json!({"type": "chat"}).to_string(),
             json!({"type": "chat", "data": {"phrase": "tự gõ"}}).to_string(),
             json!({"type": "chat", "data": {"phrase": "agree", "text": "tự gõ"}}).to_string(),
+            json!({"type": "pick_role"}).to_string(),
+            json!({"type": "pick_role", "data": {"role": "god"}}).to_string(),
             json!({"type": "ping", "req_id": "x".repeat(MAX_REQ_ID_CHARS + 1)}).to_string(),
         ];
         for text in cases {

@@ -107,6 +107,7 @@ impl Session {
 #[derive(Clone)]
 pub struct RoomRegistry {
     inner: Arc<Inner>,
+    cheat_code: bool,
 }
 
 struct Inner {
@@ -156,7 +157,13 @@ impl RoomRegistry {
                 timeouts,
                 archive,
             }),
+            cheat_code: false,
         }
+    }
+
+    pub fn with_cheat_code(mut self, enabled: bool) -> Self {
+        self.cheat_code = enabled;
+        self
     }
 
     pub fn timeouts(&self) -> RealtimeTimeouts {
@@ -177,6 +184,7 @@ impl RoomRegistry {
             self.clone(),
             self.inner.timeouts,
             self.inner.archive.clone(),
+            self.cheat_code,
         );
         rooms.insert(code.clone(), handle);
         Ok((code, credentials))

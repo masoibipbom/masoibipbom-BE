@@ -272,6 +272,16 @@ pub struct RolePreview {
     pub valid: bool,
 }
 
+impl RolePreview {
+    pub fn contains(&self, role: Role) -> bool {
+        match role {
+            Role::Werewolf => self.wolves > self.specials.wolf_count(),
+            Role::Villager => self.villagers > 0,
+            special => self.specials.enabled().any(|enabled| enabled == special),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RoleSetup {
     pub wolves: u8,
@@ -468,6 +478,34 @@ mod tests {
         );
         let setup = settings.role_setup(6).expect("hợp lệ");
         assert_eq!(setup.villagers, 1);
+    }
+
+    #[test]
+    fn preview_contains_only_roles_in_the_deck() {
+        let settings = RoomSettings::default();
+        let five = settings.preview(5);
+        assert!(five.contains(Role::Werewolf));
+        assert!(five.contains(Role::Villager));
+        assert!(five.contains(Role::Seer));
+        assert!(!five.contains(Role::Witch));
+        assert!(!five.contains(Role::Piper));
+        assert!(settings.preview(6).contains(Role::Witch));
+
+        let mut alpha_only = RoomSettings::default();
+        let patch = SettingsPatch {
+            roles: Some(RolesPatch::Custom(RoleTogglesPatch {
+                alpha_wolf: Some(true),
+                ..RoleTogglesPatch::default()
+            })),
+            ..SettingsPatch::default()
+        };
+        alpha_only.apply(patch, 5).expect("hợp lệ");
+        let preview = alpha_only.preview(5);
+        assert!(preview.contains(Role::AlphaWolf));
+        assert!(
+            !preview.contains(Role::Werewolf),
+            "Sói duy nhất là Sói Đầu Đàn"
+        );
     }
 
     #[test]

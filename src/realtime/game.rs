@@ -513,6 +513,7 @@ mod tests {
         let players: Vec<PlayerId> = (0..5).map(|_| PlayerId::generate()).collect();
         let game = Game::start(
             &players,
+            &[],
             RoomSettings::default(),
             &mut StdRng::seed_from_u64(3),
         )

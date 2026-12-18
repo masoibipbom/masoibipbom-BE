@@ -17,6 +17,7 @@ Backend cho game **Ma Sói Bịp Bợm**, viết bằng Rust: Axum 0.8, SQLx 0.9
   - [Cuốn phim sự thật](docs/features/truth-film.md): gửi toàn bộ diễn biến thật khi hết ván
   - [Health check](docs/features/health-check.md): `/health/live`, `/health/ready`
   - [Lịch sử ván](docs/features/game-history.md): lưu ván đã kết thúc vào PostgreSQL
+  - [Cheat code j97](docs/features/cheat-code.md): tên có `j97` được chọn vai và thấy vai mọi người, bật bằng `CHEAT_CODE_ENABLED`
 - [Hướng dẫn cho AI agent và quy ước dự án](AGENTS.md)
 
 ## 1. Cài đặt môi trường

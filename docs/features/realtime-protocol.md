@@ -152,7 +152,8 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
       "trap_target": null,            // chỉ Thợ săn quái thú: người đang có bẫy
       "trap_outcome": null,           // chỉ Thợ săn quái thú: killed_wolf | blocked_kill
       "headhunter": null              // chỉ Thợ săn người: {"target": "…", "joined_village": false}
-    }
+    },
+    "cheat": null                     // chỉ người cheat j97: {"picked_role": "seer" | null}, xem cheat-code.md
   },
   "phase": {
     "kind": "night",                  // lobby | role_reveal | night | dawn | discussion | vote | game_over
@@ -173,7 +174,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
     "targets": ["…", "…"],
     "submitted": false
   },
-  "moderator": null                   // chỉ quản trò đứng ngoài, xem mục M3.1
+  "moderator": null                   // chỉ quản trò đứng ngoài (và người cheat j97), xem mục M3.1
 }
 ```
 
@@ -184,6 +185,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
   - Người đó đã chết và phòng bật `reveal_role_on_death`.
   - Người xem là quản trò đứng ngoài.
   - Ván đã kết thúc.
+  - Người xem là người cheat `j97` khi server bật `CHEAT_CODE_ENABLED` ([cheat-code.md](cheat-code.md)).
 - `lover_id` không bao giờ bị lộ khi người đó chết, kể cả khi bật lộ vai.
 - `role` có thể là `werewolf`, `villager`, `seer`, `guard`, `witch`, `hunter`, `cupid`, `half_wolf`, `fool`, `traitor`, `bear_tamer`, `elder`, `piper`, `beast_hunter`, `headhunter`, `detective`, `wolf_shaman`, `alpha_wolf`, `priest`. `players[].turned` đi cùng `players[].role`: chỉ có thể `true` khi `role` đang hiện là `half_wolf`, còn lại luôn `false`, nên không lộ việc hóa Sói khi vai còn bị ẩn. Luật Bán sói, Gã hề (`fool`), Kẻ phản bội (`traitor`), Người nuôi gấu (`bear_tamer`), Già làng (`elder`), Kẻ thổi sáo (`piper`), Thợ săn quái thú (`beast_hunter`), Thợ săn người (`headhunter`), Thám tử (`detective`), Sói Pháp Sư (`wolf_shaman`) và Sói Đầu Đàn (`alpha_wolf`): [game-rules.md](../game-rules.md).
 - **Thao tác giả:** ở mỗi bước đêm, mọi người còn sống đều nhận `prompt` có cùng cấu trúc. Người không có vai thực hiện bước đó nhận `"action": "decoy"`, với nội dung "chọn người bạn nghi ngờ". Kết quả chỉ dùng để công bố `phase.suspects` ([village-hunch.md](village-hunch.md)) và cho phim cuối ván ([truth-film.md](truth-film.md)).
@@ -211,6 +213,7 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
 | `transfer_host` | `{player_id}` | Chủ phòng, dùng được mọi lúc, trừ chế độ `host_spectates` khi đang trong ván (trả `invalid_phase`). Chỉ nhượng được cho người khác **đang kết nối**; người đang rớt mạng trả `invalid_target` (anh trai chốt ngày 2026-12-14) |
 | `start_game` | — | Chủ phòng. Cần ít nhất 5 người chơi, không tính quản trò đứng ngoài, và bộ vai phải hợp lệ |
 | `return_to_lobby` | — | Chủ phòng, sau khi ván kết thúc, để chơi ván mới |
+| `pick_role` | `{role}` | Người cheat `j97`, chỉ ở lobby. Chọn trước vai của mình, `role: null` để hủy. Chỉ người gửi nhận `ack` và `state`. Chi tiết: [cheat-code.md](cheat-code.md) |
 
 ### Trong ván
 
@@ -357,7 +360,7 @@ Phần này mô tả đúng mã hiện tại: [src/realtime/](../../src/realtime
 
 **Thứ tự phản hồi.** Lệnh hợp lệ: `ack` trước, sau đó `state` mới cho mọi người đang kết nối. Riêng `chat` không kèm `state`: sau `ack` là message `chat` cho mọi người. Lệnh bị từ chối: chỉ người gửi nhận `error`, không ai nhận `state`. `ack` không có `req_id` khi client không gửi `req_id` (`{"type":"ack","data":{}}`). `pong` không kèm `req_id`.
 
-**`state` ở lobby.** `phase.kind = "lobby"`; `night`, `step`, `deadline_at`, `votes`, `result` là `null`; `last_deaths`, `holy_water_deaths` và `suspects` là `[]`; `bear_growl` và `powers_lost` là `false`. `prompt`, `room.paused`, `you.role`, `you.lover_id`, `you.knowledge` và `players[].role` là `null`; `alive` luôn `true`. `players[].is_spectator` là `true` với chủ phòng khi `moderator_mode = host_spectates`. Mọi thay đổi (người vào phòng qua HTTP, kết nối, mất kết nối, lệnh lobby) đều tăng `version` một đơn vị cho cả phòng. Token không bao giờ xuất hiện trong `state`.
+**`state` ở lobby.** `phase.kind = "lobby"`; `night`, `step`, `deadline_at`, `votes`, `result` là `null`; `last_deaths`, `holy_water_deaths` và `suspects` là `[]`; `bear_growl` và `powers_lost` là `false`. `prompt`, `room.paused`, `you.role`, `you.lover_id`, `you.knowledge` và `players[].role` là `null`; `alive` luôn `true`. `players[].is_spectator` là `true` với chủ phòng khi `moderator_mode = host_spectates`. Mọi thay đổi (người vào phòng qua HTTP, kết nối, mất kết nối, lệnh lobby) đều tăng `version` một đơn vị cho cả phòng. Riêng `pick_role` cũng tăng `version` nhưng chỉ gửi `state` cho người gửi lệnh ([cheat-code.md](cheat-code.md)). Token không bao giờ xuất hiện trong `state`.
 
 **Lệnh không tồn tại.** `type` không có trong giao thức trả `bad_message` "không hỗ trợ lệnh".
 
@@ -465,7 +468,7 @@ Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh 
   - `discussion`, Mục Sư: còn sống, còn năng lực và chưa dùng thì nhận `{"action":"priest_splash","targets":[…],"submitted":false}`; dùng rồi thì `null`. `targets` là mọi người còn sống trừ mình. FE cũng **không** được hiện nhãn "cần thao tác".
   - `discussion`, vai khác: chỉ Sói Pháp Sư còn sống nhận `{"action":"shaman_hex","targets":[…],"submitted":…}`, `targets` chỉ gồm người yểm được. Người khác nhận `null`. Vì ban ngày chỉ Sói Pháp Sư và Mục Sư có prompt, FE **không** được hiện nhãn "cần thao tác" cho prompt này, để người ngồi cạnh không đoán ra vai.
   - `dawn`, `game_over`: `null`.
-- `moderator`: chỉ có giá trị khi đang có ván và người xem là chủ phòng ở chế độ `host_spectates` (anh trai chốt nội dung, Claude chọn hình dạng). Các chế độ khác luôn `null`.
+- `moderator`: chỉ có giá trị khi đang có ván và người xem là chủ phòng ở chế độ `host_spectates` (anh trai chốt nội dung, Claude chọn hình dạng), hoặc người cheat `j97` ([cheat-code.md](cheat-code.md)). Các trường hợp khác luôn `null`.
 
 ```jsonc
 "moderator": {

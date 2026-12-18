@@ -86,6 +86,7 @@ pub(super) fn spawn(
     registry: RoomRegistry,
     timeouts: RealtimeTimeouts,
     archive: Option<GameArchive>,
+    cheat_code: bool,
 ) -> RoomHandle {
     let (sender, receiver) = mpsc::channel(COMMAND_BUFFER);
     let room = Room {
@@ -100,6 +101,7 @@ pub(super) fn spawn(
         chat_cooldown: timeouts.chat_cooldown,
         last_chats: HashMap::new(),
         archive,
+        cheat_code,
         idle_deadline: Some(Instant::now() + timeouts.room_idle),
     };
     tokio::spawn(room.run(receiver, registry));
@@ -123,6 +125,7 @@ struct Room {
     chat_cooldown: Duration,
     last_chats: HashMap<PlayerId, Instant>,
     archive: Option<GameArchive>,
+    cheat_code: bool,
     idle_deadline: Option<Instant>,
 }
 
@@ -137,6 +140,7 @@ enum Effect {
     Left(LeaveOutcome),
     Game(Vec<Cutscene>),
     Chat(ChatPhrase),
+    PrivateState,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -349,6 +353,10 @@ impl Room {
                 });
                 return Flow::Continue;
             }
+            Effect::PrivateState => {
+                self.send_state_to(actor);
+                return Flow::Continue;
+            }
         }
         self.broadcast_state();
         Flow::Continue
@@ -460,6 +468,13 @@ impl Room {
                     session.remember_chat(actor, phrase);
                 }
                 Ok(Effect::Chat(phrase))
+            }
+            RoomAction::PickRole(role) => {
+                if !self.cheat_code {
+                    return Err(LobbyActionError::InvalidTarget.into());
+                }
+                self.lobby.pick_role(actor, role)?;
+                Ok(Effect::PrivateState)
             }
         }
     }
@@ -638,16 +653,29 @@ impl Room {
         }
     }
 
+    fn view_context(&self) -> ViewContext<'_> {
+        ViewContext {
+            lobby: &self.lobby,
+            game: self.game.as_ref(),
+            version: self.version,
+            server_time: Utc::now(),
+            cheat_code: self.cheat_code,
+        }
+    }
+
+    fn send_state_to(&mut self, player: PlayerId) {
+        self.version += 1;
+        let state = view::room_state(&self.view_context(), player, |id| {
+            self.connections.contains_key(&id)
+        });
+        self.send_to(player, &ServerMessage::State(Box::new(state)));
+    }
+
     fn broadcast_state(&mut self) {
         loop {
             self.sync_pause();
             self.version += 1;
-            let context = ViewContext {
-                lobby: &self.lobby,
-                game: self.game.as_ref(),
-                version: self.version,
-                server_time: Utc::now(),
-            };
+            let context = self.view_context();
             let stalled: Vec<PlayerId> = self
                 .connections
                 .iter()

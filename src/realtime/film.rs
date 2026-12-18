@@ -525,7 +525,7 @@ mod tests {
         };
         settings.apply(patch, 6).expect("hợp lệ");
         let game =
-            Game::start(&players, settings, &mut StdRng::seed_from_u64(4)).expect("đủ người");
+            Game::start(&players, &[], settings, &mut StdRng::seed_from_u64(4)).expect("đủ người");
         let target = game.headhunter().expect("có mục tiêu").target;
         let mut session = GameSession::start(game, std::time::Duration::from_secs(1));
         session.remember_chat(players[0], ChatPhrase::TrustMe);

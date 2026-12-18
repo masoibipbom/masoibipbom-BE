@@ -23,6 +23,12 @@ pub struct Seat {
     pub charmed: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RolePick {
+    pub player: PlayerId,
+    pub role: Role,
+}
+
 pub const ALPHA_WOLF_BITE_VOTES: u32 = 2;
 
 impl Seat {
@@ -202,6 +208,7 @@ pub struct Game {
 impl Game {
     pub fn start<R>(
         players: &[PlayerId],
+        picks: &[RolePick],
         settings: RoomSettings,
         rng: &mut R,
     ) -> Result<Self, GameError>
@@ -210,11 +217,30 @@ impl Game {
     {
         let count = u8::try_from(players.len()).unwrap_or(u8::MAX);
         let mut deck = settings.role_setup(count)?.deck();
+        let mut granted: Vec<RolePick> = Vec::new();
+        for pick in picks {
+            let eligible = players.contains(&pick.player)
+                && !granted.iter().any(|done| done.player == pick.player);
+            if !eligible {
+                continue;
+            }
+            if let Some(index) = deck.iter().position(|&role| role == pick.role) {
+                deck.swap_remove(index);
+                granted.push(*pick);
+            }
+        }
         deck.shuffle(rng);
+        let mut rest = deck.into_iter();
         let seats = players
             .iter()
-            .zip(deck)
-            .map(|(&id, role)| Seat::new(id, role))
+            .filter_map(|&id| {
+                granted
+                    .iter()
+                    .find(|pick| pick.player == id)
+                    .map(|pick| pick.role)
+                    .or_else(|| rest.next())
+                    .map(|role| Seat::new(id, role))
+            })
             .collect();
         let mut game = Self::with_seats(settings, seats);
         game.assign_headhunter_target(rng);
@@ -472,7 +498,7 @@ mod tests {
         let settings = RoomSettings::default();
         let players = ids(9);
         let mut rng = StdRng::seed_from_u64(7);
-        let game = Game::start(&players, settings, &mut rng).expect("9 người hợp lệ");
+        let game = Game::start(&players, &[], settings, &mut rng).expect("9 người hợp lệ");
 
         let mut dealt: Vec<Role> = game.seats().iter().map(|seat| seat.role).collect();
         let mut expected = settings.role_setup(9).expect("hợp lệ").deck();
@@ -490,7 +516,7 @@ mod tests {
         let players = ids(15);
         let deal = |seed| {
             let mut rng = StdRng::seed_from_u64(seed);
-            Game::start(&players, RoomSettings::default(), &mut rng)
+            Game::start(&players, &[], RoomSettings::default(), &mut rng)
                 .expect("hợp lệ")
                 .seats()
                 .iter()
@@ -504,11 +530,88 @@ mod tests {
         );
     }
 
+    fn dealt(game: &Game) -> Vec<Role> {
+        let mut roles: Vec<Role> = game.seats().iter().map(|seat| seat.role).collect();
+        roles.sort();
+        roles
+    }
+
+    #[test]
+    fn picked_roles_are_dealt_to_their_players_without_changing_the_deck() {
+        let settings = RoomSettings::default();
+        let players = ids(9);
+        let picks = [
+            RolePick {
+                player: players[3],
+                role: Role::Seer,
+            },
+            RolePick {
+                player: players[0],
+                role: Role::Werewolf,
+            },
+        ];
+        let mut expected = settings.role_setup(9).expect("hợp lệ").deck();
+        expected.sort();
+        for seed in 0..50 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let game = Game::start(&players, &picks, settings, &mut rng).expect("hợp lệ");
+            assert_eq!(game.role_of(players[3]), Some(Role::Seer));
+            assert_eq!(game.role_of(players[0]), Some(Role::Werewolf));
+            assert_eq!(dealt(&game), expected);
+        }
+    }
+
+    #[test]
+    fn earlier_pick_wins_the_only_card_and_later_pick_is_dealt_randomly() {
+        let players = ids(9);
+        let picks = [
+            RolePick {
+                player: players[1],
+                role: Role::Witch,
+            },
+            RolePick {
+                player: players[2],
+                role: Role::Witch,
+            },
+        ];
+        for seed in 0..50 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let game =
+                Game::start(&players, &picks, RoomSettings::default(), &mut rng).expect("hợp lệ");
+            assert_eq!(game.role_of(players[1]), Some(Role::Witch));
+            assert_ne!(game.role_of(players[2]), Some(Role::Witch));
+        }
+    }
+
+    #[test]
+    fn picks_outside_the_deck_or_the_table_are_ignored() {
+        let settings = RoomSettings::default();
+        let players = ids(5);
+        let outsider = PlayerId::generate();
+        let picks = [
+            RolePick {
+                player: players[0],
+                role: Role::Piper,
+            },
+            RolePick {
+                player: outsider,
+                role: Role::Seer,
+            },
+        ];
+        let mut expected = settings.role_setup(5).expect("hợp lệ").deck();
+        expected.sort();
+        let mut rng = StdRng::seed_from_u64(9);
+        let game = Game::start(&players, &picks, settings, &mut rng).expect("hợp lệ");
+        assert_ne!(game.role_of(players[0]), Some(Role::Piper));
+        assert_eq!(game.seat(outsider), None);
+        assert_eq!(dealt(&game), expected);
+    }
+
     #[test]
     fn start_rejects_invalid_setup() {
         let mut rng = StdRng::seed_from_u64(1);
         assert_eq!(
-            Game::start(&ids(4), RoomSettings::default(), &mut rng).map(|_| ()),
+            Game::start(&ids(4), &[], RoomSettings::default(), &mut rng).map(|_| ()),
             Err(GameError::NotEnoughPlayers { min: 5, players: 4 })
         );
     }
@@ -516,7 +619,7 @@ mod tests {
     #[test]
     fn start_begins_with_role_reveal() {
         let mut rng = StdRng::seed_from_u64(3);
-        let game = Game::start(&ids(9), RoomSettings::default(), &mut rng).expect("hợp lệ");
+        let game = Game::start(&ids(9), &[], RoomSettings::default(), &mut rng).expect("hợp lệ");
         assert_eq!(game.phase().kind(), PhaseKind::RoleReveal);
     }
 
@@ -594,7 +697,8 @@ mod tests {
     #[test]
     fn no_target_is_picked_without_a_headhunter() {
         let mut rng = StdRng::seed_from_u64(3);
-        let mut game = Game::start(&ids(9), RoomSettings::default(), &mut rng).expect("hợp lệ");
+        let mut game =
+            Game::start(&ids(9), &[], RoomSettings::default(), &mut rng).expect("hợp lệ");
         assert_eq!(game.headhunter(), None);
         assert!(game.take_log().is_empty());
     }

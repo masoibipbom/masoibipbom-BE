@@ -8,8 +8,9 @@ use super::{
     game::{
         GameError,
         player::PlayerId,
+        role::Role,
         settings::{RoomSettings, SettingsPatch},
-        state::Game,
+        state::{Game, RolePick},
     },
 };
 
@@ -18,6 +19,7 @@ pub struct Nickname(String);
 
 impl Nickname {
     pub const MAX_CHARS: usize = 10;
+    pub const CHEAT_CODE: &str = "j97";
 
     pub fn parse(raw: &str) -> Result<Self, ValidationError> {
         let nickname = raw.trim();
@@ -38,6 +40,10 @@ impl Nickname {
 
     pub fn same_as(&self, other: &Self) -> bool {
         self.0.to_lowercase() == other.0.to_lowercase()
+    }
+
+    pub fn has_cheat_code(&self) -> bool {
+        self.0.to_lowercase().contains(Self::CHEAT_CODE)
     }
 }
 
@@ -171,6 +177,7 @@ pub struct Lobby {
     settings: RoomSettings,
     status: RoomStatus,
     face_revisions: u32,
+    role_picks: Vec<RolePick>,
 }
 
 impl Lobby {
@@ -187,6 +194,7 @@ impl Lobby {
             settings: RoomSettings::default(),
             status: RoomStatus::Lobby,
             face_revisions: 0,
+            role_picks: Vec::new(),
         };
         (lobby, credentials)
     }
@@ -286,9 +294,50 @@ impl Lobby {
             .map(|member| member.id)
             .filter(|&id| !self.is_spectator(id))
             .collect();
-        let game = Game::start(&players, self.settings, rng).map_err(LobbyActionError::Rules)?;
+        let game = Game::start(&players, &self.role_picks, self.settings, rng)
+            .map_err(LobbyActionError::Rules)?;
         self.status = RoomStatus::InGame;
+        self.role_picks.clear();
         Ok(game)
+    }
+
+    pub fn has_cheat_code(&self, id: PlayerId) -> bool {
+        self.members
+            .iter()
+            .any(|member| member.id == id && member.nickname.has_cheat_code())
+    }
+
+    pub fn picked_role(&self, id: PlayerId) -> Option<Role> {
+        self.role_picks
+            .iter()
+            .find(|pick| pick.player == id)
+            .map(|pick| pick.role)
+    }
+
+    pub fn pick_role(
+        &mut self,
+        actor: PlayerId,
+        role: Option<Role>,
+    ) -> Result<(), LobbyActionError> {
+        if self.status != RoomStatus::Lobby {
+            return Err(LobbyActionError::InvalidPhase);
+        }
+        if !self.has_cheat_code(actor) || self.is_spectator(actor) {
+            return Err(LobbyActionError::InvalidTarget);
+        }
+        if let Some(role) = role
+            && !self.settings.preview(self.player_count()).contains(role)
+        {
+            return Err(LobbyActionError::InvalidTarget);
+        }
+        self.forget_pick(actor);
+        if let Some(role) = role {
+            self.role_picks.push(RolePick {
+                player: actor,
+                role,
+            });
+        }
+        Ok(())
     }
 
     pub fn finish_game(&mut self) {
@@ -317,6 +366,7 @@ impl Lobby {
             .position(target)
             .ok_or(LobbyActionError::InvalidTarget)?;
         self.members.remove(index);
+        self.forget_pick(target);
         Ok(())
     }
 
@@ -346,6 +396,7 @@ impl Lobby {
             .position(actor)
             .ok_or(LobbyActionError::InvalidTarget)?;
         self.members.remove(index);
+        self.forget_pick(actor);
         match self.members.first() {
             None => Ok(LeaveOutcome::RoomEmpty),
             Some(earliest) => {
@@ -396,6 +447,10 @@ impl Lobby {
             return Err(LobbyActionError::InvalidPhase);
         }
         Ok(())
+    }
+
+    fn forget_pick(&mut self, id: PlayerId) {
+        self.role_picks.retain(|pick| pick.player != id);
     }
 
     fn position(&self, id: PlayerId) -> Option<usize> {
@@ -463,6 +518,98 @@ mod tests {
     fn nickname_comparison_ignores_case() {
         assert!(nick("Đức").same_as(&nick("đỨC")));
         assert!(!nick("An").same_as(&nick("Ân")));
+    }
+
+    #[test]
+    fn cheat_code_is_found_anywhere_in_nickname_ignoring_case() {
+        for name in ["Phatj97", "phj97at", "J97", "xxJ97yy"] {
+            assert!(nick(name).has_cheat_code(), "{name}");
+        }
+        for name in ["Phat", "j 97", "j9", "97j"] {
+            assert!(!nick(name).has_cheat_code(), "{name}");
+        }
+    }
+
+    #[test]
+    fn only_cheaters_pick_roles_from_the_deck_in_lobby() {
+        let (mut lobby, host, guests) = lobby_with_guests(&["Bìnhj97", "Chi", "Dũng", "Em"]);
+        let cheater = guests[0].player_id;
+        assert!(lobby.has_cheat_code(cheater));
+        assert!(!lobby.has_cheat_code(host.player_id));
+
+        assert_eq!(
+            lobby.pick_role(host.player_id, Some(Role::Seer)),
+            Err(LobbyActionError::InvalidTarget)
+        );
+        assert_eq!(
+            lobby.pick_role(cheater, Some(Role::Witch)),
+            Err(LobbyActionError::InvalidTarget),
+            "5 người thì bộ gợi ý chưa có Phù thủy"
+        );
+        lobby.pick_role(cheater, Some(Role::Seer)).expect("hợp lệ");
+        assert_eq!(lobby.picked_role(cheater), Some(Role::Seer));
+        lobby.pick_role(cheater, None).expect("hủy được");
+        assert_eq!(lobby.picked_role(cheater), None);
+
+        lobby.status = RoomStatus::InGame;
+        assert_eq!(
+            lobby.pick_role(cheater, Some(Role::Seer)),
+            Err(LobbyActionError::InvalidPhase)
+        );
+    }
+
+    #[test]
+    fn spectating_host_cannot_pick_a_role() {
+        let mut rng = StdRng::seed_from_u64(6);
+        let code = RoomCode::random(&mut rng);
+        let (mut lobby, host) = Lobby::create(code, nick("Anj97"), &mut rng);
+        lobby
+            .pick_role(host.player_id, Some(Role::Seer))
+            .expect("hợp lệ");
+        let spectate = SettingsPatch {
+            moderator_mode: Some(ModeratorMode::HostSpectates),
+            ..SettingsPatch::default()
+        };
+        lobby
+            .update_settings(host.player_id, spectate)
+            .expect("hợp lệ");
+        assert_eq!(
+            lobby.pick_role(host.player_id, Some(Role::Guard)),
+            Err(LobbyActionError::InvalidTarget)
+        );
+    }
+
+    #[test]
+    fn picked_role_is_dealt_then_cleared_after_start() {
+        let (mut lobby, host, guests) = lobby_with_guests(&["Bìnhj97", "Chi", "Dũng", "Em"]);
+        let cheater = guests[0].player_id;
+        lobby
+            .pick_role(cheater, Some(Role::Werewolf))
+            .expect("hợp lệ");
+        let mut rng = StdRng::seed_from_u64(21);
+        let game = lobby
+            .start_game(host.player_id, &mut rng)
+            .expect("đủ 5 người");
+        assert_eq!(game.role_of(cheater), Some(Role::Werewolf));
+        assert_eq!(lobby.picked_role(cheater), None);
+    }
+
+    #[test]
+    fn leaving_or_being_kicked_forgets_the_pick() {
+        let (mut lobby, host, guests) = lobby_with_guests(&["Bìnhj97", "Chij97"]);
+        lobby
+            .pick_role(guests[0].player_id, Some(Role::Seer))
+            .expect("hợp lệ");
+        lobby
+            .pick_role(guests[1].player_id, Some(Role::Guard))
+            .expect("hợp lệ");
+        lobby
+            .kick(host.player_id, guests[0].player_id)
+            .expect("kick được");
+        lobby.leave(guests[1].player_id).expect("rời được");
+        assert_eq!(lobby.picked_role(guests[0].player_id), None);
+        assert_eq!(lobby.picked_role(guests[1].player_id), None);
+        assert!(lobby.role_picks.is_empty());
     }
 
     #[test]
