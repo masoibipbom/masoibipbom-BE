@@ -2,11 +2,14 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::domain::game::{
-    night::{CHARMS_PER_NIGHT, DETECTIVE_TARGETS, NightAction},
-    player::PlayerId,
-    role::{Role, RoleTogglesPatch},
-    settings::{ModeratorMode, RolesPatch, SettingsPatch},
+use crate::domain::{
+    game::{
+        night::{CHARMS_PER_NIGHT, DETECTIVE_TARGETS, NightAction},
+        player::PlayerId,
+        role::{Role, RoleTogglesPatch},
+        settings::{ModeratorMode, RolesPatch, SettingsPatch},
+    },
+    secret::SecretPoolPatch,
 };
 
 use super::{
@@ -304,7 +307,17 @@ struct SettingsData {
     reveal_role_on_death: Option<bool>,
     witch_sees_bite_after_save: Option<bool>,
     announce_suspects: Option<bool>,
+    secret_mode: Option<bool>,
+    secret_pool: Option<SecretPoolData>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize, ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields = nullable))]
+#[serde(deny_unknown_fields)]
+struct SecretPoolData {
     shuffle_names: Option<bool>,
+    fake_names: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -595,7 +608,11 @@ impl From<SettingsData> for SettingsPatch {
             reveal_role_on_death: data.reveal_role_on_death,
             witch_sees_bite_after_save: data.witch_sees_bite_after_save,
             announce_suspects: data.announce_suspects,
-            shuffle_names: data.shuffle_names,
+            secret_mode: data.secret_mode,
+            secret_pool: data.secret_pool.map(|pool| SecretPoolPatch {
+                shuffle_names: pool.shuffle_names,
+                fake_names: pool.fake_names,
+            }),
         }
     }
 }
@@ -704,7 +721,11 @@ mod tests {
                     reveal_role_on_death: Some(true),
                     witch_sees_bite_after_save: None,
                     announce_suspects: Some(false),
-                    shuffle_names: Some(true),
+                    secret_mode: Some(true),
+                    secret_pool: Some(SecretPoolData {
+                        shuffle_names: None,
+                        fake_names: Some(false),
+                    }),
                 }),
                 room(RoomAction::UpdateSettings(SettingsPatch {
                     max_players: Some(9),
@@ -735,7 +756,11 @@ mod tests {
                     reveal_role_on_death: Some(true),
                     witch_sees_bite_after_save: None,
                     announce_suspects: Some(false),
-                    shuffle_names: Some(true),
+                    secret_mode: Some(true),
+                    secret_pool: Some(SecretPoolPatch {
+                        shuffle_names: None,
+                        fake_names: Some(false),
+                    }),
                 })),
             ),
             (
@@ -750,7 +775,8 @@ mod tests {
                     reveal_role_on_death: None,
                     witch_sees_bite_after_save: None,
                     announce_suspects: None,
-                    shuffle_names: None,
+                    secret_mode: None,
+                    secret_pool: None,
                 }),
                 room(RoomAction::UpdateSettings(SettingsPatch {
                     roles: Some(RolesPatch::Suggested),
@@ -1052,6 +1078,29 @@ mod tests {
         let rejected = parse_value(json!({"type": "kick", "req_id": "k-1", "data": {}}))
             .expect_err("thiếu player_id");
         assert_eq!(rejected.req_id.as_deref(), Some("k-1"));
+    }
+
+    #[test]
+    fn parses_secret_settings_and_rejects_unknown_modes() {
+        let patch = settings_patch(json!({"secret_pool": {"shuffle_names": false}}));
+        assert_eq!(patch.secret_mode, None);
+        assert_eq!(
+            patch.secret_pool,
+            Some(SecretPoolPatch {
+                shuffle_names: Some(false),
+                fake_names: None,
+            })
+        );
+        for data in [
+            json!({"secret_pool": {"fake_names": true, "x": true}}),
+            json!({"shuffle_names": true}),
+            json!({"secret_mode": "on"}),
+        ] {
+            assert!(
+                parse_value(json!({"type": "update_settings", "data": data})).is_err(),
+                "{data}"
+            );
+        }
     }
 
     #[test]

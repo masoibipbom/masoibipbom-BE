@@ -13,7 +13,6 @@ use super::{
     film::{FilmChat, FilmPlayer, FilmView, MAX_FILM_CHATS},
 };
 use crate::domain::{
-    disguise::Disguise,
     game::{
         GameError,
         flow::{GameEvent, ROLE_REVEAL_SECS},
@@ -22,6 +21,7 @@ use crate::domain::{
     },
     history::{EndReason, GameId, GameRecord, GameTimeline, LoggedEntry},
     lobby::{Nickname, RoomCode},
+    secret::SecretRun,
 };
 
 pub const DAWN_HOLD_SECS: u32 = 5;
@@ -179,7 +179,7 @@ pub struct GameSession {
     ended_by: EndReason,
     journal: Vec<LoggedEntry>,
     chats: VecDeque<FilmChat>,
-    disguise: Option<Disguise>,
+    secret: Option<SecretRun>,
 }
 
 impl GameSession {
@@ -196,19 +196,19 @@ impl GameSession {
             ended_by: EndReason::Rules,
             journal: Vec::new(),
             chats: VecDeque::new(),
-            disguise: None,
+            secret: None,
         };
         session.apply_events(&[]);
         session
     }
 
-    pub fn with_disguise(mut self, disguise: Disguise) -> Self {
-        self.disguise = Some(disguise);
+    pub fn with_secret(mut self, secret: Option<SecretRun>) -> Self {
+        self.secret = secret;
         self
     }
 
-    pub fn disguise(&self) -> Option<&Disguise> {
-        self.disguise.as_ref()
+    pub fn secret(&self) -> Option<&SecretRun> {
+        self.secret.as_ref()
     }
 
     pub fn game(&self) -> &Game {

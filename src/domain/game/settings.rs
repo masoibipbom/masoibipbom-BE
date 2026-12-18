@@ -4,6 +4,7 @@ use super::{
     GameError,
     role::{Role, RoleToggles, RoleTogglesPatch},
 };
+use crate::domain::secret::{SecretPool, SecretPoolPatch};
 
 pub const MIN_PLAYERS: u8 = 5;
 pub const MAX_PLAYERS: u8 = 15;
@@ -47,7 +48,8 @@ pub struct SettingsPatch {
     pub reveal_role_on_death: Option<bool>,
     pub witch_sees_bite_after_save: Option<bool>,
     pub announce_suspects: Option<bool>,
-    pub shuffle_names: Option<bool>,
+    pub secret_mode: Option<bool>,
+    pub secret_pool: Option<SecretPoolPatch>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,7 +64,8 @@ pub struct RoomSettings {
     reveal_role_on_death: bool,
     witch_sees_bite_after_save: bool,
     announce_suspects: bool,
-    shuffle_names: bool,
+    secret_mode: bool,
+    secret_pool: SecretPool,
 }
 
 impl Default for RoomSettings {
@@ -78,7 +81,8 @@ impl Default for RoomSettings {
             reveal_role_on_death: false,
             witch_sees_bite_after_save: true,
             announce_suspects: true,
-            shuffle_names: false,
+            secret_mode: false,
+            secret_pool: SecretPool::all(),
         }
     }
 }
@@ -138,8 +142,12 @@ impl RoomSettings {
         self.announce_suspects
     }
 
-    pub fn shuffle_names(&self) -> bool {
-        self.shuffle_names
+    pub fn secret_mode(&self) -> bool {
+        self.secret_mode
+    }
+
+    pub fn secret_pool(&self) -> SecretPool {
+        self.secret_pool
     }
 
     pub fn player_count(&self, members: u8) -> u8 {
@@ -184,8 +192,17 @@ impl RoomSettings {
         if let Some(value) = patch.announce_suspects {
             next.announce_suspects = value;
         }
-        if let Some(value) = patch.shuffle_names {
-            next.shuffle_names = value;
+        if let Some(pool) = patch.secret_pool {
+            next.secret_pool = pool.apply_to(next.secret_pool);
+        }
+        if let Some(value) = patch.secret_mode {
+            next.secret_mode = value;
+            if value && patch.secret_pool.is_none() && next.secret_pool.is_empty() {
+                next.secret_pool = SecretPool::all();
+            }
+        }
+        if next.secret_pool.is_empty() {
+            next.secret_mode = false;
         }
 
         let players = next.player_count(members);
@@ -630,7 +647,8 @@ mod tests {
             announce_suspects: Some(false),
             roles: None,
             wolves: Some(7),
-            shuffle_names: Some(true),
+            secret_mode: Some(true),
+            secret_pool: None,
         };
         settings.apply(patch, 5).expect("hợp lệ");
         assert_eq!(settings.max_players(), 5);
@@ -642,7 +660,8 @@ mod tests {
         assert!(settings.reveal_role_on_death());
         assert!(!settings.witch_sees_bite_after_save());
         assert!(!settings.announce_suspects());
-        assert!(settings.shuffle_names());
+        assert!(settings.secret_mode());
+        assert_eq!(settings.secret_pool(), SecretPool::all());
     }
 
     #[test]
@@ -678,9 +697,53 @@ mod tests {
 
     #[test]
     fn extra_rules_are_on_by_default() {
-        assert!(!RoomSettings::default().shuffle_names());
+        assert!(!RoomSettings::default().secret_mode());
+        assert_eq!(RoomSettings::default().secret_pool(), SecretPool::all());
         assert!(RoomSettings::default().witch_sees_bite_after_save());
         assert!(RoomSettings::default().announce_suspects());
+    }
+
+    fn secret(mode: Option<bool>, shuffle: Option<bool>, fake: Option<bool>) -> SettingsPatch {
+        let pool = (shuffle.is_some() || fake.is_some()).then_some(SecretPoolPatch {
+            shuffle_names: shuffle,
+            fake_names: fake,
+        });
+        SettingsPatch {
+            secret_mode: mode,
+            secret_pool: pool,
+            ..SettingsPatch::default()
+        }
+    }
+
+    #[test]
+    fn turning_off_the_last_secret_mode_turns_secret_mode_off() {
+        let mut settings = RoomSettings::default();
+        settings
+            .apply(secret(Some(true), None, Some(false)), 5)
+            .expect("hợp lệ");
+        assert!(settings.secret_mode());
+        settings
+            .apply(secret(None, Some(false), None), 5)
+            .expect("hợp lệ");
+        assert!(!settings.secret_mode());
+        assert!(settings.secret_pool().is_empty());
+    }
+
+    #[test]
+    fn turning_secret_mode_on_with_an_empty_pool_refills_the_pool() {
+        let mut settings = RoomSettings::default();
+        settings
+            .apply(secret(None, Some(false), Some(false)), 5)
+            .expect("hợp lệ");
+        settings.apply(secret(Some(true), None, None), 5).expect("hợp lệ");
+        assert!(settings.secret_mode());
+        assert_eq!(settings.secret_pool(), SecretPool::all());
+
+        let mut settings = RoomSettings::default();
+        settings
+            .apply(secret(Some(true), Some(false), Some(false)), 5)
+            .expect("hợp lệ");
+        assert!(!settings.secret_mode(), "tắt hết mode cùng lúc thì túi mù tắt");
     }
 
     #[test]
