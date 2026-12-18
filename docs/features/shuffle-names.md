@@ -1,6 +1,6 @@
 # Tráo tên
 
-> **Trạng thái (2026-12-18):** backend đã triển khai, FE chưa làm. Kế hoạch và các quyết định gốc: [plans/shuffle-names.md](../plans/shuffle-names.md). Từ chiều 2026-12-18, tráo tên là một mode của [Secret mode (túi mù)](secret-mode.md), không còn bật riêng được.
+> **Trạng thái (2026-12-18):** backend đã triển khai; FE đã code ngày 2026-12-18 (chưa chơi thử với BE thật, chưa thử trên iPhone). Kế hoạch và các quyết định gốc: [plans/shuffle-names.md](../plans/shuffle-names.md). Từ chiều 2026-12-18, tráo tên là một mode của [Secret mode (túi mù)](secret-mode.md), không còn bật riêng được.
 
 ## Mục đích
 

@@ -1,6 +1,6 @@
 # Kế hoạch: mode Sói Đầu Đàn đơn độc (túi mù)
 
-> **Trạng thái (2026-12-18): backend đã triển khai, FE chưa làm.** Tài liệu tính năng: [lone-alpha-mode.md](../features/lone-alpha-mode.md). Luật ở mục *Luật đã chốt* do anh trai chốt ngày 2026-12-18. Mục *Đề xuất đã duyệt* do Claude Opus 5.5 đề xuất, anh trai duyệt hết cùng ngày. Mục *Thiết kế dự kiến* và *Kiểm thử dự kiến* giữ lại để đối chiếu; tên thật trong mã xem ở tài liệu tính năng.
+> **Trạng thái (2026-12-18): backend đã triển khai; FE đã code ngày 2026-12-18, chưa chơi thử với BE thật.** Tài liệu tính năng: [lone-alpha-mode.md](../features/lone-alpha-mode.md). Luật ở mục *Luật đã chốt* do anh trai chốt ngày 2026-12-18. Mục *Đề xuất đã duyệt* do Claude Opus 5.5 đề xuất, anh trai duyệt hết cùng ngày. Mục *Thiết kế dự kiến* và *Kiểm thử dự kiến* giữ lại để đối chiếu; tên thật trong mã xem ở tài liệu tính năng.
 
 Mô tả gốc anh trai đưa: thêm một chế độ là tất cả dân làng, chỉ có 1 Mục Sư và 1 Sói Đầu Đàn. Sói một đêm được cắn 2 người.
 

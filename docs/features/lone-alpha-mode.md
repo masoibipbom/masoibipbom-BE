@@ -1,6 +1,6 @@
 # Mode Sói Đầu Đàn đơn độc
 
-> **Trạng thái (2026-12-18):** backend đã triển khai, FE chưa làm. Kế hoạch và các quyết định gốc: [plans/lone-alpha-mode.md](../plans/lone-alpha-mode.md).
+> **Trạng thái (2026-12-18):** backend đã triển khai; FE đã code ngày 2026-12-18 (chưa chơi thử với BE thật, chưa thử trên iPhone). Kế hoạch và các quyết định gốc: [plans/lone-alpha-mode.md](../plans/lone-alpha-mode.md).
 
 ## Mục đích
 

@@ -1,6 +1,6 @@
 # Cheat code "j97"
 
-> **Trạng thái (2026-12-18):** backend đã triển khai, FE chưa làm. Kế hoạch và các quyết định gốc: [plans/cheat-code-j97.md](../plans/cheat-code-j97.md).
+> **Trạng thái (2026-12-18):** backend đã triển khai; FE đã code ngày 2026-12-18 (chưa chơi thử với BE thật, chưa thử trên iPhone). Kế hoạch và các quyết định gốc: [plans/cheat-code-j97.md](../plans/cheat-code-j97.md).
 
 ## Mục đích
 

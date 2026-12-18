@@ -1,6 +1,6 @@
 # Kế hoạch: cheat code "j97"
 
-> **Trạng thái (2026-12-18): BE đã code xong, chưa commit; FE chưa làm.** Anh trai chốt luật và duyệt cả 6 đề xuất ngày 2026-12-18. Hành vi đang áp dụng nằm ở [cheat-code.md](../features/cheat-code.md); file này chỉ giữ lại quyết định gốc.
+> **Trạng thái (2026-12-18): BE đã code xong và commit; FE đã code ngày 2026-12-18, chưa chơi thử với BE thật.** Anh trai chốt luật và duyệt cả 6 đề xuất ngày 2026-12-18. Hành vi đang áp dụng nằm ở [cheat-code.md](../features/cheat-code.md); file này chỉ giữ lại quyết định gốc.
 
 Mô tả gốc anh trai đưa: tên có chữ "j97" (ví dụ `Phatj97`, `phj97at`) thì bật cheat code: xem được vai của mọi người và được chọn vai chỉ định.
 

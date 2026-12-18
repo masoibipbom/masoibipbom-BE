@@ -1,6 +1,6 @@
 # Kế hoạch: mode vòng quay (túi mù)
 
-> **Trạng thái (2026-12-18): BE đã code xong, chưa commit; FE chưa làm.** Anh trai chốt luật và duyệt cả 9 đề xuất ngày 2026-12-18. Hành vi đang áp dụng nằm ở [spin-mode.md](../features/spin-mode.md); file này chỉ giữ lại quyết định gốc.
+> **Trạng thái (2026-12-18): BE đã code xong và commit; FE đã code ngày 2026-12-18, chưa chơi thử với BE thật.** Anh trai chốt luật và duyệt cả 9 đề xuất ngày 2026-12-18. Hành vi đang áp dụng nằm ở [spin-mode.md](../features/spin-mode.md); file này chỉ giữ lại quyết định gốc.
 
 Mô tả gốc anh trai đưa: thêm mode vòng quay; thay vì tới tối chọn một người để thao tác thì thay bằng spin.
 

@@ -1,6 +1,6 @@
 # Secret mode (túi mù)
 
-> **Trạng thái (2026-12-18):** backend đã triển khai, FE chưa làm. Kế hoạch và các quyết định gốc: [plans/secret-mode.md](../plans/secret-mode.md).
+> **Trạng thái (2026-12-18):** backend đã triển khai; FE đã code ngày 2026-12-18 (chưa chơi thử với BE thật, chưa thử trên iPhone). Kế hoạch và các quyết định gốc: [plans/secret-mode.md](../plans/secret-mode.md).
 
 ## Mục đích
 
