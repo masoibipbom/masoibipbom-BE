@@ -121,6 +121,45 @@ pub enum NightAction {
 }
 
 impl NightAction {
+    pub fn map_players(self, map: impl Fn(PlayerId) -> PlayerId) -> Self {
+        match self {
+            Self::CupidPair { a, b } => Self::CupidPair {
+                a: map(a),
+                b: map(b),
+            },
+            Self::GuardProtect { target } => Self::GuardProtect {
+                target: map(target),
+            },
+            Self::BeastHunterTrap { target } => Self::BeastHunterTrap {
+                target: map(target),
+            },
+            Self::HunterAim { target } => Self::HunterAim {
+                target: map(target),
+            },
+            Self::WolfChoose { target } => Self::WolfChoose {
+                target: map(target),
+            },
+            Self::WitchAct { save, poison } => Self::WitchAct {
+                save,
+                poison: poison.map(&map),
+            },
+            Self::SeerCheck { target } => Self::SeerCheck {
+                target: map(target),
+            },
+            Self::DetectiveCheck { first, second } => Self::DetectiveCheck {
+                first: map(first),
+                second: map(second),
+            },
+            Self::PiperCharm { first, second } => Self::PiperCharm {
+                first: map(first),
+                second: second.map(&map),
+            },
+            Self::Decoy { target } => Self::Decoy {
+                target: map(target),
+            },
+        }
+    }
+
     fn kind(self) -> PromptAction {
         match self {
             Self::CupidPair { .. } => PromptAction::CupidPair,

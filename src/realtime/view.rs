@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::domain::{
+    disguise::Lens,
     game::{
         night::{NightStep, PromptAction},
         player::PlayerId,
@@ -66,6 +67,7 @@ struct SettingsView {
     reveal_role_on_death: bool,
     witch_sees_bite_after_save: bool,
     announce_suspects: bool,
+    shuffle_names: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -392,9 +394,9 @@ pub fn room_state(
     let preview = settings.preview(lobby.player_count());
     let viewer_seat = game.and_then(|game| game.seat(viewer));
     let spectating = game.is_some() && lobby.is_spectator(viewer);
-    let cheating =
-        context.cheat_code && lobby.has_cheat_code(viewer) && !lobby.is_spectator(viewer);
+    let cheating = is_cheating(context, viewer);
     let sees_all = spectating || cheating;
+    let lens = viewer_lens(context, viewer);
 
     StateView {
         version: context.version,
@@ -402,7 +404,7 @@ pub fn room_state(
         room: RoomView {
             code: lobby.code().to_string(),
             status: lobby.status().into(),
-            host_id: lobby.host().as_uuid(),
+            host_id: shown(lens, lobby.host()),
             settings: settings_view(settings, preview.specials),
             role_setup: RoleSetupView {
                 wolves: preview.wolves,
@@ -418,43 +420,17 @@ pub fn room_state(
                         .iter()
                         .map(|member| member.id)
                         .filter(|&id| !is_connected(id))
-                        .map(PlayerId::as_uuid)
+                        .map(|id| shown(lens, id))
                         .collect(),
                     resume_votes: pause
                         .resume_votes()
                         .iter()
-                        .copied()
-                        .map(PlayerId::as_uuid)
+                        .map(|&id| shown(lens, id))
                         .collect(),
                     by_moderator: pause.by_moderator(),
                 }),
         },
-        players: lobby
-            .members()
-            .iter()
-            .enumerate()
-            .map(|(seat_number, member)| {
-                let seat = game.and_then(|game| game.seat(member.id));
-                let visible_seat = match (game, seat) {
-                    (Some(game), Some(seat)) if role_visible(game, viewer, sees_all, seat) => {
-                        Some(seat)
-                    }
-                    _ => None,
-                };
-                PlayerView {
-                    id: member.id.as_uuid(),
-                    nickname: member.nickname.as_str().to_owned(),
-                    seat: seat_number,
-                    connected: is_connected(member.id),
-                    alive: seat.is_none_or(|seat| seat.alive),
-                    is_host: member.id == lobby.host(),
-                    is_spectator: lobby.is_spectator(member.id),
-                    role: visible_seat.map(|seat| seat.role.into()),
-                    turned: visible_seat.is_some_and(|seat| seat.turned),
-                    face: member.face.as_ref().map(|face| face.revision),
-                }
-            })
-            .collect(),
+        players: players_view(lobby, game, viewer, sees_all, lens, &is_connected),
         you: YouView {
             player_id: viewer.as_uuid(),
             role: viewer_seat.map(|seat| seat.role.into()),
@@ -462,23 +438,90 @@ pub fn room_state(
             alive: viewer_seat.is_none_or(|seat| seat.alive),
             lover_id: game
                 .and_then(|game| game.lover_of(viewer))
-                .map(PlayerId::as_uuid),
+                .map(|id| shown(lens, id)),
             knowledge: game
                 .zip(viewer_seat)
-                .map(|(game, seat)| knowledge(game, seat)),
+                .map(|(game, seat)| knowledge(game, seat, lens)),
             cheat: cheating.then(|| CheatView {
                 picked_role: lobby.picked_role(viewer).map(Into::into),
             }),
         },
         phase: match session {
-            Some(session) => phase_view(session, context.server_time),
+            Some(session) => phase_view(session, context.server_time, lens),
             None => lobby_phase(),
         },
         prompt: game
             .zip(viewer_seat)
-            .and_then(|(game, seat)| prompt(game, seat)),
+            .and_then(|(game, seat)| prompt(game, seat, lens)),
         moderator: game.filter(|_| sees_all).map(moderator_view),
     }
+}
+
+pub fn viewer_lens<'a>(context: &ViewContext<'a>, viewer: PlayerId) -> Lens<'a> {
+    let Some(session) = context.game else {
+        return Lens::identity();
+    };
+    let sees_truth = context.lobby.is_spectator(viewer)
+        || is_cheating(context, viewer)
+        || session.game().phase().kind() == PhaseKind::GameOver;
+    match session.disguise() {
+        Some(disguise) if !sees_truth => disguise.lens(viewer),
+        _ => Lens::identity(),
+    }
+}
+
+fn is_cheating(context: &ViewContext<'_>, viewer: PlayerId) -> bool {
+    context.cheat_code
+        && context.lobby.has_cheat_code(viewer)
+        && !context.lobby.is_spectator(viewer)
+}
+
+fn shown(lens: Lens<'_>, id: PlayerId) -> Uuid {
+    lens.show(id).as_uuid()
+}
+
+fn players_view(
+    lobby: &Lobby,
+    game: Option<&Game>,
+    viewer: PlayerId,
+    sees_all: bool,
+    lens: Lens<'_>,
+    is_connected: &impl Fn(PlayerId) -> bool,
+) -> Vec<PlayerView> {
+    let members = lobby.members();
+    let mut players: Vec<PlayerView> = members
+        .iter()
+        .enumerate()
+        .map(|(own_seat, member)| {
+            let alias_id = lens.show(member.id);
+            let (seat_number, alias) = members
+                .iter()
+                .enumerate()
+                .find(|(_, other)| other.id == alias_id)
+                .unwrap_or((own_seat, member));
+            let seat = game.and_then(|game| game.seat(member.id));
+            let visible_seat = match (game, seat) {
+                (Some(game), Some(seat)) if role_visible(game, viewer, sees_all, seat) => {
+                    Some(seat)
+                }
+                _ => None,
+            };
+            PlayerView {
+                id: alias.id.as_uuid(),
+                nickname: alias.nickname.as_str().to_owned(),
+                seat: seat_number,
+                connected: is_connected(member.id),
+                alive: seat.is_none_or(|seat| seat.alive),
+                is_host: member.id == lobby.host(),
+                is_spectator: lobby.is_spectator(member.id),
+                role: visible_seat.map(|seat| seat.role.into()),
+                turned: visible_seat.is_some_and(|seat| seat.turned),
+                face: alias.face.as_ref().map(|face| face.revision),
+            }
+        })
+        .collect();
+    players.sort_by_key(|player| player.seat);
+    players
 }
 
 fn role_visible(game: &Game, viewer: PlayerId, sees_all: bool, seat: &Seat) -> bool {
@@ -488,15 +531,28 @@ fn role_visible(game: &Game, viewer: PlayerId, sees_all: bool, seat: &Seat) -> b
         || (!seat.alive && game.settings().reveal_role_on_death())
 }
 
-fn knowledge(game: &Game, seat: &Seat) -> KnowledgeView {
+fn knowledge(game: &Game, seat: &Seat, lens: Lens<'_>) -> KnowledgeView {
+    let show = |id: PlayerId| shown(lens, id);
     KnowledgeView {
         seer_results: if seat.role == Role::Seer {
-            seer_results(game)
+            game.seer_results()
+                .iter()
+                .map(|&result| SeerResultView {
+                    target: show(result.target),
+                    ..result.into()
+                })
+                .collect()
         } else {
             Vec::new()
         },
         detective_results: if seat.role == Role::Detective {
-            detective_results(game)
+            game.detective_results()
+                .iter()
+                .map(|&result| DetectiveResultView {
+                    targets: result.targets.map(show),
+                    ..result.into()
+                })
+                .collect()
         } else {
             Vec::new()
         },
@@ -504,7 +560,7 @@ fn knowledge(game: &Game, seat: &Seat) -> KnowledgeView {
             game.seats()
                 .iter()
                 .filter(|other| other.is_wolf() && other.id != seat.id)
-                .map(|other| other.id.as_uuid())
+                .map(|other| show(other.id))
                 .collect()
         } else {
             Vec::new()
@@ -513,40 +569,37 @@ fn knowledge(game: &Game, seat: &Seat) -> KnowledgeView {
             game.seats()
                 .iter()
                 .filter(|other| matches!(other.role, Role::WolfShaman | Role::AlphaWolf))
-                .map(|other| (other.id.as_uuid(), other.role.into()))
+                .map(|other| (show(other.id), other.role.into()))
                 .collect()
         } else {
             BTreeMap::new()
         },
-        hexed: game
-            .hexed()
-            .filter(|_| seat.is_wolf())
-            .map(PlayerId::as_uuid),
+        hexed: game.hexed().filter(|_| seat.is_wolf()).map(show),
         witch: (seat.role == Role::Witch).then(|| witch_view(game.witch_potions())),
         guard_last_target: if seat.role == Role::Guard {
-            game.guard_last_target().map(PlayerId::as_uuid)
+            game.guard_last_target().map(show)
         } else {
             None
         },
         cupid_pair: if seat.role == Role::Cupid {
-            game.lovers().map(|pair| pair.map(PlayerId::as_uuid))
+            game.lovers().map(|pair| pair.map(show))
         } else {
             None
         },
         elder_bitten: (seat.role == Role::Elder).then(|| game.elder_bitten()),
         charmed: if seat.charmed || seat.role == Role::Piper {
-            charmed(game)
+            game.charmed().map(show).collect()
         } else {
             Vec::new()
         },
         hunter_target: game
             .hunter_target()
             .filter(|_| seat.role == Role::Hunter)
-            .map(PlayerId::as_uuid),
+            .map(show),
         trap_target: game
             .trap_target()
             .filter(|_| seat.role == Role::BeastHunter)
-            .map(PlayerId::as_uuid),
+            .map(show),
         trap_outcome: game
             .trap_outcome()
             .filter(|_| seat.role == Role::BeastHunter)
@@ -554,16 +607,19 @@ fn knowledge(game: &Game, seat: &Seat) -> KnowledgeView {
         headhunter: game
             .headhunter()
             .filter(|_| seat.role == Role::Headhunter)
-            .map(Into::into),
+            .map(|contract| HeadhunterView {
+                target: show(contract.target),
+                ..contract.into()
+            }),
         holy_water_target: game
             .holy_water_target()
             .filter(|_| seat.role == Role::Priest)
-            .map(PlayerId::as_uuid),
+            .map(show),
     }
 }
 
-fn prompt(game: &Game, seat: &Seat) -> Option<PromptView> {
-    let alive = || game.alive_ids().map(PlayerId::as_uuid);
+fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
+    let show = |id: PlayerId| shown(lens, id);
     match game.phase() {
         Phase::RoleReveal { ready } => Some(PromptView {
             action: PromptActionView::Ready,
@@ -575,15 +631,14 @@ fn prompt(game: &Game, seat: &Seat) -> Option<PromptView> {
         }),
         Phase::Night(_) => game.night_prompt(seat.id).map(|prompt| PromptView {
             action: prompt.action.into(),
-            targets: prompt.targets.into_iter().map(PlayerId::as_uuid).collect(),
+            targets: prompt.targets.into_iter().map(show).collect(),
             submitted: prompt.submitted,
-            bitten_id: (prompt.action == PromptAction::WitchAct)
-                .then(|| prompt.bitten.map(PlayerId::as_uuid)),
+            bitten_id: (prompt.action == PromptAction::WitchAct).then(|| prompt.bitten.map(show)),
             wolf_choices: (prompt.action == PromptAction::WolfChoose).then(|| {
                 prompt
                     .wolf_choices
                     .into_iter()
-                    .map(|(wolf, target)| (wolf.as_uuid(), target.as_uuid()))
+                    .map(|(wolf, target)| (show(wolf), show(target)))
                     .collect()
             }),
             charm_count: prompt.charm_count,
@@ -591,7 +646,7 @@ fn prompt(game: &Game, seat: &Seat) -> Option<PromptView> {
         Phase::Discussion if seat.role == Role::Priest => {
             game.splash_targets(seat.id).map(|targets| PromptView {
                 action: PromptActionView::PriestSplash,
-                targets: targets.into_iter().map(PlayerId::as_uuid).collect(),
+                targets: targets.into_iter().map(show).collect(),
                 submitted: false,
                 bitten_id: None,
                 wolf_choices: None,
@@ -600,7 +655,7 @@ fn prompt(game: &Game, seat: &Seat) -> Option<PromptView> {
         }
         Phase::Discussion => game.hex_prompt(seat.id).map(|prompt| PromptView {
             action: PromptActionView::ShamanHex,
-            targets: prompt.targets.into_iter().map(PlayerId::as_uuid).collect(),
+            targets: prompt.targets.into_iter().map(show).collect(),
             submitted: prompt.submitted,
             bitten_id: None,
             wolf_choices: None,
@@ -608,8 +663,10 @@ fn prompt(game: &Game, seat: &Seat) -> Option<PromptView> {
         }),
         Phase::Vote { votes } if seat.alive => Some(PromptView {
             action: PromptActionView::Vote,
-            targets: alive()
-                .filter(|&target| target != seat.id.as_uuid())
+            targets: game
+                .alive_ids()
+                .filter(|&target| target != seat.id)
+                .map(show)
                 .collect(),
             submitted: votes.contains_key(&seat.id),
             bitten_id: None,
@@ -620,7 +677,8 @@ fn prompt(game: &Game, seat: &Seat) -> Option<PromptView> {
     }
 }
 
-fn phase_view(session: &GameSession, now: DateTime<Utc>) -> PhaseView {
+fn phase_view(session: &GameSession, now: DateTime<Utc>, lens: Lens<'_>) -> PhaseView {
+    let show = |id: PlayerId| shown(lens, id);
     let game = session.game();
     let phase = game.phase();
     PhaseView {
@@ -629,41 +687,21 @@ fn phase_view(session: &GameSession, now: DateTime<Utc>) -> PhaseView {
         step: game.night().map(|night| night.step().into()),
         deadline_at: session.deadline(now).map(timestamp),
         cutscene_until: session.cutscene_until(now).map(timestamp),
-        last_deaths: game
-            .last_deaths()
-            .iter()
-            .copied()
-            .map(PlayerId::as_uuid)
-            .collect(),
-        holy_water_deaths: game
-            .holy_water_deaths()
-            .iter()
-            .copied()
-            .map(PlayerId::as_uuid)
-            .collect(),
-        suspects: game
-            .suspects()
-            .iter()
-            .copied()
-            .map(PlayerId::as_uuid)
-            .collect(),
+        last_deaths: game.last_deaths().iter().copied().map(show).collect(),
+        holy_water_deaths: game.holy_water_deaths().iter().copied().map(show).collect(),
+        suspects: game.suspects().iter().copied().map(show).collect(),
         bear_growl: game.bear_growl(),
         powers_lost: game.powers_lost(),
         votes: game.votes().map(|votes| {
             votes
                 .iter()
-                .map(|(voter, target)| (voter.as_uuid(), target.map(PlayerId::as_uuid)))
+                .map(|(voter, target)| (show(*voter), target.map(show)))
                 .collect()
         }),
         result: match phase {
             Phase::GameOver(result) => Some(ResultView {
                 winner: result.winner.map(Into::into),
-                winners: result
-                    .winners
-                    .iter()
-                    .copied()
-                    .map(PlayerId::as_uuid)
-                    .collect(),
+                winners: result.winners.iter().copied().map(show).collect(),
             }),
             _ => None,
         },
@@ -790,6 +828,7 @@ fn settings_view(settings: &RoomSettings, roles: RoleToggles) -> SettingsView {
         reveal_role_on_death: settings.reveal_role_on_death(),
         witch_sees_bite_after_save: settings.witch_sees_bite_after_save(),
         announce_suspects: settings.announce_suspects(),
+        shuffle_names: settings.shuffle_names(),
     }
 }
 

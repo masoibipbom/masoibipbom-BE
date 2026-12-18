@@ -7,6 +7,7 @@ use tokio::{
 };
 
 use crate::domain::{
+    disguise::Disguise,
     face::FacePhoto,
     game::{GameError, player::PlayerId, settings::ModeratorMode, state::PhaseKind},
     lobby::{
@@ -323,6 +324,8 @@ impl Room {
     }
 
     fn act(&mut self, actor: PlayerId, req_id: Option<String>, action: RoomAction) -> Flow {
+        let lens = view::viewer_lens(&self.view_context(), actor);
+        let action = action.map_players(|id| lens.real(id));
         let effect = match self.apply(actor, action) {
             Ok(effect) => effect,
             Err(error) => {
@@ -347,10 +350,7 @@ impl Room {
             }
             Effect::Game(cutscenes) => self.after_game_change(&cutscenes),
             Effect::Chat(phrase) => {
-                self.broadcast(&ServerMessage::Chat {
-                    player_id: actor.as_uuid(),
-                    phrase,
-                });
+                self.send_chat(actor, phrase);
                 return Flow::Continue;
             }
             Effect::PrivateState => {
@@ -384,7 +384,15 @@ impl Room {
             RoomAction::StartGame => {
                 let game = self.lobby.start_game(actor, &mut rng)?;
                 tracing::info!(room = %self.lobby.code(), "bắt đầu ván");
-                self.game = Some(GameSession::start(game, self.game_second));
+                let disguise = self.lobby.settings().shuffle_names().then(|| {
+                    let seated: Vec<PlayerId> = game.seats().iter().map(|seat| seat.id).collect();
+                    Disguise::generate(&seated, &mut rng)
+                });
+                let session = GameSession::start(game, self.game_second);
+                self.game = Some(match disguise {
+                    Some(disguise) => session.with_disguise(disguise),
+                    None => session,
+                });
                 self.film = None;
                 Ok(Effect::Game(Vec::new()))
             }
@@ -660,6 +668,20 @@ impl Room {
             version: self.version,
             server_time: Utc::now(),
             cheat_code: self.cheat_code,
+        }
+    }
+
+    fn send_chat(&self, sender: PlayerId, phrase: ChatPhrase) {
+        let context = self.view_context();
+        for (&player, connection) in &self.connections {
+            let lens = view::viewer_lens(&context, player);
+            let message = ServerMessage::Chat {
+                player_id: lens.show(sender).as_uuid(),
+                phrase,
+            };
+            let _ = connection
+                .outbound
+                .try_send(Outbound::Text(message.to_text()));
         }
     }
 

@@ -56,6 +56,32 @@ pub enum RoomAction {
     PickRole(Option<Role>),
 }
 
+impl RoomAction {
+    pub fn map_players(self, map: impl Fn(PlayerId) -> PlayerId) -> Self {
+        match self {
+            Self::Kick(target) => Self::Kick(map(target)),
+            Self::TransferHost(target) => Self::TransferHost(map(target)),
+            Self::Night(action) => Self::Night(action.map_players(map)),
+            Self::Vote(target) => Self::Vote(target.map(map)),
+            Self::Hex(target) => Self::Hex(map(target)),
+            Self::Splash(target) => Self::Splash(map(target)),
+            Self::Leave
+            | Self::UpdateSettings(_)
+            | Self::StartGame
+            | Self::ReturnToLobby
+            | Self::Ready
+            | Self::ModSkip
+            | Self::ModExtend(_)
+            | Self::ModPause
+            | Self::ModResume
+            | Self::EndGame
+            | Self::VoteResume
+            | Self::Chat(_)
+            | Self::PickRole(_) => self,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClientRequest {
     pub req_id: Option<String>,
@@ -278,6 +304,7 @@ struct SettingsData {
     reveal_role_on_death: Option<bool>,
     witch_sees_bite_after_save: Option<bool>,
     announce_suspects: Option<bool>,
+    shuffle_names: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -568,6 +595,7 @@ impl From<SettingsData> for SettingsPatch {
             reveal_role_on_death: data.reveal_role_on_death,
             witch_sees_bite_after_save: data.witch_sees_bite_after_save,
             announce_suspects: data.announce_suspects,
+            shuffle_names: data.shuffle_names,
         }
     }
 }
@@ -676,6 +704,7 @@ mod tests {
                     reveal_role_on_death: Some(true),
                     witch_sees_bite_after_save: None,
                     announce_suspects: Some(false),
+                    shuffle_names: Some(true),
                 }),
                 room(RoomAction::UpdateSettings(SettingsPatch {
                     max_players: Some(9),
@@ -706,6 +735,7 @@ mod tests {
                     reveal_role_on_death: Some(true),
                     witch_sees_bite_after_save: None,
                     announce_suspects: Some(false),
+                    shuffle_names: Some(true),
                 })),
             ),
             (
@@ -720,6 +750,7 @@ mod tests {
                     reveal_role_on_death: None,
                     witch_sees_bite_after_save: None,
                     announce_suspects: None,
+                    shuffle_names: None,
                 }),
                 room(RoomAction::UpdateSettings(SettingsPatch {
                     roles: Some(RolesPatch::Suggested),

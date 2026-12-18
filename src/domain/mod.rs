@@ -1,3 +1,4 @@
+pub mod disguise;
 pub mod face;
 pub mod game;
 pub mod history;

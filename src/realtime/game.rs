@@ -13,6 +13,7 @@ use super::{
     film::{FilmChat, FilmPlayer, FilmView, MAX_FILM_CHATS},
 };
 use crate::domain::{
+    disguise::Disguise,
     game::{
         GameError,
         flow::{GameEvent, ROLE_REVEAL_SECS},
@@ -178,6 +179,7 @@ pub struct GameSession {
     ended_by: EndReason,
     journal: Vec<LoggedEntry>,
     chats: VecDeque<FilmChat>,
+    disguise: Option<Disguise>,
 }
 
 impl GameSession {
@@ -194,9 +196,19 @@ impl GameSession {
             ended_by: EndReason::Rules,
             journal: Vec::new(),
             chats: VecDeque::new(),
+            disguise: None,
         };
         session.apply_events(&[]);
         session
+    }
+
+    pub fn with_disguise(mut self, disguise: Disguise) -> Self {
+        self.disguise = Some(disguise);
+        self
+    }
+
+    pub fn disguise(&self) -> Option<&Disguise> {
+        self.disguise.as_ref()
     }
 
     pub fn game(&self) -> &Game {
