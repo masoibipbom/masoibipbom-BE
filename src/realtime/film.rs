@@ -15,7 +15,7 @@ use crate::domain::{
 
 use super::{
     chat::ChatPhrase,
-    view::{DetectiveResultView, RoleView, SeerResultView},
+    view::{DetectiveResultView, RoleView, SecretModeView, SeerResultView},
 };
 
 pub(super) const MAX_FILM_CHATS: usize = 300;
@@ -33,6 +33,7 @@ pub struct FilmChat {
 pub struct FilmView {
     players: Vec<FilmPlayer>,
     entries: Vec<FilmEntry>,
+    secret_mode: Option<SecretModeView>,
 }
 
 #[derive(Debug, Serialize)]
@@ -146,7 +147,16 @@ impl FilmView {
             entries.push((&logged.entry).into());
         }
         entries.extend(pending.map(FilmEntry::from));
-        Self { players, entries }
+        Self {
+            players,
+            entries,
+            secret_mode: None,
+        }
+    }
+
+    pub(super) fn with_secret_mode(mut self, mode: Option<SecretModeView>) -> Self {
+        self.secret_mode = mode;
+        self
     }
 }
 
@@ -384,6 +394,7 @@ mod tests {
             serde_json::to_value(film).expect("serialize được"),
             json!({
                 "players": [],
+                "secret_mode": null,
                 "entries": [{
                     "kind": "night",
                     "night": 2,

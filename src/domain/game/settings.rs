@@ -735,7 +735,9 @@ mod tests {
         settings
             .apply(secret(None, Some(false), Some(false)), 5)
             .expect("hợp lệ");
-        settings.apply(secret(Some(true), None, None), 5).expect("hợp lệ");
+        settings
+            .apply(secret(Some(true), None, None), 5)
+            .expect("hợp lệ");
         assert!(settings.secret_mode());
         assert_eq!(settings.secret_pool(), SecretPool::all());
 
@@ -743,7 +745,10 @@ mod tests {
         settings
             .apply(secret(Some(true), Some(false), Some(false)), 5)
             .expect("hợp lệ");
-        assert!(!settings.secret_mode(), "tắt hết mode cùng lúc thì túi mù tắt");
+        assert!(
+            !settings.secret_mode(),
+            "tắt hết mode cùng lúc thì túi mù tắt"
+        );
     }
 
     #[test]

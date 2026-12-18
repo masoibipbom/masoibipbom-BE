@@ -267,8 +267,7 @@ mod tests {
 
     #[test]
     fn run_follows_the_drawn_mode() {
-        let players: Vec<(PlayerId, &str)> =
-            ids(5).into_iter().map(|id| (id, "Ai")).collect();
+        let players: Vec<(PlayerId, &str)> = ids(5).into_iter().map(|id| (id, "Ai")).collect();
         let mut rng = StdRng::seed_from_u64(9);
         let fake_only = SecretPool {
             shuffle_names: false,

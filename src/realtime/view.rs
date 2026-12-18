@@ -17,6 +17,7 @@ use crate::domain::{
         },
     },
     lobby::{Lobby, RoomStatus},
+    secret::{FakeNames, SecretMode, SecretPool, SecretRun},
 };
 
 use super::game::GameSession;
@@ -67,7 +68,41 @@ struct SettingsView {
     reveal_role_on_death: bool,
     witch_sees_bite_after_save: bool,
     announce_suspects: bool,
+    secret_mode: bool,
+    secret_pool: SecretPoolView,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+struct SecretPoolView {
     shuffle_names: bool,
+    fake_names: bool,
+}
+
+impl From<SecretPool> for SecretPoolView {
+    fn from(pool: SecretPool) -> Self {
+        Self {
+            shuffle_names: pool.shuffle_names,
+            fake_names: pool.fake_names,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub(super) enum SecretModeView {
+    ShuffleNames,
+    FakeNames,
+}
+
+impl From<SecretMode> for SecretModeView {
+    fn from(mode: SecretMode) -> Self {
+        match mode {
+            SecretMode::ShuffleNames => Self::ShuffleNames,
+            SecretMode::FakeNames => Self::FakeNames,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -106,6 +141,7 @@ struct RoleSetupView {
 struct PlayerView {
     id: Uuid,
     nickname: String,
+    real_nickname: Option<String>,
     seat: usize,
     connected: bool,
     alive: bool,
@@ -226,6 +262,7 @@ struct PromptView {
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 struct ModeratorView {
+    secret_mode: Option<SecretModeView>,
     lovers: Option<[Uuid; 2]>,
     witch: WitchView,
     guard_last_target: Option<Uuid>,
@@ -397,6 +434,14 @@ pub fn room_state(
     let cheating = is_cheating(context, viewer);
     let sees_all = spectating || cheating;
     let lens = viewer_lens(context, viewer);
+    let fake_names = session
+        .filter(|session| session.game().phase().kind() != PhaseKind::GameOver)
+        .and_then(GameSession::secret)
+        .and_then(SecretRun::fake_names);
+    let names = NameSource {
+        fake_names,
+        reveal_real: sees_all,
+    };
 
     StateView {
         version: context.version,
@@ -430,7 +475,7 @@ pub fn room_state(
                     by_moderator: pause.by_moderator(),
                 }),
         },
-        players: players_view(lobby, game, viewer, sees_all, lens, &is_connected),
+        players: players_view(lobby, game, viewer, sees_all, lens, names, &is_connected),
         you: YouView {
             player_id: viewer.as_uuid(),
             role: viewer_seat.map(|seat| seat.role.into()),
@@ -453,7 +498,7 @@ pub fn room_state(
         prompt: game
             .zip(viewer_seat)
             .and_then(|(game, seat)| prompt(game, seat, lens)),
-        moderator: game.filter(|_| sees_all).map(moderator_view),
+        moderator: session.filter(|_| sees_all).map(moderator_view),
     }
 }
 
@@ -464,7 +509,7 @@ pub fn viewer_lens<'a>(context: &ViewContext<'a>, viewer: PlayerId) -> Lens<'a> 
     let sees_truth = context.lobby.is_spectator(viewer)
         || is_cheating(context, viewer)
         || session.game().phase().kind() == PhaseKind::GameOver;
-    match session.disguise() {
+    match session.secret().and_then(SecretRun::disguise) {
         Some(disguise) if !sees_truth => disguise.lens(viewer),
         _ => Lens::identity(),
     }
@@ -480,12 +525,19 @@ fn shown(lens: Lens<'_>, id: PlayerId) -> Uuid {
     lens.show(id).as_uuid()
 }
 
+#[derive(Clone, Copy)]
+struct NameSource<'a> {
+    fake_names: Option<&'a FakeNames>,
+    reveal_real: bool,
+}
+
 fn players_view(
     lobby: &Lobby,
     game: Option<&Game>,
     viewer: PlayerId,
     sees_all: bool,
     lens: Lens<'_>,
+    names: NameSource<'_>,
     is_connected: &impl Fn(PlayerId) -> bool,
 ) -> Vec<PlayerView> {
     let members = lobby.members();
@@ -506,9 +558,14 @@ fn players_view(
                 }
                 _ => None,
             };
+            let real_nickname = alias.nickname.as_str().to_owned();
+            let fake_name = names.fake_names.and_then(|fakes| fakes.name_of(alias.id));
             PlayerView {
                 id: alias.id.as_uuid(),
-                nickname: alias.nickname.as_str().to_owned(),
+                nickname: fake_name.map_or_else(|| real_nickname.clone(), str::to_owned),
+                real_nickname: fake_name
+                    .filter(|_| names.reveal_real)
+                    .map(|_| real_nickname),
                 seat: seat_number,
                 connected: is_connected(member.id),
                 alive: seat.is_none_or(|seat| seat.alive),
@@ -725,8 +782,10 @@ fn lobby_phase() -> PhaseView {
     }
 }
 
-fn moderator_view(game: &Game) -> ModeratorView {
+fn moderator_view(session: &GameSession) -> ModeratorView {
+    let game = session.game();
     ModeratorView {
+        secret_mode: session.secret().map(|secret| secret.mode().into()),
         lovers: game.lovers().map(|pair| pair.map(PlayerId::as_uuid)),
         witch: witch_view(game.witch_potions()),
         guard_last_target: game.guard_last_target().map(PlayerId::as_uuid),
@@ -828,7 +887,8 @@ fn settings_view(settings: &RoomSettings, roles: RoleToggles) -> SettingsView {
         reveal_role_on_death: settings.reveal_role_on_death(),
         witch_sees_bite_after_save: settings.witch_sees_bite_after_save(),
         announce_suspects: settings.announce_suspects(),
-        shuffle_names: settings.shuffle_names(),
+        secret_mode: settings.secret_mode(),
+        secret_pool: settings.secret_pool().into(),
     }
 }
 
@@ -1006,13 +1066,13 @@ mod tests {
 
     use super::*;
     use crate::domain::{
-        disguise::Disguise,
         game::{
             night::NightAction,
             role::RoleTogglesPatch,
             settings::{RolesPatch, SettingsPatch},
         },
         lobby::{Credentials, Nickname, RoomCode},
+        secret::{FAKE_NAMES, SecretPoolPatch},
     };
 
     #[test]
@@ -1338,16 +1398,42 @@ mod tests {
         }
     }
 
-    fn disguised_session(lobby: &mut Lobby, host: PlayerId, rng: &mut StdRng) -> GameSession {
-        let shuffle = SettingsPatch {
-            shuffle_names: Some(true),
+    fn secret_session(
+        lobby: &mut Lobby,
+        host: PlayerId,
+        mode: SecretMode,
+        rng: &mut StdRng,
+    ) -> GameSession {
+        let only = |wanted| Some(mode == wanted);
+        let secret = SettingsPatch {
+            secret_mode: Some(true),
+            secret_pool: Some(SecretPoolPatch {
+                shuffle_names: only(SecretMode::ShuffleNames),
+                fake_names: only(SecretMode::FakeNames),
+            }),
             ..SettingsPatch::default()
         };
-        lobby.update_settings(host, shuffle).expect("hợp lệ");
+        lobby.update_settings(host, secret).expect("hợp lệ");
         let game = lobby.start_game(host, rng).expect("đủ người");
-        let seated: Vec<PlayerId> = game.seats().iter().map(|seat| seat.id).collect();
-        let disguise = Disguise::generate(&seated, rng);
-        GameSession::start(game, Duration::from_secs(1)).with_disguise(disguise)
+        let seated: Vec<(PlayerId, &str)> = game
+            .seats()
+            .iter()
+            .map(|seat| {
+                let member = lobby
+                    .members()
+                    .iter()
+                    .find(|member| member.id == seat.id)
+                    .expect("có trong phòng");
+                (seat.id, member.nickname.as_str())
+            })
+            .collect();
+        let run = SecretRun::draw(lobby.settings().secret_pool(), &seated, rng);
+        assert_eq!(run.as_ref().map(SecretRun::mode), Some(mode));
+        GameSession::start(game, Duration::from_secs(1)).with_secret(run)
+    }
+
+    fn disguised_session(lobby: &mut Lobby, host: PlayerId, rng: &mut StdRng) -> GameSession {
+        secret_session(lobby, host, SecretMode::ShuffleNames, rng)
     }
 
     fn host_entry_id(state: &Value) -> Value {
@@ -1408,6 +1494,87 @@ mod tests {
         }
         let player = render(&lobby, Some(&session), members[1].player_id);
         assert_eq!(host_entry_id(&player), json!(host.as_uuid()));
+    }
+
+    fn names_by_id(state: &Value) -> BTreeMap<String, (Value, Value)> {
+        state["players"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .map(|player| {
+                (
+                    player["id"].as_str().expect("id").to_owned(),
+                    (player["nickname"].clone(), player["real_nickname"].clone()),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn fake_names_are_shared_by_everyone_and_only_cheater_sees_real_names() {
+        let (mut lobby, members, mut rng) = lobby_with_cheater();
+        let host = members[0].player_id;
+        let cheater = members[1].player_id;
+        let session = secret_session(&mut lobby, host, SecretMode::FakeNames, &mut rng);
+        let real_names = ["P0", "Phatj97", "P2", "P3", "P4"];
+
+        let players = render_with(&lobby, Some(&session), members[2].player_id, true);
+        let shared = names_by_id(&players);
+        for (nickname, real_nickname) in shared.values() {
+            let nickname = nickname.as_str().expect("tên");
+            assert!(FAKE_NAMES.contains(&nickname), "{nickname}");
+            assert!(!real_names.contains(&nickname));
+            assert_eq!(*real_nickname, Value::Null);
+        }
+        assert_eq!(players["moderator"], Value::Null);
+        for member in &members[3..] {
+            let state = render_with(&lobby, Some(&session), member.player_id, true);
+            assert_eq!(
+                names_by_id(&state),
+                shared,
+                "cả phòng thấy chung một tên giả"
+            );
+        }
+
+        let cheating = render_with(&lobby, Some(&session), cheater, true);
+        assert_eq!(cheating["moderator"]["secret_mode"], "fake_names");
+        for (index, member) in members.iter().enumerate() {
+            let (nickname, real_nickname) =
+                &names_by_id(&cheating)[&member.player_id.as_uuid().to_string()];
+            assert_eq!(*nickname, shared[&member.player_id.as_uuid().to_string()].0);
+            assert_eq!(*real_nickname, json!(real_names[index]));
+        }
+    }
+
+    #[test]
+    fn fake_names_skip_the_spectating_host_and_vanish_at_game_over() {
+        let (mut lobby, members, mut rng) = lobby_of(6);
+        let host = members[0].player_id;
+        let spectate = SettingsPatch {
+            moderator_mode: Some(ModeratorMode::HostSpectates),
+            ..SettingsPatch::default()
+        };
+        lobby.update_settings(host, spectate).expect("hợp lệ");
+        let mut session = secret_session(&mut lobby, host, SecretMode::FakeNames, &mut rng);
+        let host_key = host.as_uuid().to_string();
+
+        let moderator = render(&lobby, Some(&session), host);
+        assert_eq!(moderator["moderator"]["secret_mode"], "fake_names");
+        let player = render(&lobby, Some(&session), members[1].player_id);
+        assert_eq!(names_by_id(&player)[&host_key].0, "P0");
+        assert_ne!(
+            names_by_id(&player)[&members[1].player_id.as_uuid().to_string()].0,
+            "P1"
+        );
+
+        session.end().expect("kết thúc được");
+        let over = render(&lobby, Some(&session), members[1].player_id);
+        for (index, member) in members.iter().enumerate() {
+            let (nickname, real_nickname) =
+                &names_by_id(&over)[&member.player_id.as_uuid().to_string()];
+            assert_eq!(*nickname, json!(format!("P{index}")));
+            assert_eq!(*real_nickname, Value::Null);
+        }
     }
 
     fn lobby_with_cheater() -> (Lobby, Vec<Credentials>, StdRng) {

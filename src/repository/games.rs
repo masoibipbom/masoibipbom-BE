@@ -14,6 +14,7 @@ use crate::domain::{
         state::{Death, DeathCause, DetectiveResult, SeerResult, Winner},
     },
     history::{EndReason, GameRecord},
+    secret::SecretMode,
 };
 
 const INSERT_GAME: &str = concat!(
@@ -174,7 +175,12 @@ fn settings_json(record: &GameRecord) -> Value {
         "reveal_role_on_death": settings.reveal_role_on_death(),
         "witch_sees_bite_after_save": settings.witch_sees_bite_after_save(),
         "announce_suspects": settings.announce_suspects(),
-        "shuffle_names": settings.shuffle_names(),
+        "secret_mode": settings.secret_mode(),
+        "secret_pool": {
+            "shuffle_names": settings.secret_pool().shuffle_names,
+            "fake_names": settings.secret_pool().fake_names,
+        },
+        "secret_mode_drawn": record.secret_mode.map(SecretMode::as_str),
     })
 }
 

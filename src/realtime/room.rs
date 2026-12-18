@@ -7,13 +7,13 @@ use tokio::{
 };
 
 use crate::domain::{
-    disguise::Disguise,
     face::FacePhoto,
     game::{GameError, player::PlayerId, settings::ModeratorMode, state::PhaseKind},
     lobby::{
         Credentials, LeaveOutcome, Lobby, LobbyActionError, LobbyError, Nickname, RoomInfo,
         RoomStatus,
     },
+    secret::SecretRun,
 };
 
 use super::{
@@ -384,15 +384,24 @@ impl Room {
             RoomAction::StartGame => {
                 let game = self.lobby.start_game(actor, &mut rng)?;
                 tracing::info!(room = %self.lobby.code(), "bắt đầu ván");
-                let disguise = self.lobby.settings().shuffle_names().then(|| {
-                    let seated: Vec<PlayerId> = game.seats().iter().map(|seat| seat.id).collect();
-                    Disguise::generate(&seated, &mut rng)
-                });
-                let session = GameSession::start(game, self.game_second);
-                self.game = Some(match disguise {
-                    Some(disguise) => session.with_disguise(disguise),
-                    None => session,
-                });
+                let settings = self.lobby.settings();
+                let secret = if settings.secret_mode() {
+                    let seated: Vec<(PlayerId, &str)> = game
+                        .seats()
+                        .iter()
+                        .filter_map(|seat| {
+                            self.lobby
+                                .members()
+                                .iter()
+                                .find(|member| member.id == seat.id)
+                                .map(|member| (seat.id, member.nickname.as_str()))
+                        })
+                        .collect();
+                    SecretRun::draw(settings.secret_pool(), &seated, &mut rng)
+                } else {
+                    None
+                };
+                self.game = Some(GameSession::start(game, self.game_second).with_secret(secret));
                 self.film = None;
                 Ok(Effect::Game(Vec::new()))
             }
