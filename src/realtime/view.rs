@@ -272,6 +272,7 @@ struct PromptView {
     #[cfg_attr(test, ts(optional))]
     bite_count: Option<usize>,
     spin_result: Option<Vec<Uuid>>,
+    spin_mode: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -705,6 +706,7 @@ fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
             charm_count: None,
             bite_count: None,
             spin_result: None,
+            spin_mode: false,
         }),
         Phase::Night(_) => game.night_prompt(seat.id).map(|prompt| PromptView {
             action: prompt.action.into(),
@@ -732,6 +734,7 @@ fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
             spin_result: prompt
                 .spin_result
                 .map(|targets| targets.into_iter().map(show).collect()),
+            spin_mode: game.spin_mode(),
         }),
         Phase::Discussion if seat.role == Role::Priest => {
             game.splash_targets(seat.id).map(|targets| PromptView {
@@ -744,6 +747,7 @@ fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
                 charm_count: None,
                 bite_count: None,
                 spin_result: None,
+                spin_mode: false,
             })
         }
         Phase::Discussion => game.hex_prompt(seat.id).map(|prompt| PromptView {
@@ -756,6 +760,7 @@ fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
             charm_count: None,
             bite_count: None,
             spin_result: None,
+            spin_mode: false,
         }),
         Phase::Vote { votes } if seat.alive => Some(PromptView {
             action: PromptActionView::Vote,
@@ -771,6 +776,7 @@ fn prompt(game: &Game, seat: &Seat, lens: Lens<'_>) -> Option<PromptView> {
             charm_count: None,
             bite_count: None,
             spin_result: None,
+            spin_mode: false,
         }),
         _ => None,
     }
@@ -1668,6 +1674,7 @@ mod tests {
         for member in members.iter().filter(|member| member.player_id != wolf) {
             let state = render_with(&lobby, Some(&session), member.player_id, true);
             assert_eq!(state["prompt"]["spin_result"], Value::Null);
+            assert_eq!(state["prompt"]["spin_mode"], true, "ai cũng biết phải quay");
             let expected = if member.player_id == cheater {
                 json!("spin")
             } else {
@@ -1763,6 +1770,7 @@ mod tests {
         assert!(state["prompt"]["wolf_choices"].is_object());
         assert!(state["prompt"].get("wolf_second_choices").is_none());
         assert!(state["prompt"].get("bite_count").is_none());
+        assert_eq!(state["prompt"]["spin_mode"], false);
     }
 
     fn lobby_with_cheater() -> (Lobby, Vec<Credentials>, StdRng) {
@@ -1997,7 +2005,7 @@ mod tests {
                     .collect();
                 assert_eq!(
                     prompt,
-                    &json!({"action": "shaman_hex", "targets": targets, "submitted": false, "spin_result": null})
+                    &json!({"action": "shaman_hex", "targets": targets, "submitted": false, "spin_result": null, "spin_mode": false})
                 );
             } else {
                 assert_eq!(prompt, &Value::Null, "không lộ ai là Sói Pháp Sư");
@@ -2081,7 +2089,7 @@ mod tests {
                     .collect();
                 assert_eq!(
                     state["prompt"],
-                    json!({"action": "priest_splash", "targets": targets, "submitted": false, "spin_result": null})
+                    json!({"action": "priest_splash", "targets": targets, "submitted": false, "spin_result": null, "spin_mode": false})
                 );
             } else {
                 assert_eq!(state["prompt"], Value::Null, "không lộ ai là Mục Sư");

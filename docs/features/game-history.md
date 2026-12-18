@@ -108,16 +108,16 @@ Không ghi (Claude chọn): thao tác giả (ai nghi ai), câu chat, ai sẵn s�
   - nhật ký ghi đúng cặp đôi, hành động đêm và nguyên nhân chết; phiếu và người bị Thợ săn kéo theo ([flow.rs](../../src/domain/game/flow.rs));
   - dựng `GameRecord` chỉ khi ván đã kết thúc, đủ ghế theo thứ tự ([history.rs](../../src/domain/history.rs), [realtime/game.rs](../../src/realtime/game.rs));
   - JSON của nhật ký ([repository/games.rs](../../src/repository/games.rs)).
-- Test cần DB, [tests/history_db.rs](../../tests/history_db.rs), chạy bằng `cargo test -- --ignored` (lần gần nhất: 2026-12-16, 7/7 qua trên DB Neon):
-  - `save_game` ghi đủ 3 bảng; ghi lại cùng ván trả `false` và không lỗi;
+- Test cần DB, [tests/history_db.rs](../../tests/history_db.rs), chạy bằng `cargo test -- --ignored` (lần gần nhất: 2026-12-18, 9/9 qua, anh trai cho phép):
+  - `save_game` ghi đủ 3 bảng; ghi lại cùng ván trả `false` và không lỗi; `settings` có `secret_pool.lone_alpha` và `night_resolved` có `second_bitten` (từ 2026-12-18);
   - ván kết thúc bằng `end_game` qua WebSocket được task nền lưu với `ended_by = 'moderator'` và đúng nickname theo ghế.
   - ván Gã hề thắng lưu đúng `winner = 'fool'` và vai `fool`.
   - vai `traitor`, `bear_tamer`, `elder`, `beast_hunter` được `CHECK` của `role` chấp nhận (`beast_hunter` thêm ngày 2026-12-16).
   - ván Kẻ thổi sáo thắng lưu đúng `winner = 'piper'` và vai `piper` (viết ngày 2026-12-16).
   - ván Thợ săn người thắng lưu đúng `winner = 'headhunter'`, vai `headhunter` và mục nhật ký `headhunter_target` (viết ngày 2026-12-16).
   - vai `detective` và `detective_check` trong `night_resolved` được lưu đúng (viết ngày 2026-12-16).
-  - vai `wolf_shaman`, `alpha_wolf` và `hexed` trong `night_resolved` được lưu đúng (viết ngày 2026-12-17, **chưa chạy**);
-  - vai `priest` và nhật ký `holy_water` được lưu đúng (viết ngày 2026-12-17, **chưa chạy**).
+  - vai `wolf_shaman`, `alpha_wolf` và `hexed` trong `night_resolved` được lưu đúng (viết ngày 2026-12-17);
+  - vai `priest` và nhật ký `holy_water` được lưu đúng (viết ngày 2026-12-17).
   - Mỗi test tự xóa ván nó tạo (`ON DELETE CASCADE` xóa luôn người chơi và nhật ký).
 
 ## Giới hạn

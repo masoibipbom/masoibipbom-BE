@@ -119,7 +119,7 @@ Chi tiết ở [realtime-protocol.md](realtime-protocol.md).
   - Các lệnh cắn sai bị trả `invalid_target`.
   - 2 người chết cùng sáng.
   - `film.secret_mode`, `bitten` và `second_bitten` đúng.
-- **Test DB** [tests/history_db.rs](../../tests/history_db.rs): `second_bitten` (giá trị `null`) và `secret_pool.lone_alpha` được lưu. Cần `TEST_DATABASE_URL`.
+- **Test DB** [tests/history_db.rs](../../tests/history_db.rs): `second_bitten` (giá trị `null`) và `secret_pool.lone_alpha` được lưu. Cần `TEST_DATABASE_URL`. Đã chạy ngày 2026-12-18, qua.
 
 ## Giới hạn
 

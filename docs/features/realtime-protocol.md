@@ -97,7 +97,7 @@ Server gửi xuống:
 
 **Thay đổi phá vỡ tương thích ngày 2026-12-18:** bỏ cài đặt `shuffle_names` (có từ sáng cùng ngày), thay bằng `secret_mode` + `secret_pool` ([secret-mode.md](secret-mode.md)). FE chưa dùng cài đặt cũ. `PROTOCOL_VERSION` vẫn là 1.
 
-Thêm ngày 2026-12-18 (không phá vỡ tương thích): lệnh `spin`, `prompt.spin_result`, `secret_pool.spin`, giá trị `"spin"` của `moderator.secret_mode` và `film.secret_mode`.
+Thêm ngày 2026-12-18 (không phá vỡ tương thích): lệnh `spin`, `prompt.spin_result`, `prompt.spin_mode`, `secret_pool.spin`, giá trị `"spin"` của `moderator.secret_mode` và `film.secret_mode`.
 
 Thêm ngày 2026-12-18 cho mode [Sói Đầu Đàn đơn độc](lone-alpha-mode.md) (không phá vỡ tương thích):
 
@@ -187,7 +187,8 @@ Mỗi khi trạng thái phòng thay đổi, server gửi cho **từng người**
     "action": "seer_check",
     "targets": ["…", "…"],
     "submitted": false,
-    "spin_result": null               // chỉ mode vòng quay: kết quả quay của mình ở bước này
+    "spin_result": null,              // chỉ mode vòng quay: kết quả quay của mình ở bước này
+    "spin_mode": false                // true ở mọi prompt đêm khi ván đang ở mode vòng quay
   },
   "moderator": null                   // chỉ quản trò đứng ngoài (và người cheat j97), xem mục M3.1
 }
@@ -483,7 +484,7 @@ Thời lượng cutscene (`Cutscene::secs`), đo từ header MP4 của file anh 
   - `cupid_pair`: chỉ Cupid, từ khi bước Cupid kết thúc (kể cả khi máy ghép ngẫu nhiên) tới hết ván; người khác nhận `null` (anh trai yêu cầu ngày 2026-12-15 để FE tô hồng tên cặp đôi). Hai người yêu vẫn chỉ thấy nhau qua `lover_id`.
 - `prompt` theo pha:
   - `role_reveal`: mọi người chơi nhận `{"action":"ready","targets":[],"submitted":…}` (Claude chọn đưa `ready` vào `prompt`).
-  - `night`: theo [Thao tác giả](#cấu-trúc-statedata). `bitten_id` chỉ xuất hiện ở `witch_act` (có thể `null`), `wolf_choices` chỉ xuất hiện ở `wolf_choose`, `charm_count` (số người phải chọn, 2 hoặc 1) chỉ xuất hiện ở `piper_charm`; `bite_count` (số người Sói phải cắn, hiện chỉ là 2) và `wolf_second_choices` chỉ xuất hiện ở `wolf_choose` khi Sói cắn 2 người ([Sói Đầu Đàn đơn độc](lone-alpha-mode.md)); ở prompt khác các trường này bị bỏ hẳn khỏi JSON. `spin_result` luôn có mặt trong mọi prompt: là mảng id khi đã quay ở bước hiện tại trong mode [vòng quay](spin-mode.md), còn lại `null`. Ở mode vòng quay, `targets` là các ô trên vòng quay chứ không phải mọi người còn sống. Người chết không có prompt.
+  - `night`: theo [Thao tác giả](#cấu-trúc-statedata). `bitten_id` chỉ xuất hiện ở `witch_act` (có thể `null`), `wolf_choices` chỉ xuất hiện ở `wolf_choose`, `charm_count` (số người phải chọn, 2 hoặc 1) chỉ xuất hiện ở `piper_charm`; `bite_count` (số người Sói phải cắn, hiện chỉ là 2) và `wolf_second_choices` chỉ xuất hiện ở `wolf_choose` khi Sói cắn 2 người ([Sói Đầu Đàn đơn độc](lone-alpha-mode.md)); ở prompt khác các trường này bị bỏ hẳn khỏi JSON. `spin_result` luôn có mặt trong mọi prompt: là mảng id khi đã quay ở bước hiện tại trong mode [vòng quay](spin-mode.md), còn lại `null`. Ở mode vòng quay, `targets` là các ô trên vòng quay chứ không phải mọi người còn sống. `spin_mode` luôn có mặt: `true` ở mọi prompt đêm khi ván đang ở mode vòng quay, để FE hiện nút quay thay cho chọn tay; còn lại `false`. Người chết không có prompt.
   - `vote`: người còn sống nhận `{"action":"vote","targets":[…],"submitted":…}`. `targets` là người còn sống **trừ chính mình**, vì luật cấm tự vote (Claude chọn).
   - `discussion`, Mục Sư: còn sống, còn năng lực và chưa dùng thì nhận `{"action":"priest_splash","targets":[…],"submitted":false}`; dùng rồi thì `null`. `targets` là mọi người còn sống trừ mình. FE cũng **không** được hiện nhãn "cần thao tác".
   - `discussion`, vai khác: chỉ Sói Pháp Sư còn sống nhận `{"action":"shaman_hex","targets":[…],"submitted":…}`, `targets` chỉ gồm người yểm được. Người khác nhận `null`. Vì ban ngày chỉ Sói Pháp Sư và Mục Sư có prompt, FE **không** được hiện nhãn "cần thao tác" cho prompt này, để người ngồi cạnh không đoán ra vai.

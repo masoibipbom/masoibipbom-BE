@@ -353,10 +353,11 @@ async fn spin_mode_replaces_night_choices_with_one_binding_spin() {
         .position(|role| role == "werewolf")
         .expect("có Sói");
     for seat in &mut seats {
-        wait_state(&mut seat.socket, |state| {
+        let state = wait_state(&mut seat.socket, |state| {
             state["phase"]["step"] == "wolves" && state["prompt"].is_object()
         })
         .await;
+        assert_eq!(state["prompt"]["spin_mode"], true);
     }
 
     let villager = seats[(wolf + 1) % seats.len()].id.clone();

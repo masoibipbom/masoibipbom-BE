@@ -51,6 +51,10 @@ Chi tiết ở [realtime-protocol.md](realtime-protocol.md).
 
 - `spin` chỉ dùng được ở bước đêm của ván đang chạy mode vòng quay; ngoài ra trả `invalid_phase`.
 - Ở mode vòng quay, các lệnh chọn tay trả `invalid_phase`: `cupid_pair`, `guard_protect`, `beast_hunter_trap`, `hunter_aim`, `wolf_choose`, `seer_check`, `detective_check`, `piper_charm`, `decoy`, và `witch_act` có `poison`.
+- `prompt.spin_mode: boolean` (thêm ngày 2026-12-18, anh trai chốt để FE biết phải hiện nút quay trước khi quay):
+  - `true` ở mọi prompt ban đêm của ván đang chạy mode vòng quay.
+  - `false` ở prompt ban ngày (bỏ phiếu, yểm, vẩy nước thánh), ở `role_reveal` và ở mọi ván khác.
+  - Không lộ thêm gì, vì ở mode này ai cũng phải bấm quay.
 - `prompt.targets` là **các ô trên vòng quay** (bảng trên); ngoài mode này vẫn là mọi người còn sống.
 - `prompt.spin_result: string[] | null`:
   - Là kết quả quay của chính người xem ở bước hiện tại.
@@ -74,7 +78,7 @@ Chi tiết ở [realtime-protocol.md](realtime-protocol.md).
   - `advance_night` gọi `spin_for_idle` trước khi chốt bước.
   - `Night::spin_result(player)` giữ kết quả quay, xóa khi sang bước mới.
 - [realtime/room.rs](../../src/realtime/room.rs): `RoomAction::StartGame` bật mode khi túi mù ra `spin`; `RoomAction::Spin` gọi `spin_night_action`.
-- [realtime/view.rs](../../src/realtime/view.rs): `PromptView.spin_result`.
+- [realtime/view.rs](../../src/realtime/view.rs): `PromptView.spin_result` và `PromptView.spin_mode` (lấy từ `Game::spin_mode`).
 
 ## Kiểm thử
 
@@ -85,8 +89,9 @@ Chi tiết ở [realtime-protocol.md](realtime-protocol.md).
   - Một Sói quay là chốt cho cả bầy.
   - Hết giờ thì máy quay thay mọi người trừ bình độc.
   - Phù thủy không quay độc hai lần, và `witch_act` không xóa độc đã quay.
-- **Unit test** `view.rs`: `spin_result` chỉ tới người quay, `moderator.secret_mode = "spin"` chỉ tới người cheat.
+- **Unit test** `view.rs`: `spin_result` chỉ tới người quay, `moderator.secret_mode = "spin"` chỉ tới người cheat, mọi người đều nhận `spin_mode: true`; ván thường nhận `spin_mode: false`.
 - **Test WebSocket** [tests/secret_mode.rs](../../tests/secret_mode.rs): ván 5 người với pool chỉ bật `spin`. Kiểm tra:
+  - Mọi người nhận `prompt.spin_mode: true` ở bước Sói.
   - Chọn tay bị từ chối, quay lần hai bị từ chối.
   - Người quay trúng bị cắn.
   - `film.secret_mode = "spin"`.
